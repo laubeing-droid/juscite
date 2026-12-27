@@ -144,13 +144,7 @@ export { FRAME_OCR_GUARD_THRESHOLD, isFrameBelowOcrConfidence } from './frameOcr
  * 解析单帧：返回场景类型与按型结构（视觉事实，无身份）。
  * 失败不抛错——上层据此走退化链（文字全留、结构放弃）。
  */
-export async function parseFrameChatFile(framePath, options = {}) {
-    const available = checkFrameChatParseAvailable();
-    if (!available.ok) {
-        return { ok: false, reason: available.reason ?? '模型不可用', unavailable: true };
-    }
-    if (options.signal?.aborted)
-        return { ok: false, reason: '任务已取消' };
+async function loadFrameDataUrl(framePath, options) {
     let bytes;
     try {
         bytes = await readFile(framePath);
@@ -174,11 +168,33 @@ export async function parseFrameChatFile(framePath, options = {}) {
         if (scaled.mime)
             mime = scaled.mime;
     }
-    if (options.signal?.aborted) return {ok:false, reason:'任务已取消'};
-    const dataUrl = `data:${mime};base64,${payload.toString('base64')}`;
+    if (options.signal?.aborted)
+        return { ok: false, reason: '任务已取消' };
+    return { ok: true, dataUrl: `data:${mime};base64,${payload.toString('base64')}` };
+}
+function classifyVisionError(err, options, controller) {
+    if (options.signal?.aborted)
+        return { ok: false, reason: '任务已取消' };
+    if (controller.signal.aborted)
+        return { ok: false, reason: '单帧解析超时' };
+    if (isVisionRejection(err)) {
+        const { capabilities, visionKey } = videoContext();
+        capabilities?.set(visionKey, 'rejected');
+        return { ok: false, reason: '当前模型不接受图片输入', unavailable: true };
+    }
+    return { ok: false, reason: err instanceof Error ? err.message : '模型调用失败' };
+}
+export async function parseFrameChatFile(framePath, options = {}) {
+    const available = checkFrameChatParseAvailable();
+    if (!available.ok)
+        return { ok: false, reason: available.reason ?? '模型不可用', unavailable: true };
+    if (options.signal?.aborted)
+        return { ok: false, reason: '任务已取消' };
+    const loaded = await loadFrameDataUrl(framePath, options);
+    if (!loaded.ok)
+        return loaded;
     const controller = new AbortController();
-    const timeoutMs = options.timeoutMs ?? FRAME_VISION_TIMEOUT_MS;
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? FRAME_VISION_TIMEOUT_MS);
     const forwardAbort = () => controller.abort();
     options.signal?.addEventListener('abort', forwardAbort, { once: true });
     try {
@@ -192,7 +208,7 @@ export async function parseFrameChatFile(framePath, options = {}) {
             new HumanMessage({
                 content: [
                     { type: 'text', text: '这是截图，按系统提示整理输出 JSON。' },
-                    { type: 'image_url', image_url: { url: dataUrl } }
+                    { type: 'image_url', image_url: { url: loaded.dataUrl } }
                 ]
             })
         ], { signal: controller.signal });
@@ -200,16 +216,7 @@ export async function parseFrameChatFile(framePath, options = {}) {
         return normalizeFrameSceneOutput(extractJsonObject(textOfResponse(response.content)));
     }
     catch (err) {
-        if (options.signal?.aborted)
-            return { ok: false, reason: '任务已取消' };
-        if (controller.signal.aborted)
-            return { ok: false, reason: '单帧解析超时' };
-        if (isVisionRejection(err)) {
-            const {capabilities,visionKey}=videoContext();
-            capabilities?.set(visionKey,'rejected');
-            return { ok: false, reason: '当前模型不接受图片输入', unavailable: true };
-        }
-        return { ok: false, reason: err instanceof Error ? err.message : '模型调用失败' };
+        return classifyVisionError(err, options, controller);
     }
     finally {
         clearTimeout(timer);

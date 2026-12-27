@@ -21,64 +21,18 @@ import { MIN_FREE_DISK_BYTES } from '../../shared/admissionLimits.js';
  * 不含「AI 模型」类：OCR 与方向分类模型已随安装包内置（安装目录），不再占用
  * 用户数据；退出使用的历史模型在启动时由 ModelManager.cleanupStaleModels 回收。
  */
+const targetItem = (id, label, description, paths, cleanup = null) => ({
+    id, label, description, cleanable: cleanup !== null, cleanup, paths
+});
 export function buildDiskUsageTargets(ctx) {
     const targets = [
-        {
-            id: 'global-db',
-            label: '全局数据库',
-            description: '案件清单、设置与知识条目索引，属用户数据，不提供清理',
-            cleanable: false,
-            cleanup: null,
-            paths: ctx.globalDbFiles
-        },
-        {
-            id: 'case-files',
-            label: '附件副本',
-            description: '导入案件时复制进来的材料副本，属用户数据，不提供清理',
-            cleanable: false,
-            cleanup: null,
-            paths: [ctx.caseFilesDir]
-        },
-        {
-            id: 'logs',
-            label: '日志',
-            description: '运行日志，清理只删旧档（main.old.log），保留当前日志',
-            cleanable: true,
-            cleanup: 'rotated-logs',
-            paths: [ctx.logsDir]
-        },
-        {
-            id: 'ocr-debug',
-            label: 'OCR 调试产物',
-            description: '开启调试时写的页面 PNG，纯垃圾，清空后再次开启调试仍可产出',
-            cleanable: true,
-            cleanup: 'purge',
-            paths: [ctx.ocrDebugDir]
-        },
-        {
-            id: 'case-workspace-db',
-            label: '案件工作区库',
-            description: '各案 .doc_worker-workspace 下的 workspace.db，属用户数据，不提供清理',
-            cleanable: false,
-            cleanup: null,
-            paths: ctx.workspaceDbFiles
-        },
-        {
-            id: 'case-vectors',
-            label: '向量库',
-            description: '各案 LanceDB 向量索引，删后需重建索引，不提供清理',
-            cleanable: false,
-            cleanup: null,
-            paths: ctx.vectorDirs
-        },
-        {
-            id: 'backups',
-            label: '备份',
-            description: '备份目录里的历史备份，属用户数据，不提供清理',
-            cleanable: false,
-            cleanup: null,
-            paths: ctx.backupDirs
-        }
+        targetItem('global-db', '全局数据库', '案件清单、设置与知识条目索引，属用户数据，不提供清理', ctx.globalDbFiles),
+        targetItem('case-files', '附件副本', '导入案件时复制进来的材料副本，属用户数据，不提供清理', [ctx.caseFilesDir]),
+        targetItem('logs', '日志', '运行日志，清理只删旧档（main.old.log），保留当前日志', [ctx.logsDir], 'rotated-logs'),
+        targetItem('ocr-debug', 'OCR 调试产物', '开启调试时写的页面 PNG，纯垃圾，清空后再次开启调试仍可产出', [ctx.ocrDebugDir], 'purge'),
+        targetItem('case-workspace-db', '案件工作区库', '各案 .doc_worker-workspace 下的 workspace.db，属用户数据，不提供清理', ctx.workspaceDbFiles),
+        targetItem('case-vectors', '向量库', '各案 LanceDB 向量索引，删后需重建索引，不提供清理', ctx.vectorDirs),
+        targetItem('backups', '备份', '备份目录里的历史备份，属用户数据，不提供清理', ctx.backupDirs)
     ];
     // 读取失败（拔盘、无权限）不能退化成「—」：空列表要能区分「本来就没有」与「不知道」
     return targets.map((target) => ctx.unmeasured?.includes(target.id) ? { ...target, unmeasured: true } : target);

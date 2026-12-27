@@ -115,154 +115,126 @@ describe('mergeFrameMessages · keepEvidenceLines（图片侧与视频侧都保�
         assert.equal(stats.orphanMessages, 1);
     });
 });
-describe('dedupeAcrossFrames · 跨帧对位口径（宁可多留重复，不可切掉正文）', () => {
-    const message = (text, frameIndex, overrides = {}) => ({
-        speaker: 'system',
-        type: 'text',
-        text,
-        timeRange: { startMs: frameIndex * 500, endMs: frameIndex * 500 + 500 },
-        frameIndex,
-        frameRef: `#${String(frameIndex + 1).padStart(4, '0')}`,
-        source: 'ocr+vlm',
-        ...overrides
-    });
-    /** 同一段对话滚动几帧：每帧是一组消息 */
-    const frames = (...groups) => groups.map((messages, index) => ({
-        timeRange: { startMs: index * 500, endMs: index * 500 + 500 },
-        messages
-    }));
+const makeDedupMsg = (text, frameIndex, overrides = {}) => ({
+    speaker: 'system',
+    type: 'text',
+    text,
+    timeRange: { startMs: frameIndex * 500, endMs: frameIndex * 500 + 500 },
+    frameIndex,
+    frameRef: `#${String(frameIndex + 1).padStart(4, '0')}`,
+    source: 'ocr+vlm',
+    ...overrides
+});
+/** 同一段对话滚动几帧：每帧是一组消息 */
+const makeFrames = (...groups) => groups.map((messages, index) => ({
+    timeRange: { startMs: index * 500, endMs: index * 500 + 500 },
+    messages
+}));
+/** 固定种子的 mulberry32：线性同余的 `state * 1103515245` 超过 2^53，低位被浮点舍入吃掉，
+ *  实测会让会话长度只剩偶数、方向几乎恒为 null，把 speaker 分支整个测不到 */
+const makeRandom = (seed) => {
+    let state = seed >>> 0;
+    return (max) => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((((t ^ (t >>> 14)) >>> 0) / 4294967296) * max) | 0;
+    };
+};
+/** 每种文本出现几次（归一后比对；空键不构成身份，不计） */
+const countsByKey = (items) => {
+    const counts = new Map();
+    for (const item of items) {
+        const key = item.text === null ? null : normalizeForMatch(item.text);
+        if (key)
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+};
+describe('dedupeAcrossFrames · 合并与边界', () => {
     it('防回归：相邻时间条 10:49 / 10:52 / 10:58 各自保留（不得互相当成重复吞掉）', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message('2023/11/10 上午 10:49', 0)], [message('2023/11/10 上午 10:52', 1)], [message('2023/11/10 上午 10:58', 2)]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg('2023/11/10 上午 10:49', 0)], [makeDedupMsg('2023/11/10 上午 10:52', 1)], [makeDedupMsg('2023/11/10 上午 10:58', 2)]));
         assert.deepEqual(messages.map((item) => item.text), ['2023/11/10 上午 10:49', '2023/11/10 上午 10:52', '2023/11/10 上午 10:58']);
         assert.equal(stats.merged, 0);
     });
     it('同一条时间条跨屏重复（只差空白）合并成一条，区间取并集', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message('2023/11/10上午10:52', 3)], [message('2023/11/10 上午 10:52', 4)]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg('2023/11/10上午10:52', 3)], [makeDedupMsg('2023/11/10 上午 10:52', 4)]));
         assert.equal(messages.length, 1);
         assert.equal(stats.merged, 1);
         assert.deepEqual(messages[0].timeRange, { startMs: 1500, endMs: 2500 });
     });
     it('仅差一字的消息不合并（宁重复，不把不同内容并成一条）', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message('合同方便的时候回传一下', 5)], [message('合同方便的时候同传一下', 6)]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg('合同方便的时候回传一下', 5)], [makeDedupMsg('合同方便的时候同传一下', 6)]));
         assert.equal(messages.length, 2);
         assert.equal(stats.merged, 0);
     });
     it('边界：文字为 null 的消息不做比对，原样保留并计入无字条目', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message(null, 7, { type: 'image' })], [message(null, 8, { type: 'image' })]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg(null, 7, { type: 'image' })], [makeDedupMsg(null, 8, { type: 'image' })]));
         assert.equal(messages.length, 2);
         assert.equal(stats.merged, 0);
         assert.equal(stats.skippedTextless, 2);
     });
     it('边界：归一后为空的纯标点行不构成身份，不同标点行各自保留', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message('……', 11)], [message('——', 12)]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg('……', 11)], [makeDedupMsg('——', 12)]));
         assert.equal(messages.length, 2);
         assert.equal(stats.merged, 0);
     });
     it('零对齐不把「整帧都是图片」当成画面跳转（否则 warn 会误指）', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message(null, 13, { type: 'image' }), message(null, 13, { type: 'image' })], [message(null, 14, { type: 'image' }), message(null, 14, { type: 'image' })]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg(null, 13, { type: 'image' }), makeDedupMsg(null, 13, { type: 'image' })], [makeDedupMsg(null, 14, { type: 'image' }), makeDedupMsg(null, 14, { type: 'image' })]));
         assert.equal(messages.length, 4);
         assert.equal(stats.zeroAlignFrames, 0);
     });
+});
+describe('dedupeAcrossFrames · 顺序与方向回归', () => {
     it('防回归：同一屏里重复的短回复（好的）各自保留，后面的时间条不会孤悬', () => {
         // 真实录屏：2023/11/11 上午 09:35 之后对方又回了一条「好的」，
         // 与前面 11/10 10:58 那条同名同侧。曾被当成「同一条消息跨屏重复」吞掉，
         // 结果 09:35 时间条下面空着、后一条时间条直接接上。
         const screen = [
-            message('发到群里，韩厂在群里', 69, { speaker: 'self' }),
-            message('好的', 69, { speaker: 'counterpart' }),
-            message('2023/11/11 上午 08:52', 69, { type: 'time' }),
-            message('你好，袁经理。合同方便的时候回传一下，谢谢', 69, { speaker: 'counterpart' }),
-            message('2023/11/11 上午 09:19', 69, { type: 'time' }),
-            message('领导在审核，这两天回传', 69, { speaker: 'self' }),
-            message('2023/11/11 上午 09:35', 69, { type: 'time' }),
-            message('好的', 69, { speaker: 'counterpart' }),
-            message('2023/11/15 下午 12:57', 69, { type: 'time' })
+            makeDedupMsg('发到群里，韩厂在群里', 69, { speaker: 'self' }),
+            makeDedupMsg('好的', 69, { speaker: 'counterpart' }),
+            makeDedupMsg('2023/11/11 上午 08:52', 69, { type: 'time' }),
+            makeDedupMsg('你好，袁经理。合同方便的时候回传一下，谢谢', 69, { speaker: 'counterpart' }),
+            makeDedupMsg('2023/11/11 上午 09:19', 69, { type: 'time' }),
+            makeDedupMsg('领导在审核，这两天回传', 69, { speaker: 'self' }),
+            makeDedupMsg('2023/11/11 上午 09:35', 69, { type: 'time' }),
+            makeDedupMsg('好的', 69, { speaker: 'counterpart' }),
+            makeDedupMsg('2023/11/15 下午 12:57', 69, { type: 'time' })
         ];
-        const { messages } = dedupeAcrossFrames(frames(screen, screen.map((m) => ({ ...m, frameIndex: 70 }))));
-        assert.deepEqual(messages.map((item) => item.text), [
-            '发到群里，韩厂在群里',
-            '好的',
-            '2023/11/11 上午 08:52',
-            '你好，袁经理。合同方便的时候回传一下，谢谢',
-            '2023/11/11 上午 09:19',
-            '领导在审核，这两天回传',
-            '2023/11/11 上午 09:35',
-            '好的',
-            '2023/11/15 下午 12:57'
-        ]);
+        const { messages } = dedupeAcrossFrames(makeFrames(screen, screen.map((m) => ({ ...m, frameIndex: 70 }))));
+        assert.deepEqual(messages.map((item) => item.text), screen.map((m) => m.text));
     });
     it('方向确定且不同的同文消息不合并（两边各说一遍是两条）', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message('好的', 9, { speaker: 'self' })], [message('好的', 10, { speaker: 'counterpart' })]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg('好的', 9, { speaker: 'self' })], [makeDedupMsg('好的', 10, { speaker: 'counterpart' })]));
         assert.equal(messages.length, 2);
         assert.equal(stats.merged, 0);
     });
     it('顺序对不上就按新消息留：画面跳转记一次零对齐（多重复可以，丢不行）', () => {
-        const { messages, stats } = dedupeAcrossFrames(frames([message('好的', 20, { speaker: 'counterpart' }), message('收到', 20, { speaker: 'self' })], [
-            message('合同请查收', 21, { speaker: 'self' }),
-            message('今天付款', 21, { speaker: 'counterpart' })
-        ]));
+        const { messages, stats } = dedupeAcrossFrames(makeFrames([makeDedupMsg('好的', 20, { speaker: 'counterpart' }), makeDedupMsg('收到', 20, { speaker: 'self' })], [makeDedupMsg('合同请查收', 21, { speaker: 'self' }), makeDedupMsg('今天付款', 21, { speaker: 'counterpart' })]));
         assert.equal(messages.length, 4);
         assert.equal(stats.zeroAlignFrames, 1);
     });
-    /** 固定种子的 mulberry32：线性同余的 `state * 1103515245` 超过 2^53，低位被浮点舍入吃掉，
-     *  实测会让会话长度只剩偶数、方向几乎恒为 null，把 speaker 分支整个测不到 */
-    const makeRandom = (seed) => {
-        let state = seed >>> 0;
-        return (max) => {
-            state = (state + 0x6d2b79f5) >>> 0;
-            let t = state;
-            t = Math.imul(t ^ (t >>> 15), t | 1);
-            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-            return ((((t ^ (t >>> 14)) >>> 0) / 4294967296) * max) | 0;
-        };
-    };
-    /** 每种文本出现几次（归一后比对；空键不构成身份，不计） */
-    const countsByKey = (items) => {
-        const counts = new Map();
-        for (const item of items) {
-            const key = item.text === null ? null : normalizeForMatch(item.text);
-            if (!key)
-                continue;
-            counts.set(key, (counts.get(key) ?? 0) + 1);
-        }
-        return counts;
-    };
+});
+describe('dedupeAcrossFrames · 随机滚动不变量', () => {
     it('不变量：任取一串滚动帧，帧里看到的每条有字消息都能在输出里找到对应的一条', () => {
         const random = makeRandom(20261119);
-        const pool = [
-            '好的',
-            '收到',
-            '好的',
-            '2023/11/11 上午 09:35',
-            '2023/11/11 上午 09:19',
-            '收到谢谢',
-            '合同方便的时候回传一下',
-            '……',
-            '1'
-        ];
+        const pool = ['好的', '收到', '好的', '2023/11/11 上午 09:35', '2023/11/11 上午 09:19', '收到谢谢', '合同方便的时候回传一下', '……', '1'];
         const speakers = [null, 'self', 'counterpart', 'system'];
         let totalMerged = 0;
         for (let round = 0; round < 200; round += 1) {
             const length = 6 + random(18);
-            const conversation = Array.from({ length }, () => ({
-                text: pool[random(pool.length)],
-                speaker: speakers[random(speakers.length)]
-            }));
+            const conversation = Array.from({ length }, () => ({ text: pool[random(pool.length)], speaker: speakers[random(speakers.length)] }));
             // 每帧是会话里的一个滚动窗口；偶尔整条漏读，模拟 OCR/VLM 掉字
             const screenFrames = [];
             let start = 0;
             for (let frameNo = 0; frameNo < 8 && start < conversation.length; frameNo += 1) {
                 const size = 3 + random(6);
-                screenFrames.push(conversation
-                    .slice(start, start + size)
-                    .filter(() => random(10) > 0)
-                    .map((item) => message(item.text, frameNo, {
-                    speaker: item.speaker,
-                    timeRange: { startMs: frameNo * 500, endMs: frameNo * 500 + 500 }
-                })));
+                screenFrames.push(conversation.slice(start, start + size).filter(() => random(10) > 0)
+                    .map((item) => makeDedupMsg(item.text, frameNo, { speaker: item.speaker, timeRange: { startMs: frameNo * 500, endMs: frameNo * 500 + 500 } })));
                 start += 1 + random(3);
             }
-            const { messages, stats } = dedupeAcrossFrames(frames(...screenFrames));
+            const { messages, stats } = dedupeAcrossFrames(makeFrames(...screenFrames));
             totalMerged += stats.merged;
             const outputCounts = countsByKey(messages);
             screenFrames.forEach((frameItems, frameIndex) => {

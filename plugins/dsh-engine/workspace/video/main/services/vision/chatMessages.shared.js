@@ -143,95 +143,89 @@ export function joinLineTexts(parts) {
  * 未归属的 OCR 行兜底成 `unknown` 消息：律师台账少一句可能少一个自认，
  * 丢字比丢方向严重。
  */
-export function mergeFrameMessages(input) {
-    const stats = {
-        totalLines: 0,
-        matchedLines: 0,
-        orphanMessages: 0,
-        textMessages: 0,
-        unmatchedMessages: 0
+function makeFrameMsg(input, fields) {
+    return {
+        ...fields,
+        timeRange: { ...input.timeRange },
+        frameIndex: input.frameIndex,
+        frameRef: input.frameRef
     };
-    const lines = input.ocrLineTexts.filter((text) => text.trim().length > 0);
-    stats.totalLines = lines.length;
-    if (lines.length === 0)
-        return { messages: [], stats };
-    const consumed = new Array(lines.length).fill(false);
+}
+function claimAnchorLines(lines, consumed, cursor, anchor) {
+    let first = -1;
+    for (let i = cursor; i < lines.length; i += 1) {
+        const line = normalizeForMatch(lines[i]);
+        if (line && anchor.includes(line)) {
+            first = i;
+            break;
+        }
+    }
+    if (first < 0)
+        return null;
+    const hit = [];
+    for (let i = first; i < lines.length; i += 1) {
+        const line = normalizeForMatch(lines[i]);
+        if (!line || !anchor.includes(line))
+            break;
+        // 单字符行（「合」「1」）只在紧跟上一命中行时接受，否则乱匹配
+        if (line.length === 1 && !consumed[i - 1])
+            break;
+        consumed[i] = true;
+        hit.push(lines[i]);
+    }
+    return hit.length > 0 ? { first, hit } : null;
+}
+function alignVlmMessages(input, lines, consumed, stats) {
     const slots = [];
     let cursor = 0;
-    /** 排序位游标：未锚定的消息落在前一条之后（首条落在第一行之前） */
     let lastAt = -0.5;
     input.vlmMessages.forEach((vm, order) => {
-        const message = (text, needsReview = false) => ({
+        const make = (text, needsReview = false) => makeFrameMsg(input, {
             speaker: resolveSpeaker(vm),
             type: normalizeType(vm.type),
             text,
-            timeRange: { ...input.timeRange },
-            frameIndex: input.frameIndex,
-            frameRef: input.frameRef,
             source: text === null ? 'ocr' : 'ocr+vlm',
             ...(needsReview ? { needsReview: true } : {})
         });
         const anchor = vm.text ? normalizeForMatch(vm.text) : '';
         if (!anchor) {
-            // 无字消息（图片/语音/文件）：只产出结构与时间码，不认领任何行
             lastAt += 0.5;
-            slots.push({ at: lastAt, order, message: message(null) });
+            slots.push({ at: lastAt, order, message: make(null) });
             return;
         }
         stats.textMessages += 1;
-        // 1) 找该消息的第一条锚点行（从游标往后，顺序单调）
-        let first = -1;
-        for (let i = cursor; i < lines.length; i += 1) {
-            const line = normalizeForMatch(lines[i]);
-            if (line && anchor.includes(line)) {
-                first = i;
-                break;
-            }
-        }
-        if (first < 0) {
-            // 对不上就是 null，不用 VLM 的字顶替
+        const claimed = claimAnchorLines(lines, consumed, cursor, anchor);
+        if (!claimed) {
             stats.unmatchedMessages += 1;
             lastAt += 0.5;
-            slots.push({ at: lastAt, order, message: message(null, true) });
+            slots.push({ at: lastAt, order, message: make(null, true) });
             return;
         }
-        // 2) 连续认领：遇到第一条不匹配或单字符孤行即停
-        const hit = [];
-        for (let i = first; i < lines.length; i += 1) {
-            const line = normalizeForMatch(lines[i]);
-            if (!line || !anchor.includes(line))
-                break;
-            // 单字符行（「合」「1」）只在紧跟上一命中行时接受，否则乱匹配
-            if (line.length === 1 && !consumed[i - 1])
-                break;
-            consumed[i] = true;
-            hit.push(lines[i]);
-        }
-        if (hit.length === 0) {
-            // 首条就撞上单字符守卫：与完全对不上同等处理，不留空文本
-            stats.unmatchedMessages += 1;
-            lastAt += 0.5;
-            slots.push({ at: lastAt, order, message: message(null, true) });
-            return;
-        }
-        stats.matchedLines += hit.length;
-        cursor = first + hit.length;
-        lastAt = first;
-        slots.push({ at: first, order, message: message(joinLineTexts(hit), false) });
+        stats.matchedLines += claimed.hit.length;
+        cursor = claimed.first + claimed.hit.length;
+        lastAt = claimed.first;
+        slots.push({ at: claimed.first, order, message: make(joinLineTexts(claimed.hit)) });
     });
-    // 3) 未归属行兜底：连续未认领的非界面行合成一条 unknown。
-    //    排序位取其首行，插回阅读顺序；不丢字比丢方向重要。
-    //    证据行（`keepEvidenceLines`，默认关闭）单独成条：时间条要与正文分开，
-    //    粘进上下一行就再也分不出「这句是什么时候说的」。
-    const orphans = [];
-    const evidence = [];
+    return slots;
+}
+function appendUnclaimedSlots(input, lines, consumed, slots, stats) {
     const keepEvidence = input.keepEvidenceLines === true;
     let runStart = -1;
-    /** 结束当前未归属段：任何「不该并进这一条」的行都先把段收尾 */
     const flushRun = (end) => {
         if (runStart < 0)
             return;
-        orphans.push({ at: runStart, parts: lines.slice(runStart, end) });
+        stats.orphanMessages += 1;
+        slots.push({
+            at: runStart,
+            order: Number.MAX_SAFE_INTEGER - runStart,
+            message: makeFrameMsg(input, {
+                speaker: null,
+                type: 'unknown',
+                text: joinLineTexts(lines.slice(runStart, end)),
+                source: 'ocr',
+                needsReview: true
+            })
+        });
         runStart = -1;
     };
     for (let i = 0; i < lines.length; i += 1) {
@@ -241,7 +235,11 @@ export function mergeFrameMessages(input) {
         }
         if (keepEvidence && isTimeEvidenceLine(lines[i])) {
             flushRun(i);
-            evidence.push({ at: i, text: lines[i].trim() });
+            slots.push({
+                at: i,
+                order: Number.MAX_SAFE_INTEGER - i,
+                message: makeFrameMsg(input, { speaker: 'system', type: 'time', text: lines[i].trim(), source: 'ocr' })
+            });
             continue;
         }
         if (isNoiseLine(lines[i])) {
@@ -252,47 +250,16 @@ export function mergeFrameMessages(input) {
             runStart = i;
     }
     flushRun(lines.length);
-    for (const item of evidence) {
-        // 时间条不是「结构不可信」：它是证据，单独成条即可，不标 needsReview
-        slots.push({
-            at: item.at,
-            order: Number.MAX_SAFE_INTEGER - item.at,
-            message: {
-                /**
-                 * 时间条是微信插的居中分隔文字，不是任何一方说的话。
-                 *
-                 * 归为 system 而不是 null：`ChatLineSide` 的既定口径就是「系统提示
-                 * （时间条等）居中」，投影后会渲染成 `[系统] 14:30`；留 null 则投影出
-                 * 无前缀的裸文本，台账上跟一条普通消息长得一样，又回到
-                 * 「对方说：2023/11/1 下午01:42」那类误读（只是这次不写身份、更难发现）。
-                 */
-                speaker: 'system',
-                type: 'time',
-                text: item.text,
-                timeRange: { ...input.timeRange },
-                frameIndex: input.frameIndex,
-                frameRef: input.frameRef,
-                source: 'ocr'
-            }
-        });
-    }
-    for (const orphan of orphans) {
-        stats.orphanMessages += 1;
-        slots.push({
-            at: orphan.at,
-            order: Number.MAX_SAFE_INTEGER - orphan.at,
-            message: {
-                speaker: null,
-                type: 'unknown',
-                text: joinLineTexts(orphan.parts),
-                timeRange: { ...input.timeRange },
-                frameIndex: input.frameIndex,
-                frameRef: input.frameRef,
-                source: 'ocr',
-                needsReview: true
-            }
-        });
-    }
+}
+export function mergeFrameMessages(input) {
+    const stats = { totalLines: 0, matchedLines: 0, orphanMessages: 0, textMessages: 0, unmatchedMessages: 0 };
+    const lines = input.ocrLineTexts.filter((text) => text.trim().length > 0);
+    stats.totalLines = lines.length;
+    if (lines.length === 0)
+        return { messages: [], stats };
+    const consumed = new Array(lines.length).fill(false);
+    const slots = alignVlmMessages(input, lines, consumed, stats);
+    appendUnclaimedSlots(input, lines, consumed, slots, stats);
     slots.sort((a, b) => (a.at === b.at ? a.order - b.order : a.at - b.at));
     return { messages: slots.map((slot) => slot.message), stats };
 }
@@ -315,22 +282,64 @@ export function buildTextOnlyMessages(ocrLineTexts, timeRange, frameIndex, frame
 }
 /** 归一后的比对键：空串（整行纯标点/空白）不构成身份，不参与比对 */
 function dedupeKey(item) {
-    if (!item.text)
-        return null;
-    return normalizeForMatch(item.text) || null;
+    return item.text ? normalizeForMatch(item.text) || null : null;
+}
+function computeLcsAnchors(tail, items, tailKeys, itemKeys, guard) {
+    const canJoin = (i, j) => {
+        const key = tailKeys[i];
+        if (key === null || key !== itemKeys[j])
+            return false;
+        const prev = tail[i];
+        const next = items[j];
+        if (prev.speaker != null && next.speaker != null && prev.speaker !== next.speaker)
+            return false;
+        return guard ? guard(prev, next) : true;
+    };
+    const n = tail.length;
+    const m = items.length;
+    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i -= 1) {
+        for (let j = m - 1; j >= 0; j -= 1)
+            dp[i][j] = canJoin(i, j) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+    const anchors = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+        if (canJoin(i, j) && dp[i][j] === dp[i + 1][j + 1] + 1) {
+            anchors.push({ tailIndex: i++, itemIndex: j++ });
+        }
+        else if (dp[i + 1][j] >= dp[i][j + 1]) {
+            i += 1;
+        }
+        else {
+            j += 1;
+        }
+    }
+    return anchors;
+}
+function applyFrameAnchors(out, tail, items, itemKeys, anchors, stats) {
+    const joined = new Array(items.length).fill(false);
+    for (const anchor of anchors) {
+        const target = tail[anchor.tailIndex];
+        const incoming = items[anchor.itemIndex];
+        target.timeRange = {
+            startMs: Math.min(target.timeRange.startMs, incoming.timeRange.startMs),
+            endMs: Math.max(target.timeRange.endMs, incoming.timeRange.endMs)
+        };
+        if (target.speaker == null && incoming.speaker != null)
+            target.speaker = incoming.speaker;
+        joined[anchor.itemIndex] = true;
+        stats.merged += 1;
+    }
+    for (let k = 0; k < items.length; k += 1) {
+        if (!joined[k])
+            out.push(items[k]);
+    }
+    const comparable = itemKeys.filter((key) => key !== null).length;
+    if (tail.length > 0 && comparable >= 2 && anchors.length === 0)
+        stats.zeroAlignFrames += 1;
 }
 /**
- * 跨帧去重（消息级）：同一段对话滚动 3~5 帧时，同一条消息会重复出现。
- *
- * 身份 = 归一后文本完全相等 + 顺序对得上 + 方向不冲突（+ guard 结构兼容）。
- * 顺序是身份的一部分：同一屏里上下两条「好的」是两条消息，滚动后再出现才是同一条。
- * 所以做法是把整帧消息列表与已产出序列尾部做保序对齐（LCS）：对齐上的并入，
- * 对不上的按帧内顺序追加——任何一处对不上都只会多留一行重复，不会少一句正文。
- *
- * 泛型下界 DedupeableMessage：文档行（DocLine + timeRange）复用同一套口径。
- * 文档侧一帧投的是该帧识别出的全部行（不止一行），所以保序对齐同样生效；
- * 但文档侧的零对齐对它自己无意义，视频侧只读聊天侧的计数。
- * guard 传结构兼容规则，缺省 = 聊天行为不变。
+ * 跨帧去重（消息级）：身份 = 归一文本相等 + 保序对齐（LCS）+ 方向不冲突（+ guard 结构兼容）。
  */
 export function dedupeAcrossFrames(frames, options = {}) {
     const windowSize = options.lookback ?? DEDUPE_LOOKBACK;
@@ -346,73 +355,8 @@ export function dedupeAcrossFrames(frames, options = {}) {
         const tail = out.slice(Math.max(0, out.length - windowSize));
         const tailKeys = tail.map(dedupeKey);
         const itemKeys = items.map(dedupeKey);
-        /** 两条能不能算同一条：「未判定」不是一种身份，方向两边都确定且不同才算两条 */
-        const canJoin = (i, j) => {
-            const key = tailKeys[i];
-            if (key === null || key !== itemKeys[j])
-                return false;
-            const prev = tail[i];
-            const next = items[j];
-            if (prev.speaker != null && next.speaker != null && prev.speaker !== next.speaker) {
-                return false;
-            }
-            return guard ? guard(prev, next) : true;
-        };
-        // 保序对齐：dp[i][j] = tail[i..] 与 items[j..] 的最长公共子序列长度。
-        // 保序正是关键——后出现的同名消息不能抢占前面已经对齐掉的位置。
-        const n = tail.length;
-        const m = items.length;
-        const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-        for (let i = n - 1; i >= 0; i -= 1) {
-            for (let j = m - 1; j >= 0; j -= 1) {
-                dp[i][j] = canJoin(i, j) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-            }
-        }
-        // 回溯出锚点：只有「这一步确实落在最优对齐上」才配。
-        // 见同文就配的贪心会把本该另起一条的消息吃掉，锚点必须是 dp 认的配对。
-        const anchors = [];
-        let i = 0;
-        let j = 0;
-        while (i < n && j < m) {
-            if (canJoin(i, j) && dp[i][j] === dp[i + 1][j + 1] + 1) {
-                anchors.push({ tailIndex: i, itemIndex: j });
-                i += 1;
-                j += 1;
-                continue;
-            }
-            if (dp[i + 1][j] >= dp[i][j + 1])
-                i += 1;
-            else
-                j += 1;
-        }
-        const joined = new Array(m).fill(false);
-        for (const anchor of anchors) {
-            // 时间区间并上：同一条消息在连续帧里出现，区间取并集。
-            // 经下界类型引用原地写：泛型 M 的属性赋值 TS 不放行，运行时是同一个对象
-            const target = tail[anchor.tailIndex];
-            const incoming = items[anchor.itemIndex];
-            target.timeRange = {
-                startMs: Math.min(target.timeRange.startMs, incoming.timeRange.startMs),
-                endMs: Math.max(target.timeRange.endMs, incoming.timeRange.endMs)
-            };
-            // 已知方向优先：先出现的那条没有方向时，后来的补上
-            if (target.speaker == null && incoming.speaker != null)
-                target.speaker = incoming.speaker;
-            joined[anchor.itemIndex] = true;
-            stats.merged += 1;
-        }
-        // 没对齐上的一律留着，按帧内顺序追加。
-        // 注意得遍历整帧：LCS 会跳过中间某条去配后面的，只接最后一锚之后的会把跳过的那条弄丢。
-        // 不往中间插：投影层会按 timeMs 重排，插进去的位置立刻被抹掉，反而让已产出序列
-        // 与时间序脱钩，后面帧的对位窗口跟着变脏（多出本可避免的重复）。
-        for (let k = 0; k < m; k += 1) {
-            if (!joined[k])
-                out.push(items[k]);
-        }
-        // 零对齐只统计「真有可比对文本」的帧：整帧图片/语音或纯标点不算漂移，否则 warn 会误指画面跳转
-        const comparable = itemKeys.filter((key) => key !== null).length;
-        if (n > 0 && comparable >= 2 && anchors.length === 0)
-            stats.zeroAlignFrames += 1;
+        const anchors = computeLcsAnchors(tail, items, tailKeys, itemKeys, guard);
+        applyFrameAnchors(out, tail, items, itemKeys, anchors, stats);
     }
     return { messages: out, stats };
 }

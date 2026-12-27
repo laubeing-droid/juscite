@@ -59,41 +59,7 @@ export function preflightFormSnapshot(form = {}) {
   }
 }
 
-/**
- * 机械分级（原 SKILL.md 规则逐字收紧）：
- *  - 任一因子 CRITICAL → STOP；
- *  - 因子 (c) 诉讼策略 / 工作成果达 CAUTION 及以上 → STOP（脱敏不能治愈工作成果）；
- *  - 其余至少一个 CAUTION → CAUTION；
- *  - 全 CLEAN → SAFE（仅表示未发现风险因子，非法律担保）。
- * 未知服务条款：显示 unknown 且不编造 DPA/保留天数，未手填 e 因子时按最坏变体 CRITICAL。
- */
-export function gradePrivilegePreflight(form = {}) {
-  const fragment = typeof form.fragment === 'string' ? form.fragment : ''
-  if (!fragment.trim()) return { ok: false, code: 'preflight_fragment_required', message: '请先填入实际待发片段。' }
-  const snapshot = preflightFormSnapshot(form)
-  const factors = {}
-  for (const item of PRIVILEGE_PREFLIGHT_FACTORS) {
-    const raw = form.factors?.[item.key]
-    const level = PRIVILEGE_PREFLIGHT_LEVELS.includes(raw) ? raw : null
-    factors[item.key] = { key: item.key, code: item.code, label: item.label, level, assumed: false, unknown: false }
-  }
-  const missing = PRIVILEGE_PREFLIGHT_FACTORS.filter(item => item.key !== 'provider_terms' && factors[item.key].level === null).map(item => item.key)
-  if (missing.length) return { ok: false, code: 'preflight_factors_incomplete', missing, message: '五因子本地表单尚未填全。', snapshot }
-  if (factors.provider_terms.level === null) {
-    if (snapshot.terms.status === 'unknown') {
-      factors.provider_terms.level = 'CRITICAL'
-      factors.provider_terms.unknown = true
-      factors.provider_terms.assumed = true
-    } else if (snapshot.termSource.key === 'local-no-transfer') {
-      factors.provider_terms.level = 'CLEAN'
-      factors.provider_terms.assumed = true
-    } else {
-      factors.provider_terms.level = 'CAUTION'
-      factors.provider_terms.assumed = true
-    }
-  }
-  const scores = PRIVILEGE_PREFLIGHT_FACTORS.map(item => ({ ...factors[item.key] }))
-  const scoreOf = key => factors[key].level
+function computePreflightVerdict(scoreOf) {
   let verdict, reason
   if (PRIVILEGE_PREFLIGHT_FACTORS.some(item => scoreOf(item.key) === 'CRITICAL')) {
     verdict = 'STOP'
@@ -118,19 +84,39 @@ export function gradePrivilegePreflight(form = {}) {
     : verdict === 'CAUTION'
       ? '先在本机脱敏复核生成草稿并逐行核对；是否外发由律师本人决定。'
       : '停止外发：改为本机零云环境、本机模型、把问题抽象为规则提问或不用 AI；仍需要时只在本机生成脱敏草稿供人工核对。'
+  return { verdict, reason, disclosureImpact, recommendation }
+}
+
+/**
+ * 机械分级（原 SKILL.md 规则逐字收紧）：
+ *  - 任一因子 CRITICAL → STOP；
+ *  - 因子 (c) 诉讼策略 / 工作成果达 CAUTION 及以上 → STOP（脱敏不能治愈工作成果）；
+ *  - 其余至少一个 CAUTION → CAUTION；
+ *  - 全 CLEAN → SAFE（仅表示未发现风险因子，非法律担保）。
+ * 未知服务条款：显示 unknown 且不编造 DPA/保留天数，未手填 e 因子时按最坏变体 CRITICAL。
+ */
+export function gradePrivilegePreflight(form = {}) {
+  const fragment = typeof form.fragment === 'string' ? form.fragment : ''
+  if (!fragment.trim()) return { ok: false, code: 'preflight_fragment_required', message: '请先填入实际待发片段。' }
+  const snapshot = preflightFormSnapshot(form)
+  const factors = {}
+  for (const item of PRIVILEGE_PREFLIGHT_FACTORS) {
+    const raw = form.factors?.[item.key]
+    factors[item.key] = { key: item.key, code: item.code, label: item.label, level: PRIVILEGE_PREFLIGHT_LEVELS.includes(raw) ? raw : null, assumed: false, unknown: false }
+  }
+  const missing = PRIVILEGE_PREFLIGHT_FACTORS.filter(item => item.key !== 'provider_terms' && factors[item.key].level === null).map(item => item.key)
+  if (missing.length) return { ok: false, code: 'preflight_factors_incomplete', missing, message: '五因子本地表单尚未填全。', snapshot }
+  if (factors.provider_terms.level === null) {
+    const unknown = snapshot.terms.status === 'unknown'
+    factors.provider_terms.level = unknown ? 'CRITICAL' : snapshot.termSource.key === 'local-no-transfer' ? 'CLEAN' : 'CAUTION'
+    factors.provider_terms.unknown = unknown
+    factors.provider_terms.assumed = true
+  }
+  const scores = PRIVILEGE_PREFLIGHT_FACTORS.map(item => ({ ...factors[item.key] }))
+  const { verdict, reason, disclosureImpact, recommendation } = computePreflightVerdict(key => factors[key].level)
   return {
-    ok: true,
-    verdict,
-    band: verdict,
-    level: verdict === 'STOP' ? 'stop' : verdict === 'CAUTION' ? 'caution' : 'safe',
-    reason,
-    factors: scores,
-    disclosureImpact,
-    recommendation,
-    terms: snapshot.terms,
-    snapshot,
-    zeroCloud: true,
-    automaticCloudSend: false,
+    ok: true, verdict, band: verdict, level: verdict === 'STOP' ? 'stop' : verdict === 'CAUTION' ? 'caution' : 'safe',
+    reason, factors: scores, disclosureImpact, recommendation, terms: snapshot.terms, snapshot, zeroCloud: true, automaticCloudSend: false,
   }
 }
 

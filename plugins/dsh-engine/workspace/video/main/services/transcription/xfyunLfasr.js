@@ -83,61 +83,50 @@ async function asJson(response, failPrefix) {
  * 说话人 rm_id（分离开启时有值）；时间戳 start/end（毫秒）。
  * 结构细节为接入实测复核项，解析器保持宽松不因单段异常整体失败。
  */
+function extractParagraphText(p) {
+    if (typeof p.text === 'string' && p.text)
+        return p.text;
+    if (typeof p.slt === 'string' && p.slt)
+        return p.slt;
+    if (!Array.isArray(p.lms))
+        return '';
+    const words = [];
+    for (const lm of p.lms) {
+        for (const w of Array.isArray(lm?.cms) ? lm.cms : []) {
+            const word = typeof w.wp_s === 'string' ? w.wp_s : typeof w.word === 'string' ? w.word : typeof w.w === 'string' ? w.w : '';
+            if (word)
+                words.push(word);
+        }
+    }
+    return words.join('');
+}
 export function normalizeXfyunResult(json, orderId) {
     const root = (json ?? {});
     const content = (root.content ?? root);
     const paragraphsRaw = Array.isArray(content.paragraph) ? content.paragraph : [];
     const segments = [];
     const texts = [];
-    for (const item of paragraphsRaw) {
-        if (typeof item !== 'object' || item === null)
+    for (const p of paragraphsRaw) {
+        if (typeof p !== 'object' || p === null)
             continue;
-        const p = item;
-        let text = typeof p.text === 'string' ? p.text : typeof p.slt === 'string' ? p.slt : '';
-        if (!text && Array.isArray(p.lms)) {
-            const words = [];
-            for (const lm of p.lms) {
-                const cms = Array.isArray(lm?.cms)
-                    ? lm.cms
-                    : [];
-                for (const cm of cms) {
-                    const w = cm;
-                    const word = typeof w.wp_s === 'string'
-                        ? w.wp_s
-                        : typeof w.word === 'string'
-                            ? w.word
-                            : typeof w.w === 'string'
-                                ? w.w
-                                : '';
-                    if (word)
-                        words.push(word);
-                }
-            }
-            text = words.join('');
-        }
+        const text = extractParagraphText(p);
         if (!text)
             continue;
         const startMs = Number(p.start ?? p.sta ?? 0) || 0;
         const endMs = Number(p.end ?? p.en ?? startMs) || startMs;
+        const segment = { startMs, endMs, text };
         const speakerRaw = p.rm_id ?? p.spk;
-        const segment = {
-            startMs,
-            endMs,
-            text
-        };
-        if (typeof speakerRaw === 'number' || typeof speakerRaw === 'string') {
+        if (typeof speakerRaw === 'number' || typeof speakerRaw === 'string')
             segment.speaker = speakerRaw;
-        }
         const conf = Number(p.confidence ?? p.cr ?? NaN);
         if (Number.isFinite(conf))
             segment.confidence = conf;
         segments.push(segment);
         texts.push(text);
     }
-    const fullText = texts.join('\n');
     return {
         provider: PROVIDER_ID,
-        fullText,
+        fullText: texts.join('\n'),
         language: readStringField(content, 'language') ?? 'zh',
         segments,
         rawRef: orderId
@@ -167,48 +156,114 @@ export function parseXfyunOrderState(json) {
 }
 /** 分片切块（纯函数，直测）：size/blockBytes 上取整，空文件单块 */
 export function splitBlocks(totalBytes, blockBytes) {
-    if (totalBytes <= 0)
-        return 1;
-    return Math.max(1, Math.ceil(totalBytes / blockBytes));
+    return totalBytes <= 0 ? 1 : Math.max(1, Math.ceil(totalBytes / blockBytes));
+}
+async function fetchSigned(fetchImpl, urlWithoutSignature, apiSecret, init) {
+    const signed = signXfyunUrl(urlWithoutSignature, apiSecret);
+    try {
+        return await fetchImpl(signed, { redirect: 'manual', ...init });
+    }
+    catch (err) {
+        if (err instanceof TranscriptionError)
+            throw err;
+        throw toNetworkError(err, `讯飞请求失败（${new URL(signed).pathname}）`);
+    }
+}
+async function uploadBlockWithRetry(ctx, urlBase, body, blockIndex, signal) {
+    let lastError;
+    for (let attempt = 0; attempt <= ctx.config.maxBlockRetries; attempt++) {
+        assertNotAborted(signal);
+        try {
+            const response = await fetchSigned(ctx.fetchImpl, urlBase, ctx.apiSecret, { method: 'POST', body, signal });
+            const json = await asJson(response, `分片 ${blockIndex} 上传失败`);
+            ensureXfyunOk(json, `分片 ${blockIndex} 上传失败`);
+            return;
+        }
+        catch (err) {
+            if (err instanceof TranscriptionError && err.code === 'aborted')
+                throw err;
+            lastError = err;
+        }
+    }
+    if (lastError instanceof TranscriptionError)
+        throw lastError;
+    throw toNetworkError(lastError, `分片 ${blockIndex} 重传 ${ctx.config.maxBlockRetries} 次后仍失败`);
+}
+async function readXfyunBlock(deps, input, blockBytes, offset) {
+    const length = Math.max(0, Math.min(blockBytes, input.fileSizeBytes - offset));
+    try {
+        return await deps.readFileSlice(input.filePath, offset, length);
+    }
+    catch {
+        if (input.signal.aborted)
+            throw new TranscriptionError('failed', '转写已取消', 'aborted');
+        throw new TranscriptionError('failed', '文件已移动或删除', 'file_missing');
+    }
+}
+async function uploadOrderAndBlocks(ctx, deps, input, param, outFileName, blockTotal) {
+    const { host, blockBytes } = ctx.config;
+    const createUrl = `${host}/upload?appId=${encodeURIComponent(ctx.appId)}`;
+    const createBody = [
+        { type: 'field', name: 'param', value: param },
+        { type: 'file', name: 'fileblock', filename: outFileName, bytes: await readXfyunBlock(deps, input, blockBytes, 0) }
+    ];
+    const created = await asJson(await fetchSigned(ctx.fetchImpl, createUrl, ctx.apiSecret, { method: 'POST', body: createBody, signal: input.signal }), '创建转写订单失败');
+    ensureXfyunOk(created, '创建转写订单失败');
+    const orderId = readStringField(created, 'orderId');
+    if (!orderId)
+        throw new TranscriptionError('failed', '创建转写订单失败（响应缺少 orderId）');
+    for (let blockId = 1; blockId < blockTotal; blockId++) {
+        assertNotAborted(input.signal);
+        const blockUrl = `${host}/upload?appId=${encodeURIComponent(ctx.appId)}&orderId=${encodeURIComponent(orderId)}&fileBlockId=${blockId}`;
+        const bytes = await readXfyunBlock(deps, input, blockBytes, blockId * blockBytes);
+        await uploadBlockWithRetry(ctx, blockUrl, [{ type: 'file', name: 'fileblock', filename: outFileName, bytes }], blockId, input.signal);
+    }
+    return orderId;
+}
+async function commitAndPollOrder(ctx, orderId, param, input) {
+    const { host, pollIntervalMs, pollTimeoutMs } = ctx.config;
+    const encApp = encodeURIComponent(ctx.appId);
+    const encOrder = encodeURIComponent(orderId);
+    assertNotAborted(input.signal);
+    // commit 为原子点不带 signal（中断会造成费用可能已产生但结果不可得的不可知态）
+    const commitUrl = `${host}/order?appId=${encApp}&orderId=${encOrder}&function=update`;
+    const committed = await asJson(await fetchSigned(ctx.fetchImpl, commitUrl, ctx.apiSecret, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ param })
+    }), '提交转写任务失败');
+    ensureXfyunOk(committed, '提交转写任务失败');
+    input.onPhase?.('queued');
+    const queryUrl = `${host}/order?appId=${encApp}&orderId=${encOrder}`;
+    const deadline = Date.now() + pollTimeoutMs;
+    let sawTranscribing = false;
+    for (;;) {
+        assertNotAborted(input.signal);
+        const polled = await asJson(await fetchSigned(ctx.fetchImpl, queryUrl, ctx.apiSecret, { method: 'GET', signal: input.signal }), '查询转写订单失败');
+        const { state, message } = parseXfyunOrderState(polled);
+        if (state === 'success')
+            break;
+        if (state === 'failed')
+            throw new TranscriptionError('failed', message ?? '厂商转写任务失败');
+        if (!sawTranscribing && state === 'transcribing') {
+            sawTranscribing = true;
+            input.onPhase?.('transcribing');
+        }
+        if (Date.now() >= deadline)
+            throw new TranscriptionError('timeout', `云端转写等待超过 ${Math.round(pollTimeoutMs / 60000)} 分钟（任务 ID ${orderId}，完成后结果仍可在厂商侧查看）`);
+        if (!await sleepAbortable(pollIntervalMs, input.signal))
+            throw new TranscriptionError('failed', '转写已取消', 'aborted');
+    }
+    const resultUrl = `${host}/result?appId=${encApp}&orderId=${encOrder}&resultId=${encOrder}`;
+    const resultJson = await asJson(await fetchSigned(ctx.fetchImpl, resultUrl, ctx.apiSecret, { method: 'GET', signal: input.signal }), '获取转写结果失败');
+    return normalizeXfyunResult(resultJson, orderId);
 }
 export function createXfyunLfasrProvider(deps) {
     const config = { ...XFYUN_LFASR_DEFAULT_CONFIG, ...deps.config };
-    async function fetchSigned(urlWithoutSignature, apiSecret, init) {
-        const signed = signXfyunUrl(urlWithoutSignature, apiSecret);
-        try {
-            return await deps.fetchImpl(signed, { redirect: 'manual', ...init });
-        }
-        catch (err) {
-            if (err instanceof TranscriptionError)
-                throw err;
-            throw toNetworkError(err, `讯飞请求失败（${new URL(signed).pathname}）`);
-        }
-    }
-    async function uploadBlockWithRetry(urlBase, apiSecret, body, blockIndex, signal) {
-        let lastError;
-        for (let attempt = 0; attempt <= config.maxBlockRetries; attempt++) {
-            assertNotAborted(signal);
-            try {
-                const response = await fetchSigned(urlBase, apiSecret, { method: 'POST', body, signal });
-                const json = await asJson(response, `分片 ${blockIndex} 上传失败`);
-                ensureXfyunOk(json, `分片 ${blockIndex} 上传失败`);
-                return;
-            }
-            catch (err) {
-                if (err instanceof TranscriptionError && err.code === 'aborted')
-                    throw err;
-                lastError = err;
-            }
-        }
-        if (lastError instanceof TranscriptionError)
-            throw lastError;
-        throw toNetworkError(lastError, `分片 ${blockIndex} 重传 ${config.maxBlockRetries} 次后仍失败`);
-    }
     return {
         id: PROVIDER_ID,
         limits: PROVIDER_LIMITS[PROVIDER_ID],
         async transcribeFile(input) {
-            const { host, blockBytes, pollIntervalMs, pollTimeoutMs } = config;
             const appId = deps.credentials.get(PROVIDER_ID, 'appId');
             const apiSecret = deps.credentials.get(PROVIDER_ID, 'apiSecret');
             const apiKey = deps.credentials.get(PROVIDER_ID, 'apiKey');
@@ -217,32 +272,14 @@ export function createXfyunLfasrProvider(deps) {
             }
             assertNotAborted(input.signal);
             input.onPhase?.('uploading');
-            // 限额纵深防御（服务层已预检；provider 侧在任何读/出站前二次拦截，文案含数值）
             if (input.fileSizeBytes > PROVIDER_LIMITS[PROVIDER_ID].maxBytes) {
                 throw new TranscriptionError('failed', `音频超过讯飞转写 500MB 限额（实际 ${(input.fileSizeBytes / 1024 / 1024).toFixed(1)}MB）`);
             }
-            // 分片按需读（m-2 流式改造）：totalBytes 以服务层 statSize 预检的 fileSizeBytes 为准，
-            // 逐片 readFileSlice 拉取（内存峰值=分片大小，不整读）；首片读取即文件存在性探针（失败归 file_missing）。
-            const totalBytes = input.fileSizeBytes;
-            const readBlock = async (offset) => {
-                const length = Math.max(0, Math.min(blockBytes, totalBytes - offset));
-                try {
-                    return await deps.readFileSlice(input.filePath, offset, length);
-                }
-                catch {
-                    if (input.signal.aborted)
-                        throw new TranscriptionError('failed', '转写已取消', 'aborted');
-                    throw new TranscriptionError('failed', '文件已移动或删除', 'file_missing');
-                }
-            };
-            const blockTotal = splitBlocks(totalBytes, blockBytes);
-            // 出站最小化：不携带用户原始文件名；时长未知按 0 出站（超长由厂商侧报错）
+            const blockTotal = splitBlocks(input.fileSizeBytes, config.blockBytes);
             const ext = (input.fileName.match(/\.[a-z0-9]+$/i)?.[0] ?? '.mp3').toLowerCase();
             const outFileName = `audio${ext}`;
-            const durationMs = Math.max(0, Math.round(input.durationMs ?? 0));
             const param = JSON.stringify({
-                duration: durationMs,
-                // 说话人分离始终开启：0=自动识别说话人数量并分离（红线，不提供开关）
+                duration: Math.max(0, Math.round(input.durationMs ?? 0)),
                 role_num: 0,
                 nlr: 0,
                 language: 'autominor',
@@ -250,82 +287,9 @@ export function createXfyunLfasrProvider(deps) {
                 fileName: outFileName,
                 fileBlockTotal: blockTotal
             });
-            // 1) 创建订单 + 首片
-            const createUrl = `${host}/upload?appId=${encodeURIComponent(appId)}`;
-            const createBody = [
-                { type: 'field', name: 'param', value: param },
-                {
-                    type: 'file',
-                    name: 'fileblock',
-                    filename: outFileName,
-                    bytes: await readBlock(0)
-                }
-            ];
-            const createResponse = await fetchSigned(createUrl, apiSecret, {
-                method: 'POST',
-                body: createBody,
-                signal: input.signal
-            });
-            const created = await asJson(createResponse, '创建转写订单失败');
-            ensureXfyunOk(created, '创建转写订单失败');
-            const orderId = readStringField(created, 'orderId');
-            if (!orderId) {
-                throw new TranscriptionError('failed', '创建转写订单失败（响应缺少 orderId）');
-            }
-            // 2) 后续分片（逐片重传）
-            for (let blockId = 1; blockId < blockTotal; blockId++) {
-                assertNotAborted(input.signal);
-                const blockUrl = `${host}/upload?appId=${encodeURIComponent(appId)}&orderId=${encodeURIComponent(orderId)}&fileBlockId=${blockId}`;
-                const blockBody = [
-                    {
-                        type: 'file',
-                        name: 'fileblock',
-                        filename: outFileName,
-                        bytes: await readBlock(blockId * blockBytes)
-                    }
-                ];
-                await uploadBlockWithRetry(blockUrl, apiSecret, blockBody, blockId, input.signal);
-            }
-            // 3) 提交任务（此后费用开始产生——取消语义的「已提交」分界点由服务层经 onPhase('queued') 认定）
-            assertNotAborted(input.signal);
-            // commit 为原子点不带 signal（中断会造成费用可能已产生但结果不可得的不可知态）；
-            // 提交成功后 onPhase('queued') 置位 submitted，服务层即保证不再 abort。
-            const commitUrl = `${host}/order?appId=${encodeURIComponent(appId)}&orderId=${encodeURIComponent(orderId)}&function=update`;
-            const commitResponse = await fetchSigned(commitUrl, apiSecret, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ param })
-            });
-            const committed = await asJson(commitResponse, '提交转写任务失败');
-            ensureXfyunOk(committed, '提交转写任务失败');
-            input.onPhase?.('queued');
-            // 4) 轮询任务状态
-            const queryUrl = `${host}/order?appId=${encodeURIComponent(appId)}&orderId=${encodeURIComponent(orderId)}`;
-            const deadline = Date.now() + pollTimeoutMs;
-            let sawTranscribing = false;
-            for (;;) {
-                assertNotAborted(input.signal);
-                const polled = await asJson(await fetchSigned(queryUrl, apiSecret, { method: 'GET', signal: input.signal }), '查询转写订单失败');
-                const { state, message } = parseXfyunOrderState(polled);
-                if (state === 'success')
-                    break;
-                if (state === 'failed')
-                    throw new TranscriptionError('failed', message ?? '厂商转写任务失败');
-                if (!sawTranscribing && state === 'transcribing') {
-                    sawTranscribing = true;
-                    input.onPhase?.('transcribing');
-                }
-                if (Date.now() >= deadline) {
-                    throw new TranscriptionError('timeout', `云端转写等待超过 ${Math.round(pollTimeoutMs / 60000)} 分钟（任务 ID ${orderId}，完成后结果仍可在厂商侧查看）`);
-                }
-                const alive = await sleepAbortable(pollIntervalMs, input.signal);
-                if (!alive)
-                    throw new TranscriptionError('failed', '转写已取消', 'aborted');
-            }
-            // 5) 拉取结果并归一化
-            const resultUrl = `${host}/result?appId=${encodeURIComponent(appId)}&orderId=${encodeURIComponent(orderId)}&resultId=${encodeURIComponent(orderId)}`;
-            const resultJson = await asJson(await fetchSigned(resultUrl, apiSecret, { method: 'GET', signal: input.signal }), '获取转写结果失败');
-            return normalizeXfyunResult(resultJson, orderId);
+            const ctx = { config, fetchImpl: deps.fetchImpl, appId, apiSecret };
+            const orderId = await uploadOrderAndBlocks(ctx, deps, input, param, outFileName, blockTotal);
+            return commitAndPollOrder(ctx, orderId, param, input);
         }
     };
 }

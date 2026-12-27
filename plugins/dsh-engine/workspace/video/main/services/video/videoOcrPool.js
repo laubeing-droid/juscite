@@ -53,43 +53,52 @@ function delay(ms) {
         timer.unref?.();
     });
 }
-export function createVideoOcrPool(options) {
-    const readFreeMem = options.freeMemBytes ?? (() => getAvailableMemBytes());
-    const minFreeMemBytes = options.minFreeMemBytes ?? DEFAULT_MIN_FREE_MEM_BYTES;
-    const warn = options.onWarn ?? (() => undefined);
-    const warmClient = options.warmup ??
-        (async (client) => {
-            if (typeof client.warmupOcrSession === 'function') {
-                await client.warmupOcrSession();
-                return;
-            }
-            await client.initialize();
-        });
-    let lane1 = null;
-    let lane2 = null;
-    let lane1Ready = null;
-    let lane2Starting = null;
-    /** lane1 首帧识别成功：第二路懒启动的唯一开关 */
-    let lane1Succeeded = false;
-    /**
-     * 允许重建的退役 lane（ordinal）：只有「连续超时熔断」会把 ordinal 登记进来。
-     * 内存水位 / 崩溃 / 预热失败退役都是终态裁定（余下走单路），不得被懒启动或
-     * ensureReady 悄悄拉回来。
-     */
-    const rebuildable = new Set();
-    /** 每路已用掉的重建次数（任务内） */
-    const rebuildCount = { 1: 0, 2: 0 };
-    let disposed = false;
-    let disposing = null;
-    function ensureLane(ordinal) {
-        const existing = ordinal === 1 ? lane1 : lane2;
-        // 退役的 lane 不复用（重建路径靠这里换新子进程）：新对象替换引用，
-        // 旧对象由它自己的 disposing 收尾，互不影响
+async function defaultWarmClient(client) {
+    if (typeof client.warmupOcrSession === 'function')
+        return client.warmupOcrSession();
+    await client.initialize();
+}
+function waitForDrain(lane) {
+    if (lane.inFlight === 0)
+        return Promise.resolve();
+    return new Promise((resolve) => { lane.drainWaiters.push(resolve); });
+}
+function releaseDrainWaiters(lane) {
+    if (lane.inFlight > 0)
+        return;
+    for (const resolve of lane.drainWaiters.splice(0))
+        resolve();
+}
+class VideoOcrPool {
+    constructor(options) {
+        this.options = options;
+        this.readFreeMem = options.freeMemBytes ?? (() => getAvailableMemBytes());
+        this.minFreeMemBytes = options.minFreeMemBytes ?? DEFAULT_MIN_FREE_MEM_BYTES;
+        this.warn = options.onWarn ?? (() => undefined);
+        this.warmClient = options.warmup ?? defaultWarmClient;
+        this.lane1 = null;
+        this.lane2 = null;
+        this.lane1Ready = null;
+        this.lane2Starting = null;
+        /** lane1 首帧识别成功：第二路懒启动的唯一开关 */
+        this.lane1Succeeded = false;
+        /** 允许重建的退役 lane（ordinal）：只有「连续超时熔断」会登记进来 */
+        this.rebuildable = new Set();
+        /** 每路已用掉的重建次数（任务内） */
+        this.rebuildCount = { 1: 0, 2: 0 };
+        this.disposed = false;
+        this.disposing = null;
+    }
+    lanesList() {
+        return [this.lane1, this.lane2];
+    }
+    ensureLane(ordinal) {
+        const existing = ordinal === 1 ? this.lane1 : this.lane2;
         if (existing && !existing.retired)
             return existing;
         const lane = {
             ordinal,
-            client: options.clientFactory(),
+            client: this.options.clientFactory(),
             ready: false,
             retired: false,
             inFlight: 0,
@@ -98,109 +107,90 @@ export function createVideoOcrPool(options) {
             disposing: null
         };
         if (ordinal === 1)
-            lane1 = lane;
+            this.lane1 = lane;
         else
-            lane2 = lane;
+            this.lane2 = lane;
         return lane;
     }
-    function hasLiveLane() {
-        return [lane1, lane2].some((lane) => lane !== null && !lane.retired);
-    }
-    function waitForDrain(lane) {
-        if (lane.inFlight === 0)
-            return Promise.resolve();
-        return new Promise((resolve) => {
-            lane.drainWaiters.push(resolve);
-        });
-    }
-    function releaseDrainWaiters(lane) {
-        if (lane.inFlight > 0)
-            return;
-        for (const resolve of lane.drainWaiters.splice(0))
-            resolve();
+    hasLiveLane() {
+        return this.lanesList().some((lane) => lane !== null && !lane.retired);
     }
     /** 退役 = 永久降档：不再派发新帧，在途帧照常收尾后再 dispose */
-    function retireLane(lane, reason) {
+    retireLane(lane, reason) {
         if (lane.retired)
             return lane.disposing ?? Promise.resolve();
         lane.retired = true;
-        warn(`[videoOcrPool] 第 ${lane.ordinal} 路 OCR 退役：${reason}`);
+        this.warn(`[videoOcrPool] 第 ${lane.ordinal} 路 OCR 退役：${reason}`);
         lane.disposing = (async () => {
             await waitForDrain(lane);
             try {
                 await lane.client.dispose();
             }
             catch (err) {
-                warn(`[videoOcrPool] 第 ${lane.ordinal} 路释放失败（不影响拆解）：${err instanceof Error ? err.message : String(err)}`);
+                this.warn(`[videoOcrPool] 第 ${lane.ordinal} 路释放失败（不影响拆解）：${err instanceof Error ? err.message : String(err)}`);
             }
         })();
         return lane.disposing;
     }
     /** 保险丝一 · 内存水位：低于水位时第二路退役，本任务余下帧全走 1 路 */
-    function applyMemoryFuse() {
-        if (!lane2 || lane2.retired)
+    applyMemoryFuse() {
+        if (!this.lane2 || this.lane2.retired)
             return;
-        const free = readFreeMem();
+        const free = this.readFreeMem();
         // 探测失败（null）按「未知」放行：不知道不等于不够
-        if (free === null || free >= minFreeMemBytes)
+        if (free === null || free >= this.minFreeMemBytes)
             return;
-        warn(`[videoOcrPool] 可用内存 ${formatMb(free)} 低于 ${formatMb(minFreeMemBytes)}，第二路退役，余下走单路`);
-        retireLane(lane2, '内存水位不足');
+        this.warn(`[videoOcrPool] 可用内存 ${formatMb(free)} 低于 ${formatMb(this.minFreeMemBytes)}，第二路退役，余下走单路`);
+        this.retireLane(this.lane2, '内存水位不足');
     }
     /** 保险丝二 · 冷启动错峰：只有 lane1 首帧成功过才 fork 第二路 */
-    function startSecondLane() {
-        if (options.lanes !== 2 || lane2Starting || !lane1Succeeded || disposed)
+    startSecondLane() {
+        if (this.options.lanes !== 2 || this.lane2Starting || !this.lane1Succeeded || this.disposed)
             return;
-        // 退役的第二路不自动重建：内存水位 / 崩溃 / 预热失败退役都是终态裁定。
-        // 唯一例外是超时熔断（applyTimeoutFuse 已把 ordinal 登记进 rebuildable）。
-        if (lane2?.retired && !rebuildable.has(2))
+        if (this.lane2?.retired && !this.rebuildable.has(2))
             return;
-        lane2Starting = (async () => {
-            const lane = ensureLane(2);
+        this.lane2Starting = (async () => {
+            const lane = this.ensureLane(2);
             try {
-                await warmClient(lane.client);
+                await this.warmClient(lane.client);
                 lane.ready = true;
             }
             catch (err) {
-                warn(`[videoOcrPool] 第二路预热失败，退回单路：${err instanceof Error ? err.message : String(err)}`);
-                retireLane(lane, '预热失败');
+                this.warn(`[videoOcrPool] 第二路预热失败，退回单路：${err instanceof Error ? err.message : String(err)}`);
+                this.retireLane(lane, '预热失败');
             }
             finally {
-                // 启动落定后清空：后续的熔断重建（或内存恢复）还要走同一条启动通道
-                lane2Starting = null;
+                this.lane2Starting = null;
             }
         })();
     }
-    function ensureReady() {
-        if (lane1Ready)
-            return lane1Ready;
-        if (disposed)
+    ensureReady() {
+        if (this.lane1Ready)
+            return this.lane1Ready;
+        if (this.disposed)
             return Promise.resolve({ ok: false, reason: 'OCR 通道已释放' });
-        // 退役的第一路不自动重建（同 startSecondLane 的裁定）；超时熔断重建会先清
-        // lane1Ready 并登记 rebuildable，从这里重新走一遍预热
-        if (lane1?.retired && !rebuildable.has(1)) {
+        if (this.lane1?.retired && !this.rebuildable.has(1))
             return Promise.resolve({ ok: false, reason: '识别进程已退役' });
-        }
-        lane1Ready = (async () => {
-            const lane = ensureLane(1);
+        this.lane1Ready = (async () => {
+            const lane = this.ensureLane(1);
             try {
-                await warmClient(lane.client);
+                await this.warmClient(lane.client);
                 lane.ready = true;
                 return { ok: true };
             }
             catch (err) {
                 const reason = err instanceof Error ? err.message : String(err);
-                warn(`[videoOcrPool] 第一路 OCR 预热失败：${reason}`);
-                retireLane(lane, '预热失败');
+                this.warn(`[videoOcrPool] 第一路 OCR 预热失败：${reason}`);
+                this.retireLane(lane, '预热失败');
                 return { ok: false, reason };
             }
         })();
-        return lane1Ready;
+        return this.lane1Ready;
     }
-    /** 在岗且在途最少的 lane；在途相同时优先 lane1（单路时行为与现状等价） */
-    function pickLane() {
+    /** 在岗且在途最少的 lane；在途相同时优先 lane1 */
+    pickLane() {
         let best = null;
-        for (const lane of [lane1, lane2]) {
+        for (const lane of this.lanesList()) {
             if (!lane || !lane.ready || lane.retired)
                 continue;
             if (!best || lane.inFlight < best.inFlight)
@@ -208,106 +198,81 @@ export function createVideoOcrPool(options) {
         }
         return best;
     }
-    function checkLaneHealth(lane) {
+    checkLaneHealth(lane) {
         if (lane.retired)
             return;
         try {
             if (lane.client.getStatus().status === 'failed')
-                retireLane(lane, '识别进程不可用');
+                this.retireLane(lane, '识别进程不可用');
         }
-        catch {
-            // 状态查询本身失败不降档：真正的识别失败会从返回结果里体现
-        }
+        catch { /* 状态查询本身失败不降档 */ }
     }
-    /** 保险丝四 · 连续超时熔断：同一路连续超时说明子进程可能带病（请求积压/内存碎片），换进程止血 */
-    function applyTimeoutFuse(lane, result) {
+    /** 保险丝四 · 连续超时熔断：同一路连续超时说明子进程可能带病，换进程止血 */
+    applyTimeoutFuse(lane, result) {
         if (lane.retired)
             return;
         if (result.ok) {
             lane.timeoutStreak = 0;
             return;
         }
-        if (!result.timeout)
-            return;
-        lane.timeoutStreak += 1;
-        if (lane.timeoutStreak < TIMEOUT_FUSE_STREAK)
+        if (!result.timeout || ++lane.timeoutStreak < TIMEOUT_FUSE_STREAK)
             return;
         lane.timeoutStreak = 0;
-        const canRebuild = rebuildCount[lane.ordinal] < MAX_LANE_REBUILDS;
-        if (canRebuild) {
-            warn(`[videoOcrPool] 第 ${lane.ordinal} 路连续 ${TIMEOUT_FUSE_STREAK} 次识别超时，熔断并重建识别进程`);
-            rebuildCount[lane.ordinal] += 1;
-            rebuildable.add(lane.ordinal);
-            retireLane(lane, '连续识别超时，重建识别进程');
-            rebuildLane(lane.ordinal);
+        if (this.rebuildCount[lane.ordinal] < MAX_LANE_REBUILDS) {
+            this.warn(`[videoOcrPool] 第 ${lane.ordinal} 路连续 ${TIMEOUT_FUSE_STREAK} 次识别超时，熔断并重建识别进程`);
+            this.rebuildCount[lane.ordinal] += 1;
+            this.rebuildable.add(lane.ordinal);
+            this.retireLane(lane, '连续识别超时，重建识别进程');
+            this.rebuildLane(lane.ordinal);
+            return;
         }
-        else {
-            warn(`[videoOcrPool] 第 ${lane.ordinal} 路重建后仍连续识别超时，永久退役`);
-            rebuildable.delete(lane.ordinal);
-            retireLane(lane, '重建后仍连续识别超时');
-        }
+        this.warn(`[videoOcrPool] 第 ${lane.ordinal} 路重建后仍连续识别超时，永久退役`);
+        this.rebuildable.delete(lane.ordinal);
+        this.retireLane(lane, '重建后仍连续识别超时');
     }
-    /**
-     * 熔断重建：只针对「进程可能带病」这一类故障换子进程，异步进行，
-     * 预热完成前后续帧由另一路接住（或短暂抛 NoOcrLaneAvailableError 归逐帧失败）。
-     */
-    function rebuildLane(ordinal) {
-        if (disposed)
+    rebuildLane(ordinal) {
+        if (this.disposed)
             return;
         if (ordinal === 1) {
-            // lane1 的预热缓存随退役作废：立即走 ensureReady 重建（新建 lane + 预热）。
-            // 后续帧在重建完成前会 await 同一个 promise，不会重复 fork。
-            lane1Ready = null;
-            void ensureReady().then((ready) => {
+            this.lane1Ready = null;
+            void this.ensureReady().then((ready) => {
                 if (!ready.ok)
-                    warn(`[videoOcrPool] 第 1 路重建预热失败：${ready.reason ?? ''}`);
+                    this.warn(`[videoOcrPool] 第 1 路重建预热失败：${ready.reason ?? ''}`);
             });
             return;
         }
-        // lane2 复用懒启动通道（rebuildable 已放行它的 retired guard）
-        startSecondLane();
+        this.startSecondLane();
     }
-    async function recognize(framePath, recognizeOptions = {}) {
-        if (disposed)
+    async recognize(framePath, recognizeOptions = {}) {
+        if (this.disposed)
             throw new NoOcrLaneAvailableError('OCR 通道已释放');
-        if (!hasLiveLane()) {
-            const ready = await ensureReady();
+        if (!this.hasLiveLane()) {
+            const ready = await this.ensureReady();
             if (!ready.ok)
                 throw new NoOcrLaneAvailableError(ready.reason ?? '预热失败');
         }
-        applyMemoryFuse();
-        startSecondLane();
-        // 另一路正在建、当前又无 lane 可派发（例如 lane1 刚退役）：等它落地再挑。
-        // ready 的置位比客户端就绪晚几个微任务，不等就会把「正在建」误判成「全部退役」。
-        if (!pickLane() && lane2Starting) {
-            await Promise.race([lane2Starting, delay(LANE2_WAIT_TIMEOUT_MS)]);
+        this.applyMemoryFuse();
+        this.startSecondLane();
+        if (!this.pickLane() && this.lane2Starting) {
+            await Promise.race([this.lane2Starting, delay(LANE2_WAIT_TIMEOUT_MS)]);
         }
-        // 有 lane 能干活就直接派：不要再为「等第二路建好」空转——那会把并发槽卡住 2s，
-        // 而第二路预热通常是十几秒，等于暖机窗口里每帧白等一次。
-        const lane = pickLane();
+        const lane = this.pickLane();
         if (!lane)
             throw new NoOcrLaneAvailableError('全部识别进程已退役');
         lane.inFlight += 1;
         try {
-            const result = await options.recognizeFrame(framePath, {
-                ...recognizeOptions,
-                client: lane.client
-            });
-            // 只有「识别成功」才算首帧成功（AC 4）：识别失败走的是 `{ok:false}` 返回而不是抛错，
-            // 只看有没有返回值会把失败帧也当成开关，接着白 fork 一路子进程。
-            if (result.ok && lane.ordinal === 1 && !lane1Succeeded) {
-                lane1Succeeded = true;
-                // 首帧一成功就拉起第二路：错峰窗口就是「这一帧刚识别完」，
-                // 而不是「下一帧要派发」——后者会把 fork + 建会话的耗时摊到用户等待上。
-                startSecondLane();
+            const result = await this.options.recognizeFrame(framePath, { ...recognizeOptions, client: lane.client });
+            if (result.ok && lane.ordinal === 1 && !this.lane1Succeeded) {
+                this.lane1Succeeded = true;
+                this.startSecondLane();
             }
-            applyTimeoutFuse(lane, result);
-            checkLaneHealth(lane);
+            this.applyTimeoutFuse(lane, result);
+            this.checkLaneHealth(lane);
             return result;
         }
         catch (err) {
-            retireLane(lane, err instanceof Error ? err.message : String(err));
-            if (!hasLiveLane())
+            this.retireLane(lane, err instanceof Error ? err.message : String(err));
+            if (!this.hasLiveLane())
                 throw new NoOcrLaneAvailableError('全部识别进程已失联');
             throw err;
         }
@@ -316,45 +281,41 @@ export function createVideoOcrPool(options) {
             releaseDrainWaiters(lane);
         }
     }
-    function dispose() {
-        if (disposing)
-            return disposing;
-        disposing = (async () => {
-            disposed = true;
-            // 第二路可能刚 fork 未完成预热：先等它落地，否则会漏掉一个子进程。
-            // 但预热最长 180s——取消路径不能陪着等满，封顶后照旧退役。
-            if (lane2Starting) {
-                await Promise.race([
-                    lane2Starting.catch(() => undefined),
-                    delay(LANE2_DISPOSE_WAIT_TIMEOUT_MS)
-                ]);
+    getStats() {
+        const active = this.lanesList().filter((lane) => lane !== null);
+        return {
+            lanes: this.options.lanes,
+            laneCount: active.length,
+            liveLanes: active.filter((lane) => !lane.retired).length,
+            readyOrdinals: active.filter((lane) => lane.ready && !lane.retired).map((lane) => lane.ordinal),
+            retiredOrdinals: active.filter((lane) => lane.retired).map((lane) => lane.ordinal),
+            inFlight: (this.lane1?.inFlight ?? 0) + (this.lane2?.inFlight ?? 0)
+        };
+    }
+    dispose() {
+        if (this.disposing)
+            return this.disposing;
+        this.disposing = (async () => {
+            this.disposed = true;
+            if (this.lane2Starting) {
+                await Promise.race([this.lane2Starting.catch(() => undefined), delay(LANE2_DISPOSE_WAIT_TIMEOUT_MS)]);
             }
-            // 串行释放：两路同时 dispose 会在 IPC 上互抢，收益却为零
-            for (const lane of [lane1, lane2]) {
-                if (!lane)
-                    continue;
-                await retireLane(lane, '任务收尾');
+            for (const lane of this.lanesList()) {
+                if (lane)
+                    await this.retireLane(lane, '任务收尾');
             }
         })();
-        return disposing;
+        return this.disposing;
     }
+}
+export function createVideoOcrPool(options) {
+    const pool = new VideoOcrPool(options);
     return {
         lanes: options.lanes,
-        ensureReady,
-        recognize,
-        hasLiveLane,
-        getStats: () => ({
-            lanes: options.lanes,
-            laneCount: [lane1, lane2].filter((lane) => lane !== null).length,
-            liveLanes: [lane1, lane2].filter((lane) => lane !== null && !lane.retired).length,
-            readyOrdinals: [lane1, lane2]
-                .filter((lane) => lane !== null && lane.ready && !lane.retired)
-                .map((lane) => lane.ordinal),
-            retiredOrdinals: [lane1, lane2]
-                .filter((lane) => lane !== null && lane.retired)
-                .map((lane) => lane.ordinal),
-            inFlight: (lane1?.inFlight ?? 0) + (lane2?.inFlight ?? 0)
-        }),
-        dispose
+        ensureReady: () => pool.ensureReady(),
+        recognize: (framePath, recognizeOptions) => pool.recognize(framePath, recognizeOptions),
+        hasLiveLane: () => pool.hasLiveLane(),
+        getStats: () => pool.getStats(),
+        dispose: () => pool.dispose()
     };
 }

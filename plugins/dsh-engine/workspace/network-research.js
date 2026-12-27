@@ -228,6 +228,82 @@ async function scrapeFirecrawl({ guardedFetch, key, args, exec }) {
   throw new NetworkResearchError('scrape_timeout', '抓取作业轮询超限。')
 }
 
+function postProviderJson(guardedFetch, provider, path, key, body, signal) {
+  const headers = provider === 'exa' ? exaHeaders(key) : firecrawlHeaders(key)
+  return requestJson(guardedFetch, `${endpointOf(provider)}${path}`, {
+    method: 'POST', headers, body: JSON.stringify(body), signal: withTimeout(signal),
+  }, signal)
+}
+
+function wrapTool(provider, { name, description, parameters, run }) {
+  return defineTool({
+    name, description, parameters,
+    async execute(args, exec) {
+      try {
+        const value = await run(args ?? {}, exec)
+        const payload = value && typeof value === 'object' && !Array.isArray(value) ? value : { data: value }
+        return { ok: true, provider, untrusted: true, ...payload }
+      } catch (error) {
+        return toolError(provider, error, exec)
+      }
+    },
+  })
+}
+
+function registerExaTools(ctx, { guardedFetch, sanitize, exaKey, registered }) {
+  const add = (name, description, parameters, run) => {
+    ctx.tools.register(wrapTool('exa', { name, description, parameters, run }))
+    registered.push(name)
+  }
+  add('exa_search', 'Search the public web with Exa. ' + UNTRUSTED_NOTE, {
+    query: { type: 'string', required: true, description: '检索词（外发前经本地隐私脱敏）。' },
+    num_results: { type: 'integer', description: `返回结果数（1-${MAX_NUM_RESULTS}，默认 ${DEFAULT_NUM_RESULTS}）。` },
+    start_published_date: { type: 'string', description: '可选：只返回此日期之后发布的页面（ISO 日期字符串）。' },
+  }, async (args, exec) => {
+    const query = await sanitizedQuery(sanitize, args.query)
+    const body = { query, numResults: parseBoundedInt(args.num_results, 'num_results', MAX_NUM_RESULTS, DEFAULT_NUM_RESULTS) }
+    if (args.start_published_date !== undefined) body.startPublishedDate = requireString(args.start_published_date, 'start_published_date')
+    return postProviderJson(guardedFetch, 'exa', '/search', exaKey, body, exec?.signal)
+  })
+  add('exa_contents', 'Fetch page contents from Exa by document ids. ' + UNTRUSTED_NOTE, {
+    ids: { type: 'array', required: true, items: { type: 'string' }, description: 'Exa 文档 id 列表。' },
+  }, async (args, exec) => {
+    if (!Array.isArray(args.ids) || !args.ids.length || args.ids.length > 100) {
+      throw new NetworkResearchError('invalid_arguments', 'ids 须为 1-100 个非空字符串的数组。')
+    }
+    const ids = args.ids.map((id) => requireString(id, 'ids[]'))
+    return postProviderJson(guardedFetch, 'exa', '/contents', exaKey, { ids }, exec?.signal)
+  })
+  add('exa_similar', 'Find pages similar to a URL with Exa; returns source links. ' + UNTRUSTED_NOTE, {
+    url: { type: 'string', required: true, description: '要寻找相似页面的公开 URL。' },
+    num_results: { type: 'integer', description: `返回结果数（1-${MAX_NUM_RESULTS}）。` },
+  }, async (args, exec) => {
+    const body = { url: requireHttpUrl(args.url, 'url') }
+    if (args.num_results !== undefined) body.numResults = parseBoundedInt(args.num_results, 'num_results', MAX_NUM_RESULTS, DEFAULT_NUM_RESULTS)
+    return postProviderJson(guardedFetch, 'exa', '/similar', exaKey, body, exec?.signal)
+  })
+}
+
+function registerFirecrawlTools(ctx, { guardedFetch, sanitize, firecrawlKey, registered }) {
+  const add = (name, description, parameters, run) => {
+    ctx.tools.register(wrapTool('firecrawl', { name, description, parameters, run }))
+    registered.push(name)
+  }
+  add('firecrawl_search', 'Search the public web with Firecrawl. ' + UNTRUSTED_NOTE, {
+    query: { type: 'string', required: true, description: '检索词（外发前经本地隐私脱敏）。' },
+    limit: { type: 'integer', description: `返回结果数（1-${MAX_NUM_RESULTS}，默认 ${DEFAULT_NUM_RESULTS}）。` },
+  }, async (args, exec) => {
+    const query = await sanitizedQuery(sanitize, args.query)
+    const body = { query }
+    if (args.limit !== undefined) body.limit = parseBoundedInt(args.limit, 'limit', MAX_NUM_RESULTS, DEFAULT_NUM_RESULTS)
+    return postProviderJson(guardedFetch, 'firecrawl', '/v1/search', firecrawlKey, body, exec?.signal)
+  })
+  add('firecrawl_scrape', 'Scrape a public page with Firecrawl; cancellable while running. ' + UNTRUSTED_NOTE, {
+    url: { type: 'string', required: true, description: '要抓取的公开 URL。' },
+    formats: { type: 'array', items: { type: 'string' }, description: '可选：返回格式列表（如 markdown）。' },
+  }, async (args, exec) => scrapeFirecrawl({ guardedFetch, key: firecrawlKey, args, exec }))
+}
+
 /**
  * 按 keychain 在位情况条件注册 Exa/Firecrawl 5 工具；返回注册的工具名列表。
  * ctx = DSH 插件上下文（需 tools）；guardedFetch = P13-W10 出口；
@@ -240,107 +316,7 @@ export async function registerNetworkResearchTools(ctx, { guardedFetch, keychain
   const exaKey = await readKey('exa.apiKey')
   const firecrawlKey = await readKey('firecrawl.apiKey')
   const registered = []
-
-  const wrap = (provider, execute) => defineTool({
-    name: execute.name,
-    description: execute.description,
-    parameters: execute.parameters,
-    async execute(args, exec) {
-      try {
-        const value = await execute.run(args ?? {}, exec)
-        return { ok: true, provider, untrusted: true, ...(value && typeof value === 'object' && !Array.isArray(value) ? value : { data: value }) }
-      } catch (error) {
-        return toolError(provider, error, exec)
-      }
-    },
-  })
-
-  if (exaKey) {
-    const define = (name, description, parameters, run) => {
-      ctx.tools.register(wrap('exa', { name, description, parameters, run }))
-      registered.push(name)
-    }
-    define(
-      'exa_search',
-      'Search the public web with Exa. ' + UNTRUSTED_NOTE,
-      {
-        query: { type: 'string', required: true, description: '检索词（外发前经本地隐私脱敏）。' },
-        num_results: { type: 'integer', description: `返回结果数（1-${MAX_NUM_RESULTS}，默认 ${DEFAULT_NUM_RESULTS}）。` },
-        start_published_date: { type: 'string', description: '可选：只返回此日期之后发布的页面（ISO 日期字符串）。' },
-      },
-      async (args, exec) => {
-        const query = await sanitizedQuery(sanitize, args.query)
-        const body = { query, numResults: parseBoundedInt(args.num_results, 'num_results', MAX_NUM_RESULTS, DEFAULT_NUM_RESULTS) }
-        if (args.start_published_date !== undefined) body.startPublishedDate = requireString(args.start_published_date, 'start_published_date')
-        return requestJson(guardedFetch, `${endpointOf('exa')}/search`, {
-          method: 'POST', headers: exaHeaders(exaKey), body: JSON.stringify(body), signal: withTimeout(exec?.signal),
-        }, exec?.signal)
-      },
-    )
-    define(
-      'exa_contents',
-      'Fetch page contents from Exa by document ids. ' + UNTRUSTED_NOTE,
-      {
-        ids: { type: 'array', required: true, items: { type: 'string' }, description: 'Exa 文档 id 列表。' },
-      },
-      async (args, exec) => {
-        if (!Array.isArray(args.ids) || !args.ids.length || args.ids.length > 100) {
-          throw new NetworkResearchError('invalid_arguments', 'ids 须为 1-100 个非空字符串的数组。')
-        }
-        const ids = args.ids.map((id) => requireString(id, 'ids[]'))
-        return requestJson(guardedFetch, `${endpointOf('exa')}/contents`, {
-          method: 'POST', headers: exaHeaders(exaKey), body: JSON.stringify({ ids }), signal: withTimeout(exec?.signal),
-        }, exec?.signal)
-      },
-    )
-    define(
-      'exa_similar',
-      'Find pages similar to a URL with Exa; returns source links. ' + UNTRUSTED_NOTE,
-      {
-        url: { type: 'string', required: true, description: '要寻找相似页面的公开 URL。' },
-        num_results: { type: 'integer', description: `返回结果数（1-${MAX_NUM_RESULTS}）。` },
-      },
-      async (args, exec) => {
-        const body = { url: requireHttpUrl(args.url, 'url') }
-        if (args.num_results !== undefined) body.numResults = parseBoundedInt(args.num_results, 'num_results', MAX_NUM_RESULTS, DEFAULT_NUM_RESULTS)
-        return requestJson(guardedFetch, `${endpointOf('exa')}/similar`, {
-          method: 'POST', headers: exaHeaders(exaKey), body: JSON.stringify(body), signal: withTimeout(exec?.signal),
-        }, exec?.signal)
-      },
-    )
-  }
-
-  if (firecrawlKey) {
-    const define = (name, description, parameters, run) => {
-      ctx.tools.register(wrap('firecrawl', { name, description, parameters, run }))
-      registered.push(name)
-    }
-    define(
-      'firecrawl_search',
-      'Search the public web with Firecrawl. ' + UNTRUSTED_NOTE,
-      {
-        query: { type: 'string', required: true, description: '检索词（外发前经本地隐私脱敏）。' },
-        limit: { type: 'integer', description: `返回结果数（1-${MAX_NUM_RESULTS}，默认 ${DEFAULT_NUM_RESULTS}）。` },
-      },
-      async (args, exec) => {
-        const query = await sanitizedQuery(sanitize, args.query)
-        const body = { query }
-        if (args.limit !== undefined) body.limit = parseBoundedInt(args.limit, 'limit', MAX_NUM_RESULTS, DEFAULT_NUM_RESULTS)
-        return requestJson(guardedFetch, `${endpointOf('firecrawl')}/v1/search`, {
-          method: 'POST', headers: firecrawlHeaders(firecrawlKey), body: JSON.stringify(body), signal: withTimeout(exec?.signal),
-        }, exec?.signal)
-      },
-    )
-    define(
-      'firecrawl_scrape',
-      'Scrape a public page with Firecrawl; cancellable while running. ' + UNTRUSTED_NOTE,
-      {
-        url: { type: 'string', required: true, description: '要抓取的公开 URL。' },
-        formats: { type: 'array', items: { type: 'string' }, description: '可选：返回格式列表（如 markdown）。' },
-      },
-      async (args, exec) => scrapeFirecrawl({ guardedFetch, key: firecrawlKey, args, exec }),
-    )
-  }
-
+  if (exaKey) registerExaTools(ctx, { guardedFetch, sanitize, exaKey, registered })
+  if (firecrawlKey) registerFirecrawlTools(ctx, { guardedFetch, sanitize, firecrawlKey, registered })
   return registered
 }

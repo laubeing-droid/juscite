@@ -79,124 +79,111 @@ async function disposeRecording(capture: Recording): Promise<void> {
   }
 }
 
-/** Render a compact microphone or an expanded capture, transcription, or retry row. */
-export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
-  usable, unusableMessage, createRecording, transcribe }: {
-    sessionId: string
-    inputActions: VoiceInputActions
-    locked?: boolean
-    onActiveChange?: (active: boolean) => void
-    usable: boolean
-    unusableMessage?: string
-    createRecording: () => Recording
-    transcribe: (request: TranscriptionRequest, signal: AbortSignal) => Promise<TranscriptionResult>
-  }) {
+const MicIcon = () => <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden={true}>
+  <rect x={9} y={3} width={6} height={11} rx={3} /><path d="M5 11a7 7 0 0 0 14 0" /><line x1={12} y1={18} x2={12} y2={21} /></svg>
+
+function abortActive(current: React.MutableRefObject<ActiveRecording | undefined>, generation: React.MutableRefObject<number>): void {
+  generation.current++
+  const active = current.current
+  current.current = undefined
+  if (active) { active.release?.(); clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
+}
+
+function VoiceCaptureRow({ phase, pending, message, recording, usable, locked, cancel, finish, start, insertPending }: {
+  phase: 'requesting' | 'recording' | 'transcribing' | 'feedback'; pending: string; message: string; recording?: Recording
+  usable: boolean; locked?: boolean; cancel: () => void; finish: () => void; start: () => void; insertPending: () => void
+}) {
   const t = voiceMessages
-  const [phase, setPhase] = useState<'idle' | 'requesting' | 'recording' | 'transcribing' | 'feedback'>('idle'), [message, setMessage] = useState(''), [pending, setPending] = useState('')
-  const current = useRef<ActiveRecording>(), generation = useRef(0)
-  const expanded = phase !== 'idle'
-  useLayoutEffect(() => { onActiveChange?.(expanded); return () => { onActiveChange?.(false) } }, [expanded, onActiveChange])
-
-  const cancel = (): void => {
-    generation.current++
-    const active = current.current
-    current.current = undefined
-    if (active) { active.release?.(); clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
-    setPending(''); setMessage(''); setPhase('idle')
-  }
-  useEffect(() => {
-    setPending(''); setMessage(''); setPhase('idle')
-    const escape = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && current.current) { event.preventDefault(); cancel() }
-    }
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('keydown', escape)
-      generation.current++
-      const active = current.current
-      current.current = undefined
-      if (active) { active.release?.(); clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
-    }
-  }, [sessionId])
-
-  const feedback = (text: string): void => { setMessage(text); setPhase('feedback') }
-  const finish = async (): Promise<void> => {
-    const active = current.current
-    if (!active || active.phase !== 'recording') return
-    active.phase = 'transcribing'
-    const run = generation.current
-    clearTimeout(active.timer); setPhase('transcribing')
-    try {
-      const audio = await active.capture.stop(active.maxDurationSeconds)
-      if (run !== generation.current) return
-      if (audio.byteLength > active.maxAudioBytes) { feedback(t.tooLarge); return }
-      const result = await transcribe({ audioBase64: audioBase64(audio) }, active.abort.signal)
-      if (run !== generation.current) return
-      if (!result.ok) { feedback(t.failed({ message: result.error.message })); return }
-      if (result.value.text === '') { feedback(t.empty); return }
-      if (!inputActions.insertText(result.value.text, active.span)) { setPending(result.value.text); feedback(t.conflict) ; return }
-      setPhase('idle')
-    } catch (failure) {
-      active.release?.()
-      await disposeRecording(active.capture)
-      if (run === generation.current) feedback(failureText(failure, t))
-    } finally { active.release?.(); if (run === generation.current) current.current = undefined }
-  }
-  const start = async (): Promise<void> => {
-    if (!usable || locked || current.current) return
-    const run = ++generation.current
-    const active: ActiveRecording = { capture: createRecording(), abort: new AbortController(),
-      span: inputActions.captureInsertion(),
-      maxDurationSeconds: MAX_DURATION_SECONDS, maxAudioBytes: MAX_AUDIO_BYTES, phase: 'requesting' }
-    const release = installVoiceLifecycle(cancel,180000,{blur:'blur',visibility:'visibilitychange'})
-    if (!release) { feedback('麦克风已占用，或窗口不在前台。'); return }
-    active.release = release
-    current.current = active
-    setMessage(''); setPending(''); setPhase('requesting')
-    try {
-      await active.capture.start((failure) => {
-        if (run !== generation.current || current.current !== active || active.phase === 'transcribing') return
-        current.current = undefined
-        active.release?.(); clearTimeout(active.timer); active.abort.abort()
-        feedback(failureText(failure, t))
-      })
-      if (run !== generation.current || current.current !== active) return
-      active.phase = 'recording'
-      setPhase('recording')
-      active.timer = setTimeout(() => { void finish() }, active.maxDurationSeconds * 1000)
-    } catch (failure) {
-      active.release?.()
-      await disposeRecording(active.capture)
-      if (run === generation.current) { current.current = undefined; feedback(failureText(failure, t)) }
-    }
-  }
-  if (!expanded) return <button type="button" className='jv-trigger' title={usable ? t.dictate : (unusableMessage || t.dictate)}
-    aria-label={usable ? t.start : (unusableMessage || t.dictate)} disabled={locked}
-    onClick={() => { if (usable) void start(); else feedback(unusableMessage || t.unavailable) }}>
-    <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden={true}>
-      <rect x={9} y={3} width={6} height={11} rx={3} /><path d="M5 11a7 7 0 0 0 14 0" /><line x1={12} y1={18} x2={12} y2={21} /></svg>
-  </button>
   return <div className='jv-capture-row' data-voice-activity={phase}>
     <button type="button" className='jv-round-button' aria-label={pending ? t.discard : t.cancel} onClick={cancel}>
       <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden={true}>
         <line x1={5} y1={5} x2={19} y2={19} /><line x1={19} y1={5} x2={5} y2={19} /></svg>
     </button>
-    {phase === 'recording' ? <Waveform recording={current.current?.capture} label={t.recording} />
+    {phase === 'recording' ? <Waveform recording={recording} label={t.recording} />
       : <span className='jv-activity-message' role="status" title={pending || message}>
         {(phase === 'requesting' || phase === 'transcribing') && <span className='jv-dot' aria-hidden={true} />}
         {phase === 'feedback' ? message : (phase === 'requesting' ? t.requesting : t.transcribingShort)}</span>}
-    {phase === 'recording' && <button type="button" className='jv-round-button' aria-label={t.stop}
-      onClick={() => { void finish() }}>
+    {phase === 'recording' && <button type="button" className='jv-round-button' aria-label={t.stop} onClick={finish}>
       <svg width={14} height={14} viewBox="0 0 24 24" fill="currentColor" aria-hidden={true}><rect x={6} y={6} width={12} height={12} rx={2} /></svg>
     </button>}
     {phase === 'feedback' && (pending
-      ? <button type="button" className='jv-inline-action' onClick={() => {
-        if (inputActions.insertText(pending, inputActions.captureInsertion())) { setPending(''); setPhase('idle') }
-      }}>{t.insert}</button>
-      : <button type="button" className='jv-round-button' aria-label={t.retryRecording} disabled={!usable || locked}
-        onClick={() => { void start() }}>
-        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden={true}>
-          <rect x={9} y={3} width={6} height={11} rx={3} /><path d="M5 11a7 7 0 0 0 14 0" /><line x1={12} y1={18} x2={12} y2={21} /></svg>
-      </button>)}
+      ? <button type="button" className='jv-inline-action' onClick={insertPending}>{t.insert}</button>
+      : <button type="button" className='jv-round-button' aria-label={t.retryRecording} disabled={!usable || locked} onClick={start}><MicIcon /></button>)}
   </div>
+}
+
+async function finishVoiceCapture({
+  current, generation, transcribe, inputActions, feedback, setPending, setPhase,
+}: {
+  current: React.MutableRefObject<ActiveRecording | undefined>; generation: React.MutableRefObject<number>
+  transcribe: (request: TranscriptionRequest, signal: AbortSignal) => Promise<TranscriptionResult>
+  inputActions: VoiceInputActions; feedback: (text: string) => void; setPending: (v: string) => void
+  setPhase: (p: 'idle' | 'requesting' | 'recording' | 'transcribing' | 'feedback') => void
+}): Promise<void> {
+  const t = voiceMessages, active = current.current
+  if (!active || active.phase !== 'recording') return
+  active.phase = 'transcribing'; const run = generation.current; clearTimeout(active.timer); setPhase('transcribing')
+  try {
+    const audio = await active.capture.stop(active.maxDurationSeconds)
+    if (run !== generation.current) return
+    if (audio.byteLength > active.maxAudioBytes) { feedback(t.tooLarge); return }
+    const result = await transcribe({ audioBase64: audioBase64(audio) }, active.abort.signal)
+    if (run !== generation.current) return
+    if (!result.ok) { feedback(t.failed({ message: result.error.message })); return }
+    if (result.value.text === '') { feedback(t.empty); return }
+    if (!inputActions.insertText(result.value.text, active.span)) { setPending(result.value.text); feedback(t.conflict); return }
+    setPhase('idle')
+  } catch (failure) {
+    active.release?.(); await disposeRecording(active.capture)
+    if (run === generation.current) feedback(failureText(failure, t))
+  } finally { active.release?.(); if (run === generation.current) current.current = undefined }
+}
+
+/** Render a compact microphone or an expanded capture, transcription, or retry row. */
+export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
+  usable, unusableMessage, createRecording, transcribe }: {
+    sessionId: string; inputActions: VoiceInputActions; locked?: boolean; onActiveChange?: (active: boolean) => void
+    usable: boolean; unusableMessage?: string; createRecording: () => Recording
+    transcribe: (request: TranscriptionRequest, signal: AbortSignal) => Promise<TranscriptionResult>
+  }) {
+  const t = voiceMessages
+  const [phase, setPhase] = useState<'idle' | 'requesting' | 'recording' | 'transcribing' | 'feedback'>('idle'), [message, setMessage] = useState(''), [pending, setPending] = useState('')
+  const current = useRef<ActiveRecording>(), generation = useRef(0), expanded = phase !== 'idle'
+  useLayoutEffect(() => { onActiveChange?.(expanded); return () => { onActiveChange?.(false) } }, [expanded, onActiveChange])
+  const cancel = (): void => { abortActive(current, generation); setPending(''); setMessage(''); setPhase('idle') }
+  useEffect(() => {
+    setPending(''); setMessage(''); setPhase('idle')
+    const escape = (event: KeyboardEvent): void => { if (event.key === 'Escape' && current.current) { event.preventDefault(); cancel() } }
+    document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('keydown', escape); abortActive(current, generation) }
+  }, [sessionId])
+  const feedback = (text: string): void => { setMessage(text); setPhase('feedback') }
+  const finish = (): Promise<void> => finishVoiceCapture({ current, generation, transcribe, inputActions, feedback, setPending, setPhase })
+  const start = async (): Promise<void> => {
+    if (!usable || locked || current.current) return
+    const run = ++generation.current
+    const active: ActiveRecording = { capture: createRecording(), abort: new AbortController(), span: inputActions.captureInsertion(),
+      maxDurationSeconds: MAX_DURATION_SECONDS, maxAudioBytes: MAX_AUDIO_BYTES, phase: 'requesting' }
+    const release = installVoiceLifecycle(cancel, 180000, { blur: 'blur', visibility: 'visibilitychange' })
+    if (!release) { feedback('麦克风已占用，或窗口不在前台。'); return }
+    active.release = release; current.current = active; setMessage(''); setPending(''); setPhase('requesting')
+    try {
+      await active.capture.start((failure) => {
+        if (run !== generation.current || current.current !== active || active.phase === 'transcribing') return
+        current.current = undefined; active.release?.(); clearTimeout(active.timer); active.abort.abort(); feedback(failureText(failure, t))
+      })
+      if (run !== generation.current || current.current !== active) return
+      active.phase = 'recording'; setPhase('recording')
+      active.timer = setTimeout(() => { void finish() }, active.maxDurationSeconds * 1000)
+    } catch (failure) {
+      active.release?.(); await disposeRecording(active.capture)
+      if (run === generation.current) { current.current = undefined; feedback(failureText(failure, t)) }
+    }
+  }
+  if (!expanded) return <button type="button" className='jv-trigger' title={usable ? t.dictate : (unusableMessage || t.dictate)}
+    aria-label={usable ? t.start : (unusableMessage || t.dictate)} disabled={locked}
+    onClick={() => { if (usable) void start(); else feedback(unusableMessage || t.unavailable) }}><MicIcon /></button>
+  return <VoiceCaptureRow phase={phase} pending={pending} message={message} recording={current.current?.capture} usable={usable} locked={locked}
+    cancel={cancel} finish={() => { void finish() }} start={() => { void start() }}
+    insertPending={() => { if (inputActions.insertText(pending, inputActions.captureInsertion())) { setPending(''); setPhase('idle') } }} />
 }

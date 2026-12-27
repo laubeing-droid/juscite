@@ -53,65 +53,87 @@ function currentTree(threads: Thread[], activeThreadId: string) {
   return { nodes: ids.map(id => ({ ...byId.get(id)!, parentId: parents.get(id), kind: 'thread' as const })), incomplete: missing.has(root) }
 }
 
-export function ConversationBranches({ activeThreadId, onSelectThread }: {
-  activeThreadId: string | null
-  onSelectThread: (id: string) => void
-}) {
-  const [limit, setLimit] = useState(100)
-  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
-  const [result, setResult] = useState<{ threads: Thread[]; truncated: boolean }>()
-  const [error, setError] = useState('')
-  const [revision, setRevision] = useState(0)
-  const [pending, setPending] = useState(false)
-  const [scope] = useState(() => ({ live: false }))
-  useEffect(() => {
-    scope.live = true
-    return () => { scope.live = false }
-  }, [scope])
-  useEffect(() => {
-    if (!activeThreadId) return
-    let cancelled = false
-    request<{ threads: Thread[] }>('/v1/threads?limit=' + (limit + 1))
-      .then(({ threads }) => {
-        if (!cancelled) setResult({ threads: threads.slice(0, limit), truncated: threads.length > limit })
-      })
-      .catch((failure: Error) => {
-        if (!cancelled) {
-          setResult(undefined)
-          setError(failure.message)
-        }
-      })
-    return () => { cancelled = true }
-  }, [activeThreadId, revision, limit])
+type CanvasNode = Thread & { parentId: string | undefined; kind: 'thread' }
 
-  let tree: ReturnType<typeof currentTree> = null
-  let treeError = ''
-  try {
-    if (result && activeThreadId) tree = currentTree(result.threads, activeThreadId)
-  } catch (failure) {
-    treeError = (failure as Error).message
-  }
-  const nodes = tree?.nodes ?? []
+function BranchCanvasView({ nodes, activeThreadId, onSelectThread }: {
+  nodes: CanvasNode[]; activeThreadId: string | null; onSelectThread: (id: string) => void
+}) {
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
   const positions = layoutConversationCanvas(nodes, direction)
   const byId = new Map(nodes.map(node => [node.id, node]))
   const width = Math.max(0, ...[...positions.values()].map(position => position.x + position.width))
   const height = Math.max(0, ...[...positions.values()].map(position => position.y + position.height))
+  return <div style={{ overflow: 'auto', minHeight: 0, touchAction: 'none', cursor: 'grab', userSelect: 'none' }}
+    onPointerDown={event => {
+      if (event.button !== 0) return
+      const view = event.currentTarget
+      drag.current = { x: event.clientX, y: event.clientY, left: view.scrollLeft, top: view.scrollTop, moved: false }
+    }}
+    onPointerMove={event => {
+      const start = drag.current
+      if (!start || !(event.buttons & 1)) return
+      const dx = start.x - event.clientX, dy = start.y - event.clientY
+      if (!start.moved && Math.abs(dx) + Math.abs(dy) < 4) return
+      const view = event.currentTarget
+      if (!start.moved) view.setPointerCapture(event.pointerId)
+      start.moved = true; view.scrollTo(start.left + dx, start.top + dy)
+    }}
+    onPointerCancel={() => { drag.current = null }} onPointerUp={() => { drag.current = null }}>
+    <svg width={width + 16} height={height + 16} aria-label="会话分支关系">
+      <g transform="translate(8 8)">
+        {nodes.map(node => {
+          if (!node.parentId) return null
+          const parent = byId.get(node.parentId) as ConversationCanvasNode
+          const from = positions.get(parent.id)!, to = positions.get(node.id)!
+          const { sourceAnchor, targetAnchor, vertices } = conversationCanvasConnection({ message: parent, position: from }, { message: node, position: to }, direction)
+          const points = [{ x: from.x + sourceAnchor.x, y: from.y + sourceAnchor.y }, ...vertices, { x: to.x + targetAnchor.x, y: to.y + targetAnchor.y }]
+          return <polyline key={node.id} data-parent-thread-id={parent.id} data-child-thread-id={node.id} points={points.map(({ x, y }) => x + ',' + y).join(' ')} fill="none" stroke="var(--ds-border)" strokeWidth={2} />
+        })}
+        {nodes.map(node => {
+          const position = positions.get(node.id)!, selected = node.id === activeThreadId, side = node.relation === 'side'
+          return <g key={node.id} data-thread-id={node.id} data-relation={node.relation ?? 'primary'}>
+            <rect {...position} rx={6} fill={side ? 'none' : 'var(--ds-surface-card)'} stroke={selected ? 'var(--ds-accent)' : 'var(--ds-border)'} strokeWidth={selected ? 2 : 1} />
+            <foreignObject {...position}>
+              <button type="button" aria-current={selected ? 'true' : undefined} onClick={() => onSelectThread(node.id)}
+                title={node.title} style={{ width: '100%', height: '100%', background: 'transparent', border: 0, color: 'var(--ds-text)', font: 'inherit', padding: '0 10px', textAlign: 'left', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', cursor: 'pointer' }}>
+                {labels[node.relation ?? 'primary']} · {node.title}
+              </button>
+            </foreignObject>
+          </g>
+        })}
+      </g>
+    </svg>
+  </div>
+}
+
+export function ConversationBranches({ activeThreadId, onSelectThread }: {
+  activeThreadId: string | null; onSelectThread: (id: string) => void
+}) {
+  const [limit, setLimit] = useState(100), [result, setResult] = useState<{ threads: Thread[]; truncated: boolean }>()
+  const [error, setError] = useState(''), [revision, setRevision] = useState(0), [pending, setPending] = useState(false)
+  const [scope] = useState(() => ({ live: false }))
+  useEffect(() => { scope.live = true; return () => { scope.live = false } }, [scope])
+  useEffect(() => {
+    if (!activeThreadId) return
+    let cancelled = false
+    request<{ threads: Thread[] }>('/v1/threads?limit=' + (limit + 1))
+      .then(({ threads }) => { if (!cancelled) setResult({ threads: threads.slice(0, limit), truncated: threads.length > limit }) })
+      .catch((failure: Error) => { if (!cancelled) { setResult(undefined); setError(failure.message) } })
+    return () => { cancelled = true }
+  }, [activeThreadId, revision, limit])
+
+  let tree: ReturnType<typeof currentTree> = null, treeError = ''
+  try { if (result && activeThreadId) tree = currentTree(result.threads, activeThreadId) }
+  catch (failure) { treeError = (failure as Error).message }
 
   async function fork() {
     if (!activeThreadId || pending) return
-    setError('')
-    setPending(true)
+    setError(''); setPending(true)
     try {
       const branch = await request<Thread>('/v1/threads/' + encodeURIComponent(activeThreadId) + '/fork', { relation: 'fork' })
-      if (scope.live) {
-        setRevision(value => value + 1)
-        onSelectThread(branch.id)
-      }
-    } catch (failure) {
-      if (scope.live) setError((failure as Error).message)
-    } finally {
-      if (scope.live) setPending(false)
-    }
+      if (scope.live) { setRevision(value => value + 1); onSelectThread(branch.id) }
+    } catch (failure) { if (scope.live) setError((failure as Error).message) }
+    finally { if (scope.live) setPending(false) }
   }
 
   return <section aria-label="分支画布" style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 12, padding: 12, color: 'var(--ds-text)' }}>
@@ -128,51 +150,6 @@ export function ConversationBranches({ activeThreadId, onSelectThread }: {
     {result?.truncated && <p role="status">只显示最近 {limit} 条会话中的分支，可能还有未加载的节点。<button type="button" style={control} onClick={() => setLimit(n => n + 500)}>再加载 500 条</button></p>}
     {tree?.incomplete && <p role="status">上级会话不在当前可见范围，画布从已确认的节点开始。</p>}
     {result && activeThreadId && !tree && !treeError && <p role="status">当前会话不在已加载的范围内。</p>}
-    {tree && <div style={{ overflow: 'auto', minHeight: 0, touchAction: 'none', cursor: 'grab', userSelect: 'none' }}
-      onPointerDown={event => {
-        if (event.button !== 0) return
-        const view = event.currentTarget
-        drag.current = { x: event.clientX, y: event.clientY, left: view.scrollLeft, top: view.scrollTop, moved: false }
-      }}
-      onPointerMove={event => {
-        const start = drag.current
-        if (!start || !(event.buttons & 1)) return
-        const dx = start.x - event.clientX, dy = start.y - event.clientY
-        if (!start.moved && Math.abs(dx) + Math.abs(dy) < 4) return
-        const view = event.currentTarget
-        if (!start.moved) view.setPointerCapture(event.pointerId)
-        start.moved = true
-        view.scrollTo(start.left + dx, start.top + dy)
-      }}
-      onPointerCancel={() => { drag.current = null }}
-      onPointerUp={() => { drag.current = null }}>
-      <svg width={width + 16} height={height + 16} aria-label="会话分支关系">
-        <g transform="translate(8 8)">
-          {nodes.map(node => {
-            if (!node.parentId) return null
-            const parent = byId.get(node.parentId) as ConversationCanvasNode
-            const from = positions.get(parent.id)!
-            const to = positions.get(node.id)!
-            const { sourceAnchor, targetAnchor, vertices } = conversationCanvasConnection({ message: parent, position: from }, { message: node, position: to }, direction)
-            const points = [{ x: from.x + sourceAnchor.x, y: from.y + sourceAnchor.y }, ...vertices, { x: to.x + targetAnchor.x, y: to.y + targetAnchor.y }]
-            return <polyline key={node.id} data-parent-thread-id={parent.id} data-child-thread-id={node.id} points={points.map(({ x, y }) => x + ',' + y).join(' ')} fill="none" stroke="var(--ds-border)" strokeWidth={2} />
-          })}
-          {nodes.map(node => {
-            const position = positions.get(node.id)!
-            const selected = node.id === activeThreadId
-            const side = node.relation === 'side'
-            return <g key={node.id} data-thread-id={node.id} data-relation={node.relation ?? 'primary'}>
-              <rect {...position} rx={6} fill={side ? 'none' : 'var(--ds-surface-card)'} stroke={selected ? 'var(--ds-accent)' : 'var(--ds-border)'} strokeWidth={selected ? 2 : 1} />
-              <foreignObject {...position}>
-                <button type="button" aria-current={selected ? 'true' : undefined} onClick={() => onSelectThread(node.id)}
-                  title={node.title} style={{ width: '100%', height: '100%', background: 'transparent', border: 0, color: 'var(--ds-text)', font: 'inherit', padding: '0 10px', textAlign: 'left', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', cursor: 'pointer' }}>
-                  {labels[node.relation ?? 'primary']} · {node.title}
-                </button>
-              </foreignObject>
-            </g>
-          })}
-        </g>
-      </svg>
-    </div>}
+    {tree && <BranchCanvasView nodes={tree.nodes} activeThreadId={activeThreadId} onSelectThread={onSelectThread} />}
   </section>
 }

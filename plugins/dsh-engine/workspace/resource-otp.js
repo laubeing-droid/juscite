@@ -1,25 +1,13 @@
 /**
  * P14-W06 (A0453): Resource OTP passwordless entry for questionnaire & signing resources.
  *
- * Source adaptation (MIT):
- *   docassemble docassemble_webapp/docassemble/webapp/phonelogin/views.py (phone_login
- *   & phone_login_verify two-step workflow) adapted to Node.js ESM, reusing P14-W01's
- *   issueOtpChallenge / verifyOtpChallenge primitives from ./access.js (6-digit crypto.randomInt,
- *   SHA-256 digest storage, 10-min TTL, 5 max attempts, 60s resend rate limit, single-use).
- *
- * Security invariants:
- *   - Closed purpose set: ['questionnaire', 'signing'].
- *   - Channels: 'email' and 'sms'; unconfigured channel fails with otp_channel_unavailable.
- *   - OTP code is NEVER placed in URLs, HTTP responses, or logs.
- *   - Send failure deletes the challenge and never records a verified contact.
- *   - Verification requires exact (purpose, resourceId, contact) + valid local returnTarget
- *     belonging to that same resourceId (cross-resource / external-domain / other-contact denied).
- *   - Concurrent consume calls are serialized in Node single-threaded verifyOtpChallenge: strictly 1 succeeds.
- *   - Only issues a narrow resource session (never a runtime Bearer token).
- *   - Zero bare npm imports: only node:crypto + ./access.js.
+ * Adapted from docassemble phone_login / phone_login_verify (MIT), reusing ./access.js
+ * issueOtpChallenge / verifyOtpChallenge primitives (6-digit crypto.randomInt, SHA-256
+ * digest storage, 10-min TTL, 5 max attempts, 60s resend limit, single-use).
  */
-import { createHash } from 'node:crypto'
 import { issueOtpChallenge, verifyOtpChallenge } from './access.js'
+import { sha256Hex, trimStr } from './lib/shared.js'
+import { STRICT_HEADERS, noStoreJson } from './infra/auth/utils.js'
 
 const PREFIX = '/api/juscite-workspace/otp/'
 export const OTP_PURPOSES = Object.freeze(['questionnaire', 'signing'])
@@ -38,11 +26,11 @@ export class ResourceOtpError extends Error {
 }
 
 const fail = (code, status = 400) => { throw new ResourceOtpError(code, status) }
-const str = value => typeof value === 'string' ? value.trim() : ''
-const sha256Hex = value => createHash('sha256').update(String(value)).digest('hex')
+const challengeKey = (purpose, resourceId, contactNorm) => sha256Hex(`${purpose}:${resourceId}:${contactNorm}`)
+const resendKey = (purpose, contactNorm) => sha256Hex(`resend:${purpose}:${contactNorm}`)
 
 function normalizeContact(channel, contact) {
-  const raw = str(contact)
+  const raw = trimStr(contact)
   if (channel === 'email') {
     const email = raw.toLowerCase()
     if (!EMAIL_RE.test(email) || email.length > 254) fail('otp_contact_invalid', 400)
@@ -56,34 +44,31 @@ function normalizeContact(channel, contact) {
 }
 
 function validatePurpose(purpose) {
-  const p = str(purpose)
+  const p = trimStr(purpose)
   if (!OTP_PURPOSES.includes(p)) fail('otp_purpose_invalid', 400)
   return p
 }
 
 function validateResourceId(resourceId) {
-  const id = str(resourceId)
+  const id = trimStr(resourceId)
   if (!RESOURCE_ID_RE.test(id)) fail('otp_resource_invalid', 400)
   return id
 }
 
 function validateReturnTarget(returnTarget, purpose, resourceId) {
-  const raw = str(returnTarget)
+  const raw = trimStr(returnTarget)
   if (!raw) return `/${purpose}/${encodeURIComponent(resourceId)}`
-  if (!raw.startsWith('/') || raw.startsWith('//') || /[\\\0\r\n]/.test(raw)) {
-    fail('otp_return_target_invalid', 400)
-  }
+  if (!raw.startsWith('/') || raw.startsWith('//') || /[\\\0\r\n]/.test(raw)) fail('otp_return_target_invalid', 400)
   let parsed
   try { parsed = new URL(raw, 'http://127.0.0.1') } catch { fail('otp_return_target_invalid', 400) }
   if (parsed.origin !== 'http://127.0.0.1') fail('otp_return_target_invalid', 400)
-  const pathname = parsed.pathname
+  const { pathname, searchParams } = parsed
   const expectedPrefix = `/${purpose}/${encodeURIComponent(resourceId)}`
   const sharePath = purpose === 'questionnaire' ? '/share/questionnaire' : '/share/approval'
   const matchesResourcePrefix = pathname === expectedPrefix || pathname.startsWith(expectedPrefix + '/')
-  const matchesSharePath = pathname === sharePath && (parsed.searchParams.get('resourceId') === resourceId || parsed.searchParams.get('id') === resourceId)
+  const matchesSharePath = pathname === sharePath && (searchParams.get('resourceId') === resourceId || searchParams.get('id') === resourceId)
   if (!matchesResourcePrefix && !matchesSharePath) fail('otp_return_target_invalid', 400)
-  // Reject any code leaked in URL query string.
-  if (parsed.searchParams.has('code') || parsed.searchParams.has('otp')) fail('otp_return_target_invalid', 400)
+  if (searchParams.has('code') || searchParams.has('otp')) fail('otp_return_target_invalid', 400)
   return pathname + parsed.search
 }
 
@@ -95,6 +80,86 @@ function mapAccessOtpError(error) {
   return error
 }
 
+function otpErrorResponse(error) {
+  if (error instanceof ResourceOtpError) return noStoreJson({ ok: false, code: error.code }, error.status, STRICT_HEADERS)
+  return noStoreJson({ ok: false, code: 'otp_operation_failed' }, 500, STRICT_HEADERS)
+}
+
+async function requestOtpImpl(state, { contact, channel, purpose, resourceId, returnTarget } = {}) {
+  const validPurpose = validatePurpose(purpose)
+  const validResourceId = validateResourceId(resourceId)
+  const validChannel = trimStr(channel)
+  if (!OTP_CHANNELS.includes(validChannel)) fail('otp_channel_invalid', 400)
+  const contactNorm = normalizeContact(validChannel, contact)
+  const validReturn = validateReturnTarget(returnTarget, validPurpose, validResourceId)
+
+  const sender = validChannel === 'email' ? state.sendEmail : state.sendSms
+  if (typeof sender !== 'function') fail('otp_channel_unavailable', 503)
+
+  const ts = state.now()
+  for (const [k, expiresAt] of state.resendWindows) if (expiresAt <= ts) state.resendWindows.delete(k)
+  const rKey = resendKey(validPurpose, contactNorm)
+  const blockedUntil = state.resendWindows.get(rKey)
+  if (blockedUntil && blockedUntil > ts) fail('otp_rate_limited', 429)
+
+  const key = challengeKey(validPurpose, validResourceId, contactNorm)
+  let issued
+  try { issued = issueOtpChallenge(state.challenges, key, ts) } catch (error) { throw mapAccessOtpError(error) }
+  const text = `Juscite ${validPurpose === 'signing' ? '签署' : '问卷'}访问验证码：${issued.code}（10 分钟内有效，请勿转发）。`
+  try {
+    await sender(contactNorm, text, { purpose: validPurpose, resourceId: validResourceId, expiresAt: issued.expiresAt })
+  } catch {
+    state.challenges.delete(key)
+    state.resendWindows.delete(rKey)
+    fail('otp_send_failed', 503)
+  }
+  state.resendWindows.set(rKey, ts + OTP_RESEND_MS)
+  return {
+    ok: true, sent: true, channel: validChannel, purpose: validPurpose,
+    resourceId: validResourceId, returnTarget: validReturn, expiresAt: issued.expiresAt,
+  }
+}
+
+async function verifyOtpImpl(state, { contact, code, channel, purpose, resourceId, returnTarget } = {}) {
+  const validPurpose = validatePurpose(purpose)
+  const validResourceId = validateResourceId(resourceId)
+  const rawContact = trimStr(contact)
+  const inferredChannel = trimStr(channel) || (rawContact.includes('@') ? 'email' : 'sms')
+  const contactNorm = normalizeContact(inferredChannel, rawContact)
+  const validReturn = validateReturnTarget(returnTarget, validPurpose, validResourceId)
+  const key = challengeKey(validPurpose, validResourceId, contactNorm)
+  try { verifyOtpChallenge(state.challenges, key, trimStr(code), state.now()) } catch (error) { throw mapAccessOtpError(error) }
+  const principalId = `otp:${sha256Hex(contactNorm).slice(0, 16)}`
+  if (typeof state.issueGuestToken !== 'function') fail('otp_session_issuer_unavailable', 503)
+  const session = state.issueGuestToken({
+    principalId, source: 'otp', resourceKind: validPurpose,
+    resourceId: validResourceId, role: 'viewer', returnTarget: validReturn,
+  })
+  state.verifiedContacts.set(`${validPurpose}:${validResourceId}:${principalId}`, {
+    principalId, purpose: validPurpose, resourceId: validResourceId, channel: inferredChannel, verifiedAt: state.now(),
+  })
+  return {
+    ok: true, verified: true, principalId, resourceKind: validPurpose, resourceId: validResourceId,
+    role: 'viewer', returnTarget: validReturn, tokenType: 'narrow_resource_session',
+    sessionToken: session.sessionToken, expiresAt: session.expiresAt,
+  }
+}
+
+async function publicHandlerImpl(state, request) {
+  const url = new URL(request.url)
+  try {
+    if (request.method === 'POST' && url.pathname === '/otp/request') {
+      return noStoreJson(await requestOtpImpl(state, (await request.json()) ?? {}), 200, STRICT_HEADERS)
+    }
+    if (request.method === 'POST' && url.pathname === '/otp/verify') {
+      return noStoreJson(await verifyOtpImpl(state, (await request.json()) ?? {}), 200, STRICT_HEADERS)
+    }
+    return noStoreJson({ ok: false, code: 'otp_route_not_found' }, 404, STRICT_HEADERS)
+  } catch (error) {
+    return otpErrorResponse(error)
+  }
+}
+
 export function createResourceOtpService({
   challenges = new Map(),
   sendEmail,
@@ -102,189 +167,32 @@ export function createResourceOtpService({
   issueGuestToken,
   now = Date.now,
 } = {}) {
-  const resendWindows = new Map()
-  const verifiedContacts = new Map()
-
-  const challengeKey = (purpose, resourceId, contactNorm) => sha256Hex(`${purpose}:${resourceId}:${contactNorm}`)
-  const resendKey = (purpose, contactNorm) => sha256Hex(`resend:${purpose}:${contactNorm}`)
-
-  function channelStatus() {
-    return {
-      email: typeof sendEmail === 'function',
-      sms: typeof sendSms === 'function',
-    }
-  }
-
-  async function requestOtp({ contact, channel, purpose, resourceId, returnTarget } = {}) {
-    const validPurpose = validatePurpose(purpose)
-    const validResourceId = validateResourceId(resourceId)
-    const validChannel = str(channel)
-    if (!OTP_CHANNELS.includes(validChannel)) fail('otp_channel_invalid', 400)
-    const contactNorm = normalizeContact(validChannel, contact)
-    const validReturn = validateReturnTarget(returnTarget, validPurpose, validResourceId)
-
-    const sender = validChannel === 'email' ? sendEmail : sendSms
-    if (typeof sender !== 'function') fail('otp_channel_unavailable', 503)
-
-    const ts = now()
-    for (const [k, expiresAt] of resendWindows) if (expiresAt <= ts) resendWindows.delete(k)
-    const rKey = resendKey(validPurpose, contactNorm)
-    const blockedUntil = resendWindows.get(rKey)
-    if (blockedUntil && blockedUntil > ts) fail('otp_rate_limited', 429)
-
-    const key = challengeKey(validPurpose, validResourceId, contactNorm)
-    let issued
-    try {
-      issued = issueOtpChallenge(challenges, key, ts)
-    } catch (error) {
-      throw mapAccessOtpError(error)
-    }
-    const text = `Juscite ${validPurpose === 'signing' ? '签署' : '问卷'}访问验证码：${issued.code}（10 分钟内有效，请勿转发）。`
-    try {
-      await sender(contactNorm, text, { purpose: validPurpose, resourceId: validResourceId, expiresAt: issued.expiresAt })
-    } catch {
-      // Send failure must NOT leave a live challenge or create any verified contact record.
-      challenges.delete(key)
-      resendWindows.delete(rKey)
-      fail('otp_send_failed', 503)
-    }
-    resendWindows.set(rKey, ts + OTP_RESEND_MS)
-    // Never return or log the plaintext OTP code.
-    return {
-      ok: true,
-      sent: true,
-      channel: validChannel,
-      purpose: validPurpose,
-      resourceId: validResourceId,
-      returnTarget: validReturn,
-      expiresAt: issued.expiresAt,
-    }
-  }
-
-  async function verifyOtp({ contact, code, channel, purpose, resourceId, returnTarget } = {}) {
-    const validPurpose = validatePurpose(purpose)
-    const validResourceId = validateResourceId(resourceId)
-    const rawContact = str(contact)
-    const inferredChannel = str(channel) || (rawContact.includes('@') ? 'email' : 'sms')
-    const contactNorm = normalizeContact(inferredChannel, rawContact)
-    const validReturn = validateReturnTarget(returnTarget, validPurpose, validResourceId)
-    const key = challengeKey(validPurpose, validResourceId, contactNorm)
-    try {
-      verifyOtpChallenge(challenges, key, str(code), now())
-    } catch (error) {
-      throw mapAccessOtpError(error)
-    }
-    const principalId = `otp:${sha256Hex(contactNorm).slice(0, 16)}`
-    if (typeof issueGuestToken !== 'function') fail('otp_session_issuer_unavailable', 503)
-    const session = issueGuestToken({
-      principalId,
-      source: 'otp',
-      resourceKind: validPurpose,
-      resourceId: validResourceId,
-      role: 'viewer',
-      returnTarget: validReturn,
-    })
-    const contactKey = `${validPurpose}:${validResourceId}:${principalId}`
-    verifiedContacts.set(contactKey, {
-      principalId,
-      purpose: validPurpose,
-      resourceId: validResourceId,
-      channel: inferredChannel,
-      verifiedAt: now(),
-    })
-    return {
-      ok: true,
-      verified: true,
-      principalId,
-      resourceKind: validPurpose,
-      resourceId: validResourceId,
-      role: 'viewer',
-      returnTarget: validReturn,
-      tokenType: 'narrow_resource_session',
-      sessionToken: session.sessionToken,
-      expiresAt: session.expiresAt,
-    }
-  }
-
-  function listVerifiedContacts() {
-    return [...verifiedContacts.values()]
-  }
-
-  function errorResponse(error) {
-    const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }
-    if (error instanceof ResourceOtpError) {
-      return Response.json({ ok: false, code: error.code }, { status: error.status, headers })
-    }
-    return Response.json({ ok: false, code: 'otp_operation_failed' }, { status: 500, headers })
-  }
-
-  async function publicHandler(request) {
-    const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }
-    const url = new URL(request.url)
-    try {
-      if (url.pathname === '/otp/request' && request.method === 'POST') {
-        const body = (await request.json()) ?? {}
-        return Response.json(await requestOtp(body), { headers })
-      }
-      if (url.pathname === '/otp/verify' && request.method === 'POST') {
-        const body = (await request.json()) ?? {}
-        return Response.json(await verifyOtp(body), { headers })
-      }
-      return Response.json({ ok: false, code: 'otp_route_not_found' }, { status: 404, headers })
-    } catch (error) {
-      return errorResponse(error)
-    }
-  }
-
+  const state = { challenges, sendEmail, sendSms, issueGuestToken, now, resendWindows: new Map(), verifiedContacts: new Map() }
   return {
     purposes: OTP_PURPOSES,
-    channels: channelStatus,
-    requestOtp,
-    verifyOtp,
-    listVerifiedContacts,
-    publicHandler,
-    errorResponse,
+    channels: () => ({ email: typeof state.sendEmail === 'function', sms: typeof state.sendSms === 'function' }),
+    requestOtp: (params) => requestOtpImpl(state, params),
+    verifyOtp: (params) => verifyOtpImpl(state, params),
+    listVerifiedContacts: () => [...state.verifiedContacts.values()],
+    publicHandler: (request) => publicHandlerImpl(state, request),
+    errorResponse: otpErrorResponse,
   }
 }
 
 export function mountResourceOtpRoutes(ctx, options = {}) {
   const service = options.service || createResourceOtpService(options)
-  const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }
-
   ctx.effect(() => ctx.connection.fetch.register({
-    path: PREFIX + 'channels',
-    methods: ['GET'],
-    requestBody: 'buffered',
-    fetch: async () => Response.json({ ok: true, channels: service.channels(), purposes: service.purposes }, { headers }),
+    path: PREFIX + 'channels', methods: ['GET'], requestBody: 'buffered',
+    fetch: async () => noStoreJson({ ok: true, channels: service.channels(), purposes: service.purposes }, 200, STRICT_HEADERS),
   }))
-
-  ctx.effect(() => ctx.connection.fetch.register({
-    path: PREFIX + 'request',
-    methods: ['POST'],
-    requestBody: 'buffered',
-    fetch: async request => {
-      try {
-        const body = (await request.json()) ?? {}
-        return Response.json(await service.requestOtp(body), { headers })
-      } catch (error) {
-        return service.errorResponse(error)
-      }
-    },
-  }))
-
-  ctx.effect(() => ctx.connection.fetch.register({
-    path: PREFIX + 'verify',
-    methods: ['POST'],
-    requestBody: 'buffered',
-    fetch: async request => {
-      try {
-        const body = (await request.json()) ?? {}
-        return Response.json(await service.verifyOtp(body), { headers })
-      } catch (error) {
-        return service.errorResponse(error)
-      }
-    },
-  }))
-
+  for (const [suffix, fn] of [['request', (b) => service.requestOtp(b)], ['verify', (b) => service.verifyOtp(b)]]) {
+    ctx.effect(() => ctx.connection.fetch.register({
+      path: PREFIX + suffix, methods: ['POST'], requestBody: 'buffered',
+      fetch: async (request) => {
+        try { return noStoreJson(await fn((await request.json()) ?? {}), 200, STRICT_HEADERS) }
+        catch (error) { return service.errorResponse(error) }
+      },
+    }))
+  }
   return service
 }

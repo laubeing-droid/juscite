@@ -1,25 +1,15 @@
-import React from 'react'
-const {createElement:h,useState,useEffect,useRef}=React
-const row=(...children)=>h('div',{style:{display:'flex',gap:8,marginBlock:8,alignItems:'center',flexWrap:'wrap'}},...children)
-const button=(label,onClick,disabled=false)=>h('button',{type:'button',onClick,disabled},label)
-const field=(label,value,change,type='text')=>h('label',null,label,' ',h('input',{value,type,onChange:e=>change(e.target.value)}))
-const check=(label,checked,change)=>h('label',null,h('input',{type:'checkbox',checked,onChange:e=>change(e.target.checked)}),label)
+import { h, useState, useEffect, useRef, Fragment, Suspense, line as row, btn as button, field, check, b64ToBytes, saveBlob } from './helpers/ui.js'
 const pre=text=>h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:260,overflow:'auto'}},text)
 const detail=(label,...children)=>h('details',null,h('summary',null,label),...children)
 const prefix='juscite-workspace/'
-const displayError=error=>error.message
-function download(file){
-  const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(file.contentBase64),ch=>ch.charCodeAt(0))]))
-  link.download=file.name;link.click()
-  queueMicrotask(()=>URL.revokeObjectURL(link.href))
-}
+const download=file=>saveBlob(b64ToBytes(file.contentBase64),file.name)
+
 export function StrictText({api,enabled}){
   const [items,list]=useState([]),[model,setModel]=useState(''),[preview,set]=useState(null)
   const [error,fail]=useState(''),[answer,show]=useState(''),[busy,block]=useState(false)
   async function run(fn){
     block(true);fail('')
-    try{await fn()}catch(e){fail(displayError(e))}finally{block(false)}
+    try{await fn()}catch(e){fail(e.message)}finally{block(false)}
   }
   return detail('严格发送 · 仅已签署的待发纯文本',
     h('p',null,'普通对话未审。此处不载入附件、文件名、记忆和工具。请在本机完成签署并核对编号，确认后才会发送。不能强制复核普通对话。'),
@@ -56,6 +46,19 @@ export function McpSettings({request}){
           h('option',{value:'direct'},'直接可见'),h('option',{value:'on_demand'},'按需搜索'),h('option',{value:'hidden'},'隐藏'))))))
 }
 
+function GovernanceAnswers({answers,caseId,onNavigateApplication}){
+  return detail('回答、依据与局限',answers.length===0&&h('p',null,'暂无回答'),
+    answers.map(a=>h('article',{key:a.messageId},h('strong',null,a.turnStatus+' · '+({structured:'结构化候选',plain:'普通回答',unparsed:'待整理，保留原文',incomplete:'未完成'}[a.status])),
+      pre(a.answerMarkdown),
+      a.citations?.map((c,i)=>h('div',{key:i},c.marker+' '+(c.text||'未核实'),
+        c.refId&&button('回查原文',()=>onNavigateApplication('workspace-quote',{caseId},{id:crypto.randomUUID(),kind:'quote',payload:{refId:c.refId}})))),
+      a.claims?.map((c,i)=>h('p',{key:i},c.layer+' · '+c.support+' · '+c.text)),
+      a.limitations?.map((c,i)=>h('p',{key:i},'局限 · '+c.message)),
+      a.suggestedActions?.map((c,i)=>h('p',{key:i},'仅供参考 · '+c.label)),
+      a.structuredAppendix&&detail('结构化附录（只读）',pre(JSON.stringify(a.structuredAppendix,null,2)),a.uiSpec&&pre(JSON.stringify(a.uiSpec,null,2))),
+      button('保存回答与来源',()=>download({name:'answer-'+a.version+'.json',contentBase64:btoa(unescape(encodeURIComponent(JSON.stringify(a,null,2))))})))))
+}
+
 export function SessionGovernance({threadId,caseId,request,onNavigateApplication,slots}){
   const [tools,setTools]=useState(),[auth,setAuth]=useState([]),[enabled,toggle]=useState(false),[answers,setAnswers]=useState([])
   const [state,set]=useState({cards:[]}),[busy,block]=useState(false),[notice,show]=useState(''),[remember,keep]=useState(false)
@@ -66,10 +69,7 @@ export function SessionGovernance({threadId,caseId,request,onNavigateApplication
     const current=await call('governance/tools',{snapshot:true,...input})
     setTools(current);setAuth(current.scope.grants.map(r=>r.name));toggle(current.scope.enabled)
   }
-  const run=async action=>{
-    show('');block(true)
-    try{await action()}catch(e){show(e.message)}finally{block(false)}
-  }
+  const run=async action=>{show('');block(true);try{await action()}catch(e){show(e.message)}finally{block(false)}}
   const decide=(action,card,kind)=>run(async()=>{
     try{
       const value=await call('confirmations/'+action,{id:card?.id,expectedRevision:card?.revision,kind,remember,
@@ -86,7 +86,7 @@ export function SessionGovernance({threadId,caseId,request,onNavigateApplication
     detail('本会话工具授权与停用影响',
       h('p',null,'仅收紧工作区工具。执行受当前工具定义与运行时审批限制，不代表文件系统沙箱或外发许可。'),
       button('读取生效工具',()=>run(()=>grants()),busy),
-      !tools?h('p',null,'尚未请求 · not_requested'):h(React.Fragment,null,
+      !tools?h('p',null,'尚未请求 · not_requested'):h(Fragment,null,
         h('p',null,tools.condition+' · 仅本工作区插件，其他提供者未登记。界面 '+slots.join('、')),
         h('p',null,'运行作业 '+(tools.running.join('、')||'未登记')+'。请先到对应任务取消或等待完成。'),
         check('默认拒绝未指定的工作区工具',enabled,toggle),
@@ -107,16 +107,7 @@ export function SessionGovernance({threadId,caseId,request,onNavigateApplication
           button('修改',()=>{edit(card);write({title:'本机副本',...card.payload})},busy),
           button('拒绝',()=>decide('reject',card),busy),button('取消',()=>decide('cancel',card),busy)):
           button('复制为新提案',()=>{edit(null);write({title:'本机副本',...card.payload})},busy)))),
-    detail('回答、依据与局限',answers.length===0&&h('p',null,'暂无回答'),
-      answers.map(a=>h('article',{key:a.messageId},h('strong',null,a.turnStatus+' · '+({structured:'结构化候选',plain:'普通回答',unparsed:'待整理，保留原文',incomplete:'未完成'}[a.status])),
-        pre(a.answerMarkdown),
-        a.citations?.map((c,i)=>h('div',{key:i},c.marker+' '+(c.text||'未核实'),
-          c.refId&&button('回查原文',()=>onNavigateApplication('workspace-quote',{caseId},{id:crypto.randomUUID(),kind:'quote',payload:{refId:c.refId}})))),
-        a.claims?.map((c,i)=>h('p',{key:i},c.layer+' · '+c.support+' · '+c.text)),
-        a.limitations?.map((c,i)=>h('p',{key:i},'局限 · '+c.message)),
-        a.suggestedActions?.map((c,i)=>h('p',{key:i},'仅供参考 · '+c.label)),
-        a.structuredAppendix&&detail('结构化附录（只读）',pre(JSON.stringify(a.structuredAppendix,null,2)),a.uiSpec&&pre(JSON.stringify(a.uiSpec,null,2))),
-        button('保存回答与来源',()=>download({name:'answer-'+a.version+'.json',contentBase64:btoa(unescape(encodeURIComponent(JSON.stringify(a,null,2))))}))))))
+    h(GovernanceAnswers,{answers,caseId,onNavigateApplication}))
 }
 
 
@@ -189,7 +180,7 @@ export function QuotePage({request,activeThreadId,pendingIntent,onNavigateApplic
         id:crypto.randomUUID(),kind:'draft',payload:{docId:selection.sourceId,revision:Number(quote.sourceRevision),quote:quote.text}})),
       quote.kind==='video'&&button('回看 '+timeMs+' 毫秒',()=>openVideo().catch(error=>set({error:error.message})))),
     h('div',{style:{whiteSpace:'pre-wrap'}},text.slice(0,start),h('mark',{ref:target},quote.text),text.slice(end)),
-    quote.kind==='pdf'&&h(React.Suspense,{fallback:h('p',null,'读取原页…')},
+    quote.kind==='pdf'&&h(Suspense,{fallback:h('p',null,'读取原页…')},
       h(window.__ModuleLoader__.require('juscite/pdf-preview'),{base64Content:result.bytes,fileName:selection.title,pageNumber:page})))
 }
 

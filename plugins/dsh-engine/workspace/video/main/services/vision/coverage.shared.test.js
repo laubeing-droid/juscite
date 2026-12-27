@@ -8,7 +8,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { COVERAGE_REASON_PRIORITY, advanceContentBand, countGapsByReason, hasJudgeBudget, mergeCoverageGaps, openContentBandCursor, segmentContentBands, totalGapMs } from './coverage.shared.js';
-describe('mergeCoverageGaps — 缺口合并所有权（AD-4）', () => {
+describe('mergeCoverageGaps — 缺口合并与优先级（AD-4）', () => {
     it('同段多因：留优先级最高的主因，其余进 alsoReasons', () => {
         const merged = mergeCoverageGaps([
             { startMs: 1000, endMs: 3000, reason: 'blur_guard', frameIndex: 2 },
@@ -48,6 +48,8 @@ describe('mergeCoverageGaps — 缺口合并所有权（AD-4）', () => {
         ]);
         assert.equal(merged.length, 2);
     });
+});
+describe('mergeCoverageGaps — 边界与统计（AD-4）', () => {
     it('零宽与非法输入被规整，不抛错也不制造幽灵区间', () => {
         const merged = mergeCoverageGaps([
             { startMs: 1000, endMs: 1000, reason: 'frame_not_ocr' },
@@ -59,9 +61,7 @@ describe('mergeCoverageGaps — 缺口合并所有权（AD-4）', () => {
             assert.ok(gap.startMs >= 0, '起点不得为负');
         }
     });
-    it('空输入返回空表', () => {
-        assert.deepEqual(mergeCoverageGaps([]), []);
-    });
+    it('空输入返回空表', () => assert.deepEqual(mergeCoverageGaps([]), []));
     it('未覆盖秒数在合并后只算一次（重叠不重复计入）', () => {
         const merged = mergeCoverageGaps([
             { startMs: 0, endMs: 4000, reason: 'ocr_failed' },
@@ -78,9 +78,8 @@ describe('mergeCoverageGaps — 缺口合并所有权（AD-4）', () => {
         assert.equal(counts.frame_not_ocr, 1);
         assert.equal(counts.ocr_failed, 1);
         assert.equal(counts.vlm_disabled, 1);
-        for (const reason of COVERAGE_REASON_PRIORITY) {
+        for (const reason of COVERAGE_REASON_PRIORITY)
             assert.equal(typeof counts[reason], 'number', `${reason} 必须在码表里`);
-        }
     });
     it('「用户关掉 AI 判断」是最软的原因：与硬因重叠时只进 alsoReasons', () => {
         const merged = mergeCoverageGaps([

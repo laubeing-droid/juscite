@@ -19,6 +19,8 @@
   },
   "files": [
     "assets",
+    "lib/**", "core/**", "infra/**", "materials-lib/**",
+    "community.js", "provider-status.js", "recipe-policy.js", "usage-analytics.js",
     "browser.js", "browser/**", "changes.js", "images.js", "image-worker.py",
     "computer-use.js", "computer-use/**",
     "connectors.js",

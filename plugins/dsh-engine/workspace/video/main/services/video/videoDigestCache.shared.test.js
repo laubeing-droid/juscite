@@ -157,7 +157,7 @@ describe('结构化段与文本段分层失效', () => {
     });
 });
 // ==================== 会话：命中与节流 ====================
-describe('会话的快照读取与增量落盘', () => {
+describe('会话的快照读取与作废', () => {
     it('相容快照应命中并计入 hitCount，has 是纯查询', () => {
         const memory = createMemoryStore(snapshotJson(metaOf(), [entryOf(0), entryOf(1), entryOf(2)]));
         const session = createVideoOcrCacheSession({ store: memory.store, expected: EXPECTED });
@@ -183,14 +183,12 @@ describe('会话的快照读取与增量落盘', () => {
     });
     it('坏快照（结构非法）按无缓存处理，不抛错', () => {
         const memory = createMemoryStore(JSON.stringify({ meta: metaOf(), entries: 'nope' }));
-        const session = createVideoOcrCacheSession({
-            store: memory.store,
-            expected: EXPECTED,
-            onError: () => { }
-        });
+        const session = createVideoOcrCacheSession({ store: memory.store, expected: EXPECTED, onError: () => { } });
         assert.equal(session.load(), false);
         assert.equal(session.get(0), null);
     });
+});
+describe('会话的增量落盘与节流', () => {
     it('每 50 个代表帧才落盘一次，同帧覆盖写不重复计数', () => {
         const memory = createMemoryStore();
         const session = createVideoOcrCacheSession({ store: memory.store, expected: EXPECTED });
@@ -210,7 +208,6 @@ describe('会话的快照读取与增量落盘', () => {
         assert.equal(snapshot.entries.length, VIDEO_OCR_CACHE_FLUSH_EVERY);
         assert.equal(snapshot.meta.frameCount, EXPECTED.frameCount);
         assert.equal(snapshot.meta.modelFingerprint, EXPECTED.modelFingerprint);
-        // 落盘顺序按帧号升序，便于回读与人工排查
         assert.deepEqual(snapshot.entries.map((entry) => entry.frameIndex), Array.from({ length: VIDEO_OCR_CACHE_FLUSH_EVERY }, (_, index) => index));
     });
     it('无改动时 flush 不写盘', () => {

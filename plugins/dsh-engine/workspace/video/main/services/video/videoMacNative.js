@@ -7,90 +7,34 @@
  *
  * 子命令契约见 native/macvideo/main.m 头部注释，两边改动需同步。
  */
-import { spawn } from 'node:child_process';
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { resolveMacVideoPath } from './videoBinary.js';
+import { resolveMacVideoPath, runVideoProcess } from './videoBinary.js';
 import { VIDEO_SAMPLE_FPS } from './videoDigest.shared.js';
+function handleMacProgressLines(lines, onProgress) {
+    for (const line of lines) {
+        const parts = line.trim().split(/\s+/);
+        if (parts[0] !== 'progress' || parts.length < 3)
+            continue;
+        onProgress({
+            outTimeMs: Math.max(0, Number(parts[1]) || 0),
+            frame: Math.max(0, Number(parts[2]) || 0)
+        });
+    }
+}
 /** 单次 macvideo 调用：收集输出（限长），支持取消与进度回调 */
 function runMacVideo(args, options = {}) {
-    const binary = resolveMacVideoPath();
-    const accept = options.acceptExitCodes ?? [0];
-    return new Promise((resolve, reject) => {
-        if (options.signal?.aborted) {
-            reject(new Error('视频拆解已取消'));
-            return;
-        }
-        const child = spawn(binary, [...args], { windowsHide: true });
-        let stdout = '';
-        let stderr = '';
-        let stderrTail = '';
-        let settled = false;
-        const finish = (fn) => {
-            if (settled)
-                return;
-            settled = true;
-            options.signal?.removeEventListener('abort', onAbort);
-            fn();
-        };
-        const onAbort = () => {
-            try {
-                child.kill();
-            }
-            catch {
-                // 进程已退出：忽略
-            }
-            finish(() => reject(new Error('视频拆解已取消')));
-        };
-        options.signal?.addEventListener('abort', onAbort, { once: true });
-        child.stdout.on('data', (chunk) => {
-            stdout += chunk.toString('utf8');
-            if (stdout.length > 64 * 1024)
-                stdout = stdout.slice(-64 * 1024);
-        });
-        child.stderr.on('data', (chunk) => {
-            const text = chunk.toString('utf8');
-            stderr += text;
-            if (stderr.length > 32 * 1024)
-                stderr = stderr.slice(-16 * 1024);
-            if (!options.onProgress)
-                return;
-            // macvideo 的进度是「一行一条」的 stderr 文本，跨 chunk 需按行切分
-            stderrTail += text;
-            const lines = stderrTail.split('\n');
-            stderrTail = lines.pop() ?? '';
-            for (const line of lines) {
-                const parts = line.trim().split(/\s+/);
-                if (parts[0] !== 'progress' || parts.length < 3)
-                    continue;
-                options.onProgress({
-                    outTimeMs: Math.max(0, Number(parts[1]) || 0),
-                    frame: Math.max(0, Number(parts[2]) || 0)
-                });
-            }
-        });
-        child.on('error', (err) => {
-            finish(() => reject(new Error(`视频拆解组件启动失败：${err.message}`)));
-        });
-        child.on('close', (code) => {
-            const exitCode = code ?? -1;
-            finish(() => {
-                if (accept.includes(exitCode)) {
-                    resolve({ code: exitCode, stdout, stderr });
-                    return;
-                }
-                // 工具的错误信息本身就是给用户看的中文，直接透出最后一行
-                const detail = stderr
-                    .split(/\r?\n/)
-                    .map((line) => line.trim())
-                    .filter(Boolean)
-                    .pop();
-                const error = new Error(detail || `视频拆解失败（退出码 ${exitCode}）`);
-                error.code = exitCode;
-                error.stderr = stderr;
-                reject(error);
-            });
-        });
+    return runVideoProcess(resolveMacVideoPath(), args, {
+        signal: options.signal,
+        acceptExitCodes: options.acceptExitCodes,
+        keepStdoutTail: true,
+        onStderrLines: options.onProgress
+            ? (lines) => handleMacProgressLines(lines, options.onProgress)
+            : undefined,
+        formatSpawnError: (err) => `视频拆解组件启动失败：${err.message}`,
+        // 工具的错误信息本身就是给用户看的中文，直接透出最后一行
+        formatExitError: (exitCode, stderr) => stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).pop() ||
+            `视频拆解失败（退出码 ${exitCode}）`
     });
 }
 /** 探针：解析 macvideo probe 输出的 JSON */

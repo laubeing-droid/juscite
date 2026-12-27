@@ -58,6 +58,38 @@ export function isOcrEngineAvailable() {
  * client 不传时用全局单例（图片索引 / 视频拆解共用）；双路池会显式传入自己那一路的
  * 客户端——池绝不能碰单例，否则「视频 OCR + 图片索引」会在同一个进程里互相排队。
  */
+async function formatOcrResult(result, framePath) {
+    if (result.ocrStatus !== 'completed' || result.contentBlocks.length === 0) {
+        if (result.ocrStatus === 'failed') {
+            // 超时单独成类：池的连续超时熔断必须能把它与「引擎坏/帧读不出」区分开
+            return result.ocrError === 'OCR_TIMEOUT'
+                ? { ok: false, reason: 'OCR 识别超时', timeout: true }
+                : { ok: false, reason: 'OCR 识别失败' };
+        }
+        return { ok: false, reason: '未识别出文字' };
+    }
+    // 行级定位优先：lines 直接从带坐标行派生，保证与 positionedLines 一一对应
+    const positionedLines = result.positionedLines
+        ?.map((line) => ({ ...line, text: line.text.trim() }))
+        .filter((line) => line.text.length > 0);
+    if (positionedLines && positionedLines.length > 0) {
+        return {
+            ok: true,
+            lines: positionedLines.map((line) => line.text),
+            positionedLines,
+            // 尺寸随 OCR 结果同路返回（图片管线读同一份头）；缺失时再补读一次兜底
+            frameSize: result.frameSize ?? (await readImageSize(framePath))
+        };
+    }
+    // 兜底（引擎未回传行分组）：退回整页文本拆行，无坐标口径
+    const text = result.contentBlocks.map((block) => block.content).join('\n').trim();
+    if (!text)
+        return { ok: true, lines: [] };
+    return {
+        ok: true,
+        lines: text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0)
+    };
+}
 export async function recognizeFrameLines(framePath, options = {}) {
     if (options.signal?.aborted)
         return { ok: false, reason: '任务已取消' };
@@ -73,45 +105,7 @@ export async function recognizeFrameLines(framePath, options = {}) {
             },
             onOcrPhaseChange: options.onPhaseChange
         });
-        if (result.ocrStatus !== 'completed' || result.contentBlocks.length === 0) {
-            if (result.ocrStatus === 'failed') {
-                // 超时单独成类：池的连续超时熔断必须能把它与「引擎坏/帧读不出」区分开
-                if (result.ocrError === 'OCR_TIMEOUT') {
-                    return { ok: false, reason: 'OCR 识别超时', timeout: true };
-                }
-                return { ok: false, reason: 'OCR 识别失败' };
-            }
-            return { ok: false, reason: '未识别出文字' };
-        }
-        // 行级定位优先：lines 直接从带坐标行派生，保证与 positionedLines 一一对应
-        // （分边判定与行合并都依赖这一前提；坐标行文本与整页文本可能差行内空白，不影响比较口径）
-        const positionedLines = result.positionedLines
-            ?.map((line) => ({ ...line, text: line.text.trim() }))
-            .filter((line) => line.text.length > 0);
-        if (positionedLines && positionedLines.length > 0) {
-            return {
-                ok: true,
-                lines: positionedLines.map((line) => line.text),
-                positionedLines,
-                // 尺寸随 OCR 结果同路返回（图片管线读同一份头）；缺失时再补读一次兜底，
-                // 保视频侧 frameSize 的口径与改造前一致（录像帧恒为 JPEG，实测恒有值）
-                frameSize: result.frameSize ?? (await readImageSize(framePath))
-            };
-        }
-        // 兜底（引擎未回传行分组）：退回整页文本拆行，无坐标口径
-        const text = result.contentBlocks
-            .map((block) => block.content)
-            .join('\n')
-            .trim();
-        if (!text)
-            return { ok: true, lines: [] };
-        return {
-            ok: true,
-            lines: text
-                .split(/\r?\n/)
-                .map((line) => line.trim())
-                .filter((line) => line.length > 0)
-        };
+        return await formatOcrResult(result, framePath);
     }
     catch (err) {
         if (options.signal?.aborted)

@@ -8,95 +8,40 @@
  * 不用 ffmpeg-static：那个包分发 GPL 构建（内置 libx264/libx265），而本项目只解码不编码。
  * 路径解析统一在 videoBinary.ts；macOS 后端见 videoMacNative.ts。
  */
-import { spawn } from 'node:child_process';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { resolveFfmpegPath } from './videoBinary.js';
+import { resolveFfmpegPath, runVideoProcess } from './videoBinary.js';
 import { VIDEO_SAMPLE_FPS } from './videoDigest.shared.js';
+/** 解析 ffmpeg -progress 的 key=value 行并回调进度 */
+function handleFfmpegProgressLines(lines, onProgress) {
+    let outTimeMs = -1;
+    let frame = -1;
+    let done = false;
+    for (const line of lines) {
+        const [key, value] = line.trim().split('=');
+        // 注意：ffmpeg 的 out_time_ms 实为微秒（历史命名错误），两个键都要按微秒换算
+        if (key === 'out_time_us' || key === 'out_time_ms')
+            outTimeMs = Math.max(0, Number(value) / 1000);
+        else if (key === 'frame')
+            frame = Number(value);
+        else if (key === 'progress')
+            done = value === 'end';
+    }
+    if (outTimeMs >= 0 || frame >= 0 || done) {
+        onProgress({ outTimeMs: Math.max(0, outTimeMs), frame: Math.max(0, frame), done });
+    }
+}
 /** 单次 ffmpeg 调用：收集 stdout/stderr（限长），支持取消与进度回调 */
 function runFfmpeg(args, options = {}) {
-    const binary = resolveFfmpegPath();
-    const accept = options.acceptExitCodes ?? [0];
-    return new Promise((resolve, reject) => {
-        if (options.signal?.aborted) {
-            reject(new Error('视频拆解已取消'));
-            return;
-        }
-        const child = spawn(binary, [...args], { windowsHide: true });
-        let stdout = '';
-        let stderr = '';
-        let progressTail = '';
-        let settled = false;
-        const finish = (fn) => {
-            if (settled)
-                return;
-            settled = true;
-            options.signal?.removeEventListener('abort', onAbort);
-            fn();
-        };
-        const onAbort = () => {
-            try {
-                child.kill();
-            }
-            catch {
-                // 进程已退出：忽略
-            }
-            finish(() => reject(new Error('视频拆解已取消')));
-        };
-        options.signal?.addEventListener('abort', onAbort, { once: true });
-        child.stdout.on('data', (chunk) => {
-            const text = chunk.toString('utf8');
-            if (stdout.length < 64 * 1024)
-                stdout += text;
-            if (!options.onProgress)
-                return;
-            // -progress 是「key=value 每行一条」的流，按行切分后逐条解析
-            progressTail += text;
-            const lines = progressTail.split('\n');
-            progressTail = lines.pop() ?? '';
-            let outTimeMs = -1;
-            let frame = -1;
-            let done = false;
-            for (const line of lines) {
-                const [key, value] = line.trim().split('=');
-                // 注意：ffmpeg 的 out_time_ms 实为微秒（历史命名错误），两个键都要按微秒换算
-                if (key === 'out_time_us')
-                    outTimeMs = Math.max(0, Number(value) / 1000);
-                else if (key === 'out_time_ms')
-                    outTimeMs = Math.max(0, Number(value) / 1000);
-                else if (key === 'frame')
-                    frame = Number(value);
-                else if (key === 'progress')
-                    done = value === 'end';
-            }
-            if (outTimeMs >= 0 || frame >= 0 || done) {
-                options.onProgress({ outTimeMs: Math.max(0, outTimeMs), frame: Math.max(0, frame), done });
-            }
-        });
-        child.stderr.on('data', (chunk) => {
-            // 尾部 16KB 足够覆盖 Duration/Stream 行，也够定位失败原因
-            stderr += chunk.toString('utf8');
-            if (stderr.length > 32 * 1024)
-                stderr = stderr.slice(-16 * 1024);
-        });
-        child.on('error', (err) => {
-            finish(() => reject(new Error(`ffmpeg 启动失败：${err.message}`)));
-        });
-        child.on('close', (code) => {
-            const exitCode = code ?? -1;
-            finish(() => {
-                if (accept.includes(exitCode)) {
-                    resolve({ code: exitCode, stdout, stderr });
-                    return;
-                }
-                // 挂原始 stderr：describeFfmpegFailure 只保留最后一行，单靠 message 会丢失
-                // 「无音轨」等场景关键词（实际踩坑：Output file does not contain any stream）
-                const error = new Error(describeFfmpegFailure(exitCode, stderr));
-                error.code = exitCode;
-                error.stderr = stderr;
-                reject(error);
-            });
-        });
+    return runVideoProcess(resolveFfmpegPath(), args, {
+        signal: options.signal,
+        acceptExitCodes: options.acceptExitCodes,
+        onStdoutLines: options.onProgress
+            ? (lines) => handleFfmpegProgressLines(lines, options.onProgress)
+            : undefined,
+        formatSpawnError: (err) => `ffmpeg 启动失败：${err.message}`,
+        // 挂原始 stderr：describeFfmpegFailure 只保留最后一行，单靠 message 会丢失「无音轨」等关键词
+        formatExitError: describeFfmpegFailure
     });
 }
 /** 失败信息归一：取 stderr 末尾最有信息量的一行（避免把整段横幅塞给用户） */
@@ -236,7 +181,6 @@ export async function extractFrameAtWithFfmpeg(params) {
  * 视频无音轨时返回 null（由调用方标「无音轨」，不空转）。
  */
 export async function extractAudioWithFfmpeg(params) {
-    const { stat } = await import('node:fs/promises');
     try {
         await runFfmpeg([
             '-hide_banner',

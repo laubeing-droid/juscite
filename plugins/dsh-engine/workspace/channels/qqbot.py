@@ -1,38 +1,31 @@
 # -*- coding: utf-8 -*-
 """Thin QQ Bot account adapter wrapping upstream ``qqbot_agent_sdk`` (P12-W81 / A1048).
 
-Provides:
-  - Per-account isolated ``QqAccount`` using upstream ``EventParser``, ``WSSessionStore``,
-    and chunked text sending (order-preserving, retries=1, timeout -> status='unknown'
-    never transparently retried).
-  - Thread-safe event queue bridging WS sync callbacks onto the account loop.
-  - Strict deduplication keyed by ``(account_id, message_id)``: duplicate ``message_id``
-    is dropped; same body with a new ``message_id`` is preserved.
-  - Persist-before-ACK semantics: WS cursor/session state is separate from inbox receipt.
-  - One-shot ``ApprovalTicketStore`` binding ``(account_id, chat_id, sender, call_id, version, expires_at)``:
-    rendering an SDK button alone NEVER counts as approval; expired, forwarded, or second-click
-    redemptions are rejected; never upgrades to a permanent grant.
-  - JSON-lines stdio entrypoint (``main()``), one account per process, secrets via stdin only.
+Provides per-account ``QqAccount``, strict ``(account_id, message_id)`` deduplication,
+persist-before-ACK inbox receipts, one-shot ``ApprovalTicketStore``, and JSON-lines stdio ``main()``.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import queue
 import re
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+_WS_ROOT = str(Path(__file__).resolve().parent.parent)
+if _WS_ROOT not in sys.path:
+    sys.path.insert(0, _WS_ROOT)
 _UPSTREAM_PARENT = str(Path(__file__).resolve().parent / "upstream")
 if _UPSTREAM_PARENT not in sys.path:
     # Append (do not prepend) so `import yuanbao` still resolves channels/yuanbao.py.
     sys.path.append(_UPSTREAM_PARENT)
 
+from infra.channels.py_common import aggregate_status, atomic_write_json, chunk_text_by, run_stdio_loop
 from qqbot_agent_sdk.event_parser import EventParser, InboundEvent
 from qqbot_agent_sdk.session_store import WSSessionStore
 
@@ -42,17 +35,7 @@ _AT_MENTION_RE = re.compile(r"^\s*<@!?[^>]+>\s*|\s*@[^\s]+\s*")
 
 def chunk_text(text: str, max_chars: int = QQ_MAX_TEXT_CHARS) -> List[str]:
     """Split over-long text into ordered chunks without silent truncation."""
-    if not text:
-        return []
-    limit = max(1, int(max_chars))
-    chunks: List[str] = []
-    pos = 0
-    total = len(text)
-    while pos < total:
-        end = min(pos + limit, total)
-        chunks.append(text[pos:end])
-        pos = end
-    return chunks
+    return chunk_text_by(text, max_chars)
 
 
 @dataclass
@@ -120,21 +103,12 @@ class ApprovalTicketStore:
                 return {"ok": False, "error": "approval_already_consumed"}
             if self._now() >= t.expires_at:
                 return {"ok": False, "error": "approval_expired"}
-            if (
-                t.account_id != account_id
-                or t.chat_id != chat_id
-                or t.sender != sender
-                or t.call_id != call_id
-                or t.version != version
+            if (t.account_id, t.chat_id, t.sender, t.call_id, t.version) != (
+                account_id, chat_id, sender, call_id, version
             ):
                 return {"ok": False, "error": "approval_binding_mismatch"}
             t.consumed = True
-            return {
-                "ok": True,
-                "ticketId": t.ticket_id,
-                "decision": decision,
-                "scope": "once",
-            }
+            return {"ok": True, "ticketId": t.ticket_id, "decision": decision, "scope": "once"}
 
 
 class QqAccount:
@@ -152,7 +126,6 @@ class QqAccount:
     ) -> None:
         self.account_id = str(account_id)
         self.app_id = str(app_id)
-        # Keep secret private; never emit in status/logs/prompts.
         self._client_secret = str(client_secret)
         self.bot_user_id = str(bot_user_id)
         self.max_chunk_chars = max(1, int(max_chunk_chars))
@@ -187,25 +160,15 @@ class QqAccount:
     def _persist_inbox_id(self, message_id: str) -> None:
         with self._seen_lock:
             mids = sorted(mid for aid, mid in self._seen_ids if aid == self.account_id)
-        tmp = self._inbox_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps(mids, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self._inbox_path())
+        atomic_write_json(self._inbox_path(), mids)
 
-    def handle_ws_frame(self, event_type: str, data: Dict[str, Any], seq: Optional[int] = None) -> Dict[str, Any]:
-        """Thread-safe ingestion of one WS dispatch frame (READY/RESUMED/HEARTBEAT/C2C/GROUP/GUILD/DM)."""
-        if not self._running or self._stop_event.is_set():
-            return {"accepted": False, "reason": "account_stopped"}
-        if seq is not None:
-            self._ws_state["seq"] = int(seq)
-
+    def _handle_control_frame(self, event_type: str, data: Dict[str, Any], seq: Optional[int]) -> Optional[Dict[str, Any]]:
         if event_type == "READY":
             sid = str(data.get("session_id", ""))
             self._ws_state["connected"] = True
             self._ws_state["resumed"] = False
             self.session_store.save(
-                self.app_id,
-                sid,
-                seq=seq if seq is not None else 0,
+                self.app_id, sid, seq=seq if seq is not None else 0,
                 intents=int(data.get("intents", 0)),
                 bot_username=str(data.get("user", {}).get("username", "")),
             )
@@ -220,45 +183,37 @@ class QqAccount:
         if event_type == "DISCONNECT":
             self._ws_state["connected"] = False
             return {"accepted": True, "kind": "disconnect"}
+        return None
 
+    def handle_ws_frame(self, event_type: str, data: Dict[str, Any], seq: Optional[int] = None) -> Dict[str, Any]:
+        """Thread-safe ingestion of one WS dispatch frame (READY/RESUMED/HEARTBEAT/C2C/GROUP/GUILD/DM)."""
+        if not self._running or self._stop_event.is_set():
+            return {"accepted": False, "reason": "account_stopped"}
+        if seq is not None:
+            self._ws_state["seq"] = int(seq)
+        ctrl = self._handle_control_frame(event_type, data, seq)
+        if ctrl is not None:
+            return ctrl
         parsed: Optional[InboundEvent] = EventParser.parse(event_type, data)
         if parsed is None:
-            # Unknown/unsupported events never masquerade as legal tasks.
             return {"accepted": False, "reason": "unknown_or_unsupported_event", "eventType": event_type}
-
-        # Filter bot's own echo.
         if self.bot_user_id and parsed.user_id == self.bot_user_id:
             return {"accepted": False, "reason": "bot_echo_filtered"}
-
         key = (self.account_id, str(parsed.message_id))
         with self._seen_lock:
             if key in self._seen_ids:
                 return {"accepted": False, "reason": "duplicate_message_id", "messageId": parsed.message_id}
             self._seen_ids.add(key)
-
-        cleaned = parsed.content.strip()
         attachments = [
-            {
-                "url": getattr(a, "url", ""),
-                "filename": getattr(a, "filename", ""),
-                "contentType": getattr(a, "content_type", ""),
-                "size": getattr(a, "size", 0),
-            }
+            {"url": getattr(a, "url", ""), "filename": getattr(a, "filename", ""),
+             "contentType": getattr(a, "content_type", ""), "size": getattr(a, "size", 0)}
             for a in (parsed.attachments or [])
         ]
         envelope = {
-            "accountId": self.account_id,
-            "platform": "qqbot",
-            "eventType": parsed.event_type,
-            "chatScope": parsed.chat_scope,
-            "chatId": parsed.chat_id,
-            "userId": parsed.user_id,
-            "messageId": parsed.message_id,
-            "text": cleaned,
-            "attachments": attachments,
-            "seq": seq,
+            "accountId": self.account_id, "platform": "qqbot", "eventType": parsed.event_type,
+            "chatScope": parsed.chat_scope, "chatId": parsed.chat_id, "userId": parsed.user_id,
+            "messageId": parsed.message_id, "text": parsed.content.strip(), "attachments": attachments, "seq": seq,
         }
-        # Persist accepted inbox id before confirming receipt (cursor != inbox proof).
         self._persist_inbox_id(parsed.message_id)
         try:
             self._inbox_queue.put_nowait(envelope)
@@ -280,24 +235,13 @@ class QqAccount:
         results: List[Dict[str, Any]] = []
         for idx, chunk in enumerate(chunks):
             try:
-                # Single attempt (retries=1); timeout/ambiguous failure MUST NOT auto-retry.
                 receipt = transport(idx, chat_id, chunk)
                 if receipt.get("timeout"):
                     rec = {"index": idx, "size": len(chunk), "status": "unknown", "error": "send_timeout"}
                 elif receipt.get("ok") and receipt.get("message_id"):
-                    rec = {
-                        "index": idx,
-                        "size": len(chunk),
-                        "status": "sent",
-                        "externalMsgId": str(receipt["message_id"]),
-                    }
+                    rec = {"index": idx, "size": len(chunk), "status": "sent", "externalMsgId": str(receipt["message_id"])}
                 else:
-                    rec = {
-                        "index": idx,
-                        "size": len(chunk),
-                        "status": "failed",
-                        "error": str(receipt.get("error") or "send_rejected"),
-                    }
+                    rec = {"index": idx, "size": len(chunk), "status": "failed", "error": str(receipt.get("error") or "send_rejected")}
             except TimeoutError:
                 rec = {"index": idx, "size": len(chunk), "status": "unknown", "error": "send_timeout"}
             except Exception as exc:
@@ -305,18 +249,8 @@ class QqAccount:
             results.append(rec)
             self._outbox_records.append({"accountId": self.account_id, "chatId": chat_id, **rec})
             if rec["status"] == "unknown":
-                # Do NOT blindly resend subsequent chunks or retry after unknown outcome.
                 break
-        statuses = {r["status"] for r in results}
-        if statuses == {"sent"} and len(results) == len(chunks):
-            overall = "sent"
-        elif "unknown" in statuses:
-            overall = "unknown"
-        elif "sent" in statuses:
-            overall = "partial"
-        else:
-            overall = "failed"
-        return {"status": overall, "totalChunks": len(chunks), "chunks": results}
+        return {"status": aggregate_status(results, expected_count=len(chunks), all_ok_label="sent"), "totalChunks": len(chunks), "chunks": results}
 
     def send_attachments(
         self,
@@ -337,31 +271,15 @@ class QqAccount:
                     results.append({"id": item.get("id"), "status": "failed", "error": str(res.get("error") or "upload_failed")})
             except Exception as exc:
                 results.append({"id": item.get("id"), "status": "failed", "error": str(exc)})
-        statuses = {r["status"] for r in results}
-        if not results:
-            overall = "failed"
-        elif statuses == {"sent"}:
-            overall = "sent"
-        elif "sent" in statuses:
-            overall = "partial"
-        else:
-            overall = "failed"
-        return {"status": overall, "results": results}
+        return {"status": aggregate_status(results, all_ok_label="sent"), "results": results}
 
     def status(self) -> Dict[str, Any]:
-        # NEVER return client_secret.
         sess = self.session_store.get(self.app_id)
         return {
-            "accountId": self.account_id,
-            "platform": "qqbot",
-            "appId": self.app_id,
-            "running": self._running,
-            "connected": bool(self._ws_state["connected"]),
-            "resumed": bool(self._ws_state["resumed"]),
+            "accountId": self.account_id, "platform": "qqbot", "appId": self.app_id, "running": self._running,
+            "connected": bool(self._ws_state["connected"]), "resumed": bool(self._ws_state["resumed"]),
             "seq": self._ws_state["seq"] if self._ws_state["seq"] is not None else sess.seq,
-            "sessionId": sess.session_id,
-            "heartbeat": self._ws_state["heartbeat"],
-            "queuedInbound": self._inbox_queue.qsize(),
+            "sessionId": sess.session_id, "heartbeat": self._ws_state["heartbeat"], "queuedInbound": self._inbox_queue.qsize(),
         }
 
     def stop(self) -> Dict[str, Any]:
@@ -380,48 +298,34 @@ def create_qq_account(**kwargs: Any) -> QqAccount:
     return QqAccount(**kwargs)
 
 
-# CamelCase alias matching spec wording
 createQqAccount = create_qq_account
 
 
 def main() -> None:
     """JSON-lines stdio worker entrypoint (one account per process; secret via stdin init only)."""
-    account: Optional[QqAccount] = None
-    for raw in sys.stdin:
-        line = raw.strip()
-        if not line:
-            continue
-        try:
-            cmd = json.loads(line)
-        except Exception as exc:
-            sys.stdout.write(json.dumps({"ok": False, "error": f"bad_json:{exc}"}) + "\n")
-            sys.stdout.flush()
-            continue
+    state: Dict[str, Optional[QqAccount]] = {"account": None}
+
+    def dispatch(cmd: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         op = cmd.get("op")
+        account = state["account"]
         if op == "init":
             account = create_qq_account(
-                account_id=cmd["accountId"],
-                app_id=cmd["appId"],
-                client_secret=cmd.get("clientSecret", ""),
-                state_dir=cmd["stateDir"],
-                bot_user_id=cmd.get("botUserId", ""),
+                account_id=cmd["accountId"], app_id=cmd["appId"], client_secret=cmd.get("clientSecret", ""),
+                state_dir=cmd["stateDir"], bot_user_id=cmd.get("botUserId", ""),
             )
-            out = {"ok": True, "status": account.status()}
-        elif account is None:
-            out = {"ok": False, "error": "not_initialized"}
-        elif op == "ws_frame":
-            out = {"ok": True, **account.handle_ws_frame(cmd["eventType"], cmd.get("data", {}), cmd.get("seq"))}
-        elif op == "status":
-            out = {"ok": True, "status": account.status()}
-        elif op == "stop":
-            out = {"ok": True, **account.stop()}
-            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
-            return
-        else:
-            out = {"ok": False, "error": f"unknown_op:{op}"}
-        sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+            state["account"] = account
+            return {"ok": True, "status": account.status()}, False
+        if account is None:
+            return {"ok": False, "error": "not_initialized"}, False
+        if op == "ws_frame":
+            return {"ok": True, **account.handle_ws_frame(cmd["eventType"], cmd.get("data", {}), cmd.get("seq"))}, False
+        if op == "status":
+            return {"ok": True, "status": account.status()}, False
+        if op == "stop":
+            return {"ok": True, **account.stop()}, True
+        return {"ok": False, "error": f"unknown_op:{op}"}, False
+
+    run_stdio_loop(dispatch)
 
 
 if __name__ == "__main__":

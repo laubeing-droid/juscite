@@ -11,6 +11,7 @@
  * 打包路径与项目其他资源保持一致：resources/** 走 asarUnpack，打包后位于
  * <resources>/app.asar.unpacked/resources/...；extraResources 直发布局作为回退候选。
  */
+import { spawn } from 'node:child_process';
 import { videoContext, resolveVideoEnvironment } from '../../../context.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -70,3 +71,73 @@ export function resetBinaryPathCache() {
 }
 /** @deprecated 保留旧名以兼容既有调用，等价于 resetBinaryPathCache */
 export const resetFfmpegPathCache = resetBinaryPathCache;
+function createLineForwarder(onLines) {
+    let tail = '';
+    return (text) => {
+        tail += text;
+        const lines = tail.split('\n');
+        tail = lines.pop() ?? '';
+        if (lines.length > 0)
+            onLines(lines);
+    };
+}
+function attachOutputCollectors(child, options) {
+    const state = { stdout: '', stderr: '' };
+    const onStdout = options.onStdoutLines ? createLineForwarder(options.onStdoutLines) : null;
+    const onStderr = options.onStderrLines ? createLineForwarder(options.onStderrLines) : null;
+    child.stdout.on('data', (chunk) => {
+        const text = chunk.toString('utf8');
+        if (options.keepStdoutTail) {
+            state.stdout += text;
+            if (state.stdout.length > 64 * 1024)
+                state.stdout = state.stdout.slice(-64 * 1024);
+        }
+        else if (state.stdout.length < 64 * 1024) {
+            state.stdout += text;
+        }
+        onStdout?.(text);
+    });
+    child.stderr.on('data', (chunk) => {
+        const text = chunk.toString('utf8');
+        state.stderr += text;
+        if (state.stderr.length > 32 * 1024)
+            state.stderr = state.stderr.slice(-16 * 1024);
+        onStderr?.(text);
+    });
+    return state;
+}
+/** 通用视频子进程调用：收集 stdout/stderr（限长），支持取消与按行进度回调 */
+export function runVideoProcess(binary, args, options = {}) {
+    const accept = options.acceptExitCodes ?? [0];
+    return new Promise((resolve, reject) => {
+        if (options.signal?.aborted)
+            return reject(new Error('视频拆解已取消'));
+        const child = spawn(binary, [...args], { windowsHide: true });
+        const output = attachOutputCollectors(child, options);
+        let settled = false;
+        const finish = (fn) => {
+            if (settled)
+                return;
+            settled = true;
+            options.signal?.removeEventListener('abort', onAbort);
+            fn();
+        };
+        const onAbort = () => {
+            try { child.kill(); } catch { /* 进程已退出：忽略 */ }
+            finish(() => reject(new Error('视频拆解已取消')));
+        };
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        child.on('error', (err) => finish(() => reject(new Error(options.formatSpawnError(err)))));
+        child.on('close', (code) => {
+            const exitCode = code ?? -1;
+            finish(() => {
+                if (accept.includes(exitCode))
+                    return resolve({ code: exitCode, stdout: output.stdout, stderr: output.stderr });
+                const error = new Error(options.formatExitError(exitCode, output.stderr));
+                error.code = exitCode;
+                error.stderr = output.stderr;
+                reject(error);
+            });
+        });
+    });
+}

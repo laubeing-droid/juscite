@@ -196,6 +196,40 @@ export function selectExpiredVideoDigestCacheDirs(entries, now) {
     }
     return expired;
 }
+function loadSnapshotIntoEntries(snapshot, deps, entries) {
+    if (!snapshot)
+        return false;
+    if (!isVideoOcrCacheCompatible(snapshot.meta, deps.expected)) {
+        // 版本/模型/帧数/时长任一不一致：整份作废重跑（AC #4）
+        entries.clear();
+        deps.store.removeSnapshot();
+        return false;
+    }
+    let dropped = 0;
+    for (const entry of snapshot.entries) {
+        if (isVideoOcrCacheEntry(entry))
+            entries.set(entry.frameIndex, entry);
+        else
+            dropped += 1;
+    }
+    if (dropped > 0) {
+        deps.onError?.(`[videoDigestCache] 快照里有 ${dropped} 条记录结构非法，已按未命中处理`);
+    }
+    return entries.size > 0;
+}
+function buildCacheSnapshot(expected, entries, createdAt) {
+    return {
+        meta: {
+            cacheVersion: VIDEO_OCR_CACHE_VERSION,
+            algorithmVersion: expected.algorithmVersion,
+            modelFingerprint: expected.modelFingerprint,
+            frameCount: expected.frameCount,
+            durationMs: expected.durationMs,
+            createdAt
+        },
+        entries: Array.from(entries.values()).sort((a, b) => a.frameIndex - b.frameIndex)
+    };
+}
 export function createVideoOcrCacheSession(deps) {
     const now = deps.now ?? (() => Date.now());
     const entries = new Map();
@@ -203,8 +237,6 @@ export function createVideoOcrCacheSession(deps) {
     const pendingFrames = new Set();
     let hits = 0;
     let loadResult = null;
-    // 内核负责四件降级：读失败→null、坏 JSON→告警+未命中、坏结构→告警+未命中、
-    // 写失败→false 并停用。这里只把「整份快照」映射成一个键值。
     const kernel = createKeyedCacheKernel({
         store: {
             getRaw: () => deps.store.readSnapshot(),
@@ -215,82 +247,38 @@ export function createVideoOcrCacheSession(deps) {
         onError: deps.onError,
         disableOnWriteFailure: true
     });
-    function load() {
-        if (loadResult !== null)
-            return loadResult;
-        loadResult = false;
-        const snapshot = kernel.get(SNAPSHOT_KEY);
-        if (!snapshot)
-            return false;
-        if (!isVideoOcrCacheCompatible(snapshot.meta, deps.expected)) {
-            // 版本/模型/帧数/时长任一不一致：整份作废重跑（AC #4）
-            entries.clear();
-            deps.store.removeSnapshot();
-            return false;
-        }
-        let dropped = 0;
-        for (const entry of snapshot.entries) {
-            if (isVideoOcrCacheEntry(entry))
-                entries.set(entry.frameIndex, entry);
-            else
-                dropped += 1;
-        }
-        if (dropped > 0) {
-            deps.onError?.(`[videoDigestCache] 快照里有 ${dropped} 条记录结构非法，已按未命中处理`);
-        }
-        loadResult = entries.size > 0;
-        return loadResult;
-    }
-    function has(frameIndex) {
-        return entries.has(frameIndex);
-    }
-    function get(frameIndex) {
-        const entry = entries.get(frameIndex) ?? null;
-        if (entry)
-            hits += 1;
-        return entry;
-    }
-    function put(entry) {
-        // 失败帧（ok:false）与非缓存形态一律拒收：只复用成功识别结果（AC #2）
-        if (!isVideoOcrCacheEntry(entry))
-            return false;
-        if (!kernel.enabled)
-            return false;
-        entries.set(entry.frameIndex, entry);
-        pendingFrames.add(entry.frameIndex);
-        return true;
-    }
-    function shouldFlush() {
-        return pendingFrames.size >= VIDEO_OCR_CACHE_FLUSH_EVERY;
-    }
-    function flush() {
-        if (pendingFrames.size === 0)
-            return false;
-        const written = kernel.put(SNAPSHOT_KEY, {
-            meta: {
-                cacheVersion: VIDEO_OCR_CACHE_VERSION,
-                algorithmVersion: deps.expected.algorithmVersion,
-                modelFingerprint: deps.expected.modelFingerprint,
-                frameCount: deps.expected.frameCount,
-                durationMs: deps.expected.durationMs,
-                createdAt: now()
-            },
-            entries: Array.from(entries.values()).sort((a, b) => a.frameIndex - b.frameIndex)
-        });
-        if (written)
-            pendingFrames.clear();
-        return written;
-    }
     return {
-        get enabled() {
-            return kernel.enabled;
+        get enabled() { return kernel.enabled; },
+        load() {
+            if (loadResult !== null)
+                return loadResult;
+            loadResult = loadSnapshotIntoEntries(kernel.get(SNAPSHOT_KEY), deps, entries);
+            return loadResult;
         },
-        load,
-        has,
-        get,
-        put,
-        shouldFlush,
-        flush,
+        has: (frameIndex) => entries.has(frameIndex),
+        get(frameIndex) {
+            const entry = entries.get(frameIndex) ?? null;
+            if (entry)
+                hits += 1;
+            return entry;
+        },
+        put(entry) {
+            // 失败帧（ok:false）与非缓存形态一律拒收：只复用成功识别结果（AC #2）
+            if (!isVideoOcrCacheEntry(entry) || !kernel.enabled)
+                return false;
+            entries.set(entry.frameIndex, entry);
+            pendingFrames.add(entry.frameIndex);
+            return true;
+        },
+        shouldFlush: () => pendingFrames.size >= VIDEO_OCR_CACHE_FLUSH_EVERY,
+        flush() {
+            if (pendingFrames.size === 0)
+                return false;
+            const written = kernel.put(SNAPSHOT_KEY, buildCacheSnapshot(deps.expected, entries, now()));
+            if (written)
+                pendingFrames.clear();
+            return written;
+        },
         hitCount: () => hits
     };
 }

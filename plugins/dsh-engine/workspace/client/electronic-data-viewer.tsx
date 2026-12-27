@@ -62,94 +62,21 @@ export const displayCell = (cell: ViewerCell | undefined): string => {
   return String(value)
 }
 
-export function DataViewer({ sourceId, caseId, loadRows, search }: {
-  sourceId: string
-  caseId?: string | null
-  loadRows?: (params: ViewerRowsParams) => Promise<ViewerRowsPage>
-  search?: (params: ViewerRowsParams) => Promise<ViewerRowsPage>
+function ViewerBody({ profile, selectedTable, onSwitchTable, query, setQuery, load, busy, matched, boundary, displayed, total, offset, error, columns, visibleColumns, setVisibleColumns, shownColumns, rows }: {
+  profile: ViewerProfile; selectedTable: string; onSwitchTable: (next: string) => void; query: string; setQuery: (q: string) => void
+  load: (table: string, offset: number, query: string) => Promise<void>; busy: boolean; matched: { total: number; truncated: boolean } | null
+  boundary: { rowsScanned?: number; truncated?: boolean } | null; displayed: number; total: number; offset: number; error: string
+  columns: Array<{ name: string; type?: string }>; visibleColumns: boolean[]; setVisibleColumns: React.Dispatch<React.SetStateAction<boolean[]>>
+  shownColumns: Array<{ index: number; column: { name: string; type?: string } }>; rows: ViewerRow[]
 }) {
-  const [profile, setProfile] = useState<ViewerProfile | null>(null)
-  const [profileError, setProfileError] = useState('')
-  const [selectedTable, setSelectedTable] = useState('')
-  const [rows, setRows] = useState<ViewerRow[]>([])
-  const [columns, setColumns] = useState<Array<{ name: string; type?: string }>>([])
-  const [total, setTotal] = useState(0)
-  const [displayed, setDisplayed] = useState(0)
-  const [offset, setOffset] = useState(0)
-  const [query, setQuery] = useState('')
-  const [matched, setMatched] = useState<{ total: number; truncated: boolean } | null>(null)
-  const [boundary, setBoundary] = useState<{ rowsScanned?: number; truncated?: boolean } | null>(null)
-  const [visibleColumns, setVisibleColumns] = useState<boolean[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const generation = useRef(0)
-
-  useEffect(() => {
-    let live = true
-    const run = ++generation.current
-    setBusy(false);setProfile(null); setProfileError(''); setSelectedTable(''); setRows([]); setQuery(''); setMatched(null); setError('')
-    const requestPath = apiPrefix + `profile?sourceId=${encodeURIComponent(sourceId)}`
-    void (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(requestPath, 'GET').then(response => {
-      if (!live || run !== generation.current) return
-      const value = JSON.parse(response.body) as ViewerProfile & { ok: boolean; message?: string }
-      if (!response.ok || value.ok === false) { setProfileError(value.message || '来源画像读取未完成'); return }
-      setProfile(value)
-      const first = value.tables?.[0]?.name ?? ''
-      setSelectedTable(first)
-      setVisibleColumns(Array.from({ length: value.tables?.[0]?.columns.length ?? 0 }, () => true))
-    }).catch((failure: unknown) => { if (live) setProfileError(failure instanceof Error ? failure.message : String(failure)) })
-    return () => { live = false; generation.current++ }
-  }, [sourceId])
-
-  const load = async (nextTable: string, nextOffset: number, nextQuery: string) => {
-    if (!profile?.supported || nextTable === '') return
-    const run = ++generation.current
-    setBusy(true); setError('')
-    try {
-      const page = nextQuery !== ''
-        ? await (search ?? defaultSearch)({ sourceId, table: nextTable, q: nextQuery, offset: nextOffset, limit: PREVIEW_ROWS_PER_PAGE })
-        : await (loadRows ?? defaultLoadRows)({ sourceId, table: nextTable, offset: nextOffset, limit: PREVIEW_ROWS_PER_PAGE })
-      if (run !== generation.current) return // 迟到响应不覆盖新 source/table/query
-      setRows(page.rows); setColumns(page.columns); setTotal(page.total); setDisplayed(page.displayed)
-      setOffset(page.offset); setMatched(page.search ? { total: page.matchedTotal ?? page.displayed, truncated: Boolean(page.truncated) } : null)
-      setBoundary(page.parseBoundary ?? null)
-      setVisibleColumns(previous => page.columns.map((_column, index) => previous[index] ?? index < PREVIEW_COLUMNS))
-      if (page.note) setError('')
-    } catch (failure) {
-      if (run === generation.current) setError(failure instanceof Error ? failure.message : String(failure))
-    } finally {
-      if (run === generation.current) setBusy(false)
-    }
-  }
-
-  useEffect(() => { if (profile?.supported && selectedTable !== '') void load(selectedTable, 0, '') }, [profile?.source.id, selectedTable]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const shownColumns = useMemo(() => columns.map((_column, index) => ({ index, column: _column, visible: visibleColumns[index] ?? index < PREVIEW_COLUMNS })).filter(entry => entry.visible), [columns, visibleColumns])
-
-  if (profileError !== '') return <section className="jv-viewer" data-electronic-viewer=""><p role="alert" className="jv-viewer-error">{profileError}</p></section>
-  if (!profile) return <section className="jv-viewer" data-electronic-viewer=""><p className="jv-viewer-muted">正在读取电子数据源画像…</p></section>
-
-  const header = <header className="jv-viewer-head">
-    <div>
-      <h3 className="jv-viewer-title">{profile.source.displayName} <span className="jv-viewer-muted">· 只读查看，原件与指纹不变</span></h3>
-      <p className="jv-viewer-muted">指纹 sha256:{profile.source.fingerprint.slice(0, 16)}… · 版本 r{profile.source.revision}{profile.source.caseId ? ` · 案件 ${profile.source.caseId}` : ''}{profile.encoding ? ` · ${profile.encoding}` : ''} · 分页预览不是完整导出</p>
-    </div>
-  </header>
-
-  if (!profile.supported) return <section className="jv-viewer" data-electronic-viewer="">
-    {header}
-    <p role="status" className="jv-viewer-muted">{profile.message ?? '未支持格式：只封存来源、指纹与原件信息，不解析内容。'}</p>
-  </section>
-
   const tables = profile.tables ?? []
   const pageCount = Math.max(1, Math.ceil((matched ? matched.total : total) / PREVIEW_ROWS_PER_PAGE))
   const currentPage = Math.floor(offset / PREVIEW_ROWS_PER_PAGE) + 1
-  return <section className="jv-viewer" data-electronic-viewer="">
-    {header}
+  return <>
     <details><summary>列类型与解析边界</summary>{tables.map(t=><p key={t.name}>{t.name} · {t.rowCount} 行 · {t.columns.map(c=>c.name+' ('+(c.type||'未声明')+')').join('，')} · {t.parseBoundary?.truncated?'部分读取':'全表计数'}</p>)}</details>
     <div className="jv-viewer-controls">
       {tables.length > 1 && <label className="jv-viewer-label">数据表
-        <select className="jv-viewer-select" value={selectedTable} aria-label="选择数据表" onChange={event => { generation.current++; setRows([]); setSelectedTable(event.target.value); setQuery('') }}>
+        <select className="jv-viewer-select" value={selectedTable} aria-label="选择数据表" onChange={event => onSwitchTable(event.target.value)}>
           {tables.map(table => <option key={table.name} value={table.name}>{table.name}（{table.rowCount} 行）</option>)}
         </select></label>}
       <label className="jv-viewer-label">行内搜索
@@ -171,8 +98,7 @@ export function DataViewer({ sourceId, caseId, loadRows, search }: {
         {column.name}</label>)}
     </details>
     <table className="jv-viewer-table"><thead><tr>
-      <th>原行号</th>
-      {shownColumns.map(({ index, column }) => <th key={index}>{column.name}</th>)}
+      <th>原行号</th>{shownColumns.map(({ index, column }) => <th key={index}>{column.name}</th>)}
     </tr></thead><tbody>
       {rows.length === 0 && <tr><td colSpan={shownColumns.length + 1} className="jv-viewer-muted">当前页没有行；可翻页或调整搜索。</td></tr>}
       {rows.map(row => <tr key={row.originalRowNumber}>
@@ -186,6 +112,67 @@ export function DataViewer({ sourceId, caseId, loadRows, search }: {
       <button type="button" className="jv-viewer-button" disabled={busy || offset <= 0} onClick={() => void load(selectedTable, Math.max(0, offset - PREVIEW_ROWS_PER_PAGE), query)}>上一页</button>
       <button type="button" className="jv-viewer-button" disabled={busy || offset + PREVIEW_ROWS_PER_PAGE >= (matched ? matched.total : total)} onClick={() => void load(selectedTable, offset + PREVIEW_ROWS_PER_PAGE, query)}>下一页</button>
     </div>
+  </>
+}
+
+export function DataViewer({ sourceId, caseId, loadRows, search }: {
+  sourceId: string; caseId?: string | null
+  loadRows?: (params: ViewerRowsParams) => Promise<ViewerRowsPage>
+  search?: (params: ViewerRowsParams) => Promise<ViewerRowsPage>
+}) {
+  const [profile, setProfile] = useState<ViewerProfile | null>(null), [profileError, setProfileError] = useState('')
+  const [selectedTable, setSelectedTable] = useState(''), [rows, setRows] = useState<ViewerRow[]>([])
+  const [columns, setColumns] = useState<Array<{ name: string; type?: string }>>([]), [total, setTotal] = useState(0)
+  const [displayed, setDisplayed] = useState(0), [offset, setOffset] = useState(0), [query, setQuery] = useState('')
+  const [matched, setMatched] = useState<{ total: number; truncated: boolean } | null>(null)
+  const [boundary, setBoundary] = useState<{ rowsScanned?: number; truncated?: boolean } | null>(null)
+  const [visibleColumns, setVisibleColumns] = useState<boolean[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const generation = useRef(0)
+
+  useEffect(() => {
+    let live = true; const run = ++generation.current
+    setBusy(false); setProfile(null); setProfileError(''); setSelectedTable(''); setRows([]); setQuery(''); setMatched(null); setError('')
+    void (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(apiPrefix + `profile?sourceId=${encodeURIComponent(sourceId)}`, 'GET').then(response => {
+      if (!live || run !== generation.current) return
+      const value = JSON.parse(response.body) as ViewerProfile & { ok: boolean; message?: string }
+      if (!response.ok || value.ok === false) { setProfileError(value.message || '来源画像读取未完成'); return }
+      setProfile(value); setSelectedTable(value.tables?.[0]?.name ?? '')
+      setVisibleColumns(Array.from({ length: value.tables?.[0]?.columns.length ?? 0 }, () => true))
+    }).catch((failure: unknown) => { if (live) setProfileError(failure instanceof Error ? failure.message : String(failure)) })
+    return () => { live = false; generation.current++ }
+  }, [sourceId])
+
+  const load = async (nextTable: string, nextOffset: number, nextQuery: string) => {
+    if (!profile?.supported || nextTable === '') return
+    const run = ++generation.current; setBusy(true); setError('')
+    try {
+      const page = nextQuery !== ''
+        ? await (search ?? defaultSearch)({ sourceId, table: nextTable, q: nextQuery, offset: nextOffset, limit: PREVIEW_ROWS_PER_PAGE })
+        : await (loadRows ?? defaultLoadRows)({ sourceId, table: nextTable, offset: nextOffset, limit: PREVIEW_ROWS_PER_PAGE })
+      if (run !== generation.current) return // 迟到响应不覆盖新 source/table/query
+      setRows(page.rows); setColumns(page.columns); setTotal(page.total); setDisplayed(page.displayed); setOffset(page.offset)
+      setMatched(page.search ? { total: page.matchedTotal ?? page.displayed, truncated: Boolean(page.truncated) } : null)
+      setBoundary(page.parseBoundary ?? null)
+      setVisibleColumns(previous => page.columns.map((_column, index) => previous[index] ?? index < PREVIEW_COLUMNS))
+      if (page.note) setError('')
+    } catch (failure) { if (run === generation.current) setError(failure instanceof Error ? failure.message : String(failure)) }
+    finally { if (run === generation.current) setBusy(false) }
+  }
+  useEffect(() => { if (profile?.supported && selectedTable !== '') void load(selectedTable, 0, '') }, [profile?.source.id, selectedTable]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shownColumns = useMemo(() => columns.map((_column, index) => ({ index, column: _column, visible: visibleColumns[index] ?? index < PREVIEW_COLUMNS })).filter(entry => entry.visible), [columns, visibleColumns])
+
+  if (profileError !== '') return <section className="jv-viewer" data-electronic-viewer=""><p role="alert" className="jv-viewer-error">{profileError}</p></section>
+  if (!profile) return <section className="jv-viewer" data-electronic-viewer=""><p className="jv-viewer-muted">正在读取电子数据源画像…</p></section>
+  const header = <header className="jv-viewer-head"><div>
+    <h3 className="jv-viewer-title">{profile.source.displayName} <span className="jv-viewer-muted">· 只读查看，原件与指纹不变</span></h3>
+    <p className="jv-viewer-muted">指纹 sha256:{profile.source.fingerprint.slice(0, 16)}… · 版本 r{profile.source.revision}{profile.source.caseId ? ` · 案件 ${profile.source.caseId}` : ''}{profile.encoding ? ` · ${profile.encoding}` : ''} · 分页预览不是完整导出</p>
+  </div></header>
+  if (!profile.supported) return <section className="jv-viewer" data-electronic-viewer="">{header}<p role="status" className="jv-viewer-muted">{profile.message ?? '未支持格式：只封存来源、指纹与原件信息，不解析内容。'}</p></section>
+  return <section className="jv-viewer" data-electronic-viewer="">
+    {header}
+    <ViewerBody profile={profile} selectedTable={selectedTable} onSwitchTable={next => { generation.current++; setRows([]); setSelectedTable(next); setQuery('') }}
+      query={query} setQuery={setQuery} load={load} busy={busy} matched={matched} boundary={boundary} displayed={displayed} total={total} offset={offset}
+      error={error} columns={columns} visibleColumns={visibleColumns} setVisibleColumns={setVisibleColumns} shownColumns={shownColumns} rows={rows} />
   </section>
 }
 

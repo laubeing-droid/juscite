@@ -53,12 +53,42 @@ function makeHarness(responder, options) {
         })
     };
 }
+function audioInput(overrides = {}) {
+    return {
+        filePath: 'C:/a.mp3',
+        fileName: 'a.mp3',
+        fileSizeBytes: 5,
+        durationMs: 1000,
+        signal: new AbortController().signal,
+        ...overrides
+    };
+}
+function expectTxError(promise, check) {
+    return assert.rejects(promise, (err) => {
+        assert.ok(err instanceof TranscriptionError);
+        check(err);
+        return true;
+    });
+}
+function flowResponder(opts = {}) {
+    return (call) => {
+        const url = call.url;
+        if (url.includes('/upload?') && !url.includes('fileBlockId'))
+            return jsonResponse(200, { code: '000000', orderId: opts.orderId ?? 'o-1' });
+        if (url.includes('fileBlockId'))
+            return opts.onBlock ? opts.onBlock(call) : jsonResponse(200, { code: '000000' });
+        if (url.includes('function=update'))
+            return jsonResponse(200, { code: '000000' });
+        if (url.includes('/order?'))
+            return opts.onOrder ? opts.onOrder(call) : jsonResponse(200, { content: { state: 'SUCCESS' } });
+        if (url.includes('/result?'))
+            return jsonResponse(200, opts.result ?? { content: { paragraph: [{ text: 'ok' }] } });
+        return jsonResponse(500, {});
+    };
+}
 function findParam(call) {
-    const entries = call.body;
-    const field = entries?.find?.((e) => e.type === 'field' && e.name === 'param');
-    return field && field.type === 'field'
-        ? JSON.parse(field.value)
-        : undefined;
+    const field = call.body?.find?.((e) => e.type === 'field' && e.name === 'param');
+    return field && field.type === 'field' ? JSON.parse(field.value) : undefined;
 }
 test('signXfyunUrl：HMAC-SHA256(url)@APISecret → base64 → urlencode 追加 signature', () => {
     const url = 'https://host/upload?appId=app-1';
@@ -66,22 +96,14 @@ test('signXfyunUrl：HMAC-SHA256(url)@APISecret → base64 → urlencode 追加 
     const expected = createHmac('sha256', 'sec-1').update(url, 'utf8').digest('base64');
     assert.ok(signed.startsWith(`${url}&signature=`));
     assert.equal(signed.split('signature=')[1], encodeURIComponent(expected));
-    // 无 query 的 URL 用 ? 起头
     assert.ok(signXfyunUrl('https://host/order', 'sec-1').includes('?signature='));
 });
 test('凭证缺失：零出站直接抛 credential_missing', async () => {
     const { harness, provider } = makeHarness(() => jsonResponse(200, {}));
     harness.credentials['xfyun-lfasr:apiSecret'] = null;
-    await assert.rejects(provider.transcribeFile({
-        filePath: 'C:/audio/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        signal: new AbortController().signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
+    await expectTxError(provider.transcribeFile(audioInput({ filePath: 'C:/audio/a.mp3', durationMs: undefined })), (err) => {
         assert.equal(err.code, 'credential_missing');
         assert.match(err.message, /前往设置配置讯飞云凭证/);
-        return true;
     });
     assert.equal(harness.calls.length, 0, '任何出站不得发生');
 });
@@ -90,56 +112,32 @@ test('正常流：创建→2分片→提交→轮询→结果，阶段透出 upl
         content: {
             paragraph: [
                 { rm_id: '1', start: 0, end: 3000, text: '原告何时承认收到货款' },
-                {
-                    rm_id: '2',
-                    start: 3000,
-                    end: 6000,
-                    lms: [{ cms: [{ wp_s: '是的' }, { wp_s: '收到过' }] }]
-                }
+                { rm_id: '2', start: 3000, end: 6000, lms: [{ cms: [{ wp_s: '是的' }, { wp_s: '收到过' }] }] }
             ]
         }
     };
-    const orderQuery = (state) => ({ content: { state } });
-    const { calls, provider } = makeHarness((call) => {
-        const url = call.url;
-        if (url.includes('/upload?') && !url.includes('fileBlockId')) {
-            return jsonResponse(200, { code: '000000', orderId: 'order-42' });
-        }
-        if (url.includes('fileBlockId'))
-            return jsonResponse(200, { code: '000000' });
-        if (url.includes('function=update'))
-            return jsonResponse(200, { code: '000000' });
-        if (url.includes('/order?')) {
-            // 第一次排队、第二次转写中、第三次成功
-            const successCount = calls.filter((c) => c.url.includes('/order?') && !c.url.includes('function=update')).length;
-            return jsonResponse(200, orderQuery(successCount >= 3 ? 'SUCCESS' : successCount === 2 ? 'LAUNCH' : 'WAIT'));
-        }
-        if (url.includes('/result?'))
-            return jsonResponse(200, resultJson);
-        return jsonResponse(500, {});
-    });
+    let pollCount = 0;
+    const { calls, provider } = makeHarness(flowResponder({
+        orderId: 'order-42',
+        onOrder: () => {
+            pollCount += 1;
+            return jsonResponse(200, { content: { state: pollCount >= 3 ? 'SUCCESS' : pollCount === 2 ? 'LAUNCH' : 'WAIT' } });
+        },
+        result: resultJson
+    }));
     const phases = [];
-    const result = await provider.transcribeFile({
+    const result = await provider.transcribeFile(audioInput({
         filePath: 'C:/audio/庭审录音_张三.m4a',
         fileName: '庭审录音_张三.m4a',
-        fileSizeBytes: 5,
         durationMs: 60000,
-        signal: new AbortController().signal,
         onPhase: (p) => phases.push(p)
-    });
-    // 说话人分离始终开启（AC：断言请求参数）
+    }));
     const createCall = calls[0];
-    const param = findParam(createCall);
-    assert.equal(param?.role_num, 0, 'LFASR 分离参数=0（自动识别并分离），且无关闭开关');
-    // 出站最小化：原始文件名（含当事人）不出站
-    const bodyEntries = createCall.body;
-    assert.ok(!JSON.stringify(bodyEntries).includes('张三'), '原始文件名不得出现在出站体');
+    assert.equal(findParam(createCall)?.role_num, 0, 'LFASR 分离参数=0（自动识别并分离），且无关闭开关');
+    assert.ok(!JSON.stringify(createCall.body).includes('张三'), '原始文件名不得出现在出站体');
     assert.ok(!createCall.url.includes('张三'));
-    // 分片：5 字节 / blockBytes 3 → 2 片（创建带首片 + 1 片续传）
     assert.equal(calls.filter((c) => c.url.includes('/upload?')).length, 2);
-    // 阶段顺序透出
     assert.deepEqual(phases, ['uploading', 'queued', 'transcribing']);
-    // 归一化
     assert.equal(result.provider, 'xfyun-lfasr');
     assert.equal(result.rawRef, 'order-42');
     assert.equal(result.segments.length, 2);
@@ -149,130 +147,52 @@ test('正常流：创建→2分片→提交→轮询→结果，阶段透出 upl
 });
 test('分片重传：第 1 片首次 HTTP 5xx，重试后成功；超限次数后失败', async () => {
     let blockAttempts = 0;
-    const { calls, provider } = makeHarness((call) => {
-        const url = call.url;
-        if (url.includes('/upload?') && !url.includes('fileBlockId')) {
-            return jsonResponse(200, { code: '000000', orderId: 'o-1' });
-        }
-        if (url.includes('fileBlockId=1')) {
+    let queried = 0;
+    const { provider } = makeHarness(flowResponder({
+        onBlock: () => {
             blockAttempts += 1;
-            return blockAttempts < 2
-                ? jsonResponse(500, { desc: '上传失败' })
-                : jsonResponse(200, { code: '000000' });
-        }
-        if (url.includes('function=update'))
-            return jsonResponse(200, { code: '000000' });
-        if (url.includes('/order?')) {
-            const queried = calls.filter((c) => c.url.includes('/order?') && !c.url.includes('function=update')).length;
-            return jsonResponse(200, { content: { state: queried >= 2 ? 'SUCCESS' : 'WAIT' } });
-        }
-        if (url.includes('/result?')) {
-            return jsonResponse(200, { content: { paragraph: [{ start: 0, end: 1, text: 'ok' }] } });
-        }
-        return jsonResponse(500, {});
-    });
-    const result = await provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        durationMs: 1000,
-        signal: new AbortController().signal
-    });
+            return blockAttempts < 2 ? jsonResponse(500, { desc: '上传失败' }) : jsonResponse(200, { code: '000000' });
+        },
+        onOrder: () => jsonResponse(200, { content: { state: ++queried >= 2 ? 'SUCCESS' : 'WAIT' } }),
+        result: { content: { paragraph: [{ start: 0, end: 1, text: 'ok' }] } }
+    }));
+    const result = await provider.transcribeFile(audioInput());
     assert.equal(blockAttempts, 2, '首片失败一次后重传成功');
     assert.equal(result.fullText, 'ok');
 });
 test('轮询 FAILED → TranscriptionError(failed) 携带厂商信息', async () => {
-    const { provider } = makeHarness((call) => {
-        const url = call.url;
-        if (url.includes('/upload?')) {
-            return jsonResponse(200, url.includes('fileBlockId') ? { code: '000000' } : { code: '000000', orderId: 'o-2' });
-        }
-        if (url.includes('function=update'))
-            return jsonResponse(200, { code: '000000' });
-        if (url.includes('/order?'))
-            return jsonResponse(200, { content: { state: 'FAILED', errMsg: '音频时长超限' } });
-        return jsonResponse(500, {});
-    });
-    await assert.rejects(provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        durationMs: 1000,
-        signal: new AbortController().signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
+    const { provider } = makeHarness(flowResponder({
+        orderId: 'o-2',
+        onOrder: () => jsonResponse(200, { content: { state: 'FAILED', errMsg: '音频时长超限' } })
+    }));
+    await expectTxError(provider.transcribeFile(audioInput()), (err) => {
         assert.equal(err.kind, 'failed');
         assert.match(err.message, /音频时长超限/);
-        return true;
     });
 });
 test('轮询超时 → kind=timeout（等待预算用尽）', async () => {
-    const { provider } = makeHarness((call) => {
-        const url = call.url;
-        if (url.includes('/upload?')) {
-            return jsonResponse(200, url.includes('fileBlockId') ? { code: '000000' } : { code: '000000', orderId: 'o-3' });
-        }
-        if (url.includes('function=update'))
-            return jsonResponse(200, { code: '000000' });
-        if (url.includes('/order?'))
-            return jsonResponse(200, { content: { state: 'WAIT' } });
-        return jsonResponse(500, {});
-    });
-    await assert.rejects(provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        durationMs: 1000,
-        signal: new AbortController().signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
-        assert.equal(err.kind, 'timeout');
-        return true;
-    });
+    const { provider } = makeHarness(flowResponder({
+        orderId: 'o-3',
+        onOrder: () => jsonResponse(200, { content: { state: 'WAIT' } })
+    }));
+    await expectTxError(provider.transcribeFile(audioInput()), (err) => assert.equal(err.kind, 'timeout'));
 });
 test('网络不可达 → kind=network；401 → failed 凭证已失效', async () => {
     const network = makeHarness(() => {
         throw new Error('ECONNREFUSED');
     });
-    await assert.rejects(network.provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        durationMs: 1000,
-        signal: new AbortController().signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
-        assert.equal(err.kind, 'network');
-        return true;
-    });
+    await expectTxError(network.provider.transcribeFile(audioInput()), (err) => assert.equal(err.kind, 'network'));
     const unauthorized = makeHarness(() => jsonResponse(401, {}));
-    await assert.rejects(unauthorized.provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        durationMs: 1000,
-        signal: new AbortController().signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
+    await expectTxError(unauthorized.provider.transcribeFile(audioInput()), (err) => {
         assert.equal(err.code, 'credential_invalid');
         assert.match(err.message, /凭证已失效/);
-        return true;
     });
 });
 test('大小超限：任何出站前拒绝且文案含限额数值', async () => {
     const { calls, provider } = makeHarness(() => jsonResponse(200, {}));
-    const overLimit = 501 * 1024 * 1024;
-    await assert.rejects(provider.transcribeFile({
-        filePath: 'C:/big.mp3',
-        fileName: 'big.mp3',
-        fileSizeBytes: overLimit,
-        durationMs: 1000,
-        signal: new AbortController().signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
+    await expectTxError(provider.transcribeFile(audioInput({ filePath: 'C:/big.mp3', fileName: 'big.mp3', fileSizeBytes: 501 * 1024 * 1024 })), (err) => {
         assert.equal(err.kind, 'failed');
         assert.match(err.message, /500MB/);
-        return true;
     });
     assert.equal(calls.length, 0);
 });
@@ -280,101 +200,42 @@ test('取消信号先置位：aborted 子码、零出站', async () => {
     const { calls, provider } = makeHarness(() => jsonResponse(200, {}));
     const controller = new AbortController();
     controller.abort();
-    await assert.rejects(provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        durationMs: 1000,
-        signal: controller.signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
-        assert.equal(err.code, 'aborted');
-        return true;
-    });
+    await expectTxError(provider.transcribeFile(audioInput({ signal: controller.signal })), (err) => assert.equal(err.code, 'aborted'));
     assert.equal(calls.length, 0);
 });
 // ── 取消语义（评审 M-1：出站 signal 透传 + 提交原子点） ──
 test('分片被 abort 中断：抛 aborted 而非 network（重传循环不得吞掉取消）', async () => {
-    const { provider } = makeHarness((call) => {
-        const url = call.url;
-        if (url.includes('fileBlockId=1')) {
-            // 模拟真实 fetch 的 abort 异常形态（重传循环不得把它当网络错误重试）
+    const { provider } = makeHarness(flowResponder({
+        orderId: 'order-9',
+        onBlock: () => {
             throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
         }
-        return jsonResponse(200, { code: '000000', orderId: 'order-9' });
-    });
-    await assert.rejects(provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        signal: new AbortController().signal
-    }), (err) => {
-        assert.ok(err instanceof TranscriptionError);
+    }));
+    await expectTxError(provider.transcribeFile(audioInput({ durationMs: undefined })), (err) => {
         assert.equal(err.code, 'aborted', 'fetch abort 须转译为取消而非网络错误/重试');
-        return true;
     });
 });
 test('出站 signal 透传：上传/查询类携带信号，commit 提交为原子点不带（中断不可知态）', async () => {
-    const { calls, provider } = makeHarness((call) => {
-        const url = call.url;
-        if (url.includes('function=update')) {
-            return jsonResponse(200, { code: '000000' });
-        }
-        if (url.includes('/order?')) {
-            return jsonResponse(200, { content: { state: 'SUCCESS' } });
-        }
-        if (url.includes('/result?')) {
-            return jsonResponse(200, { content: { paragraph: [{ text: '终稿', rm_id: 1 }] } });
-        }
-        return jsonResponse(200, { code: '000000', orderId: 'order-8' });
-    });
-    await provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        signal: new AbortController().signal
-    });
+    const { calls, provider } = makeHarness(flowResponder({
+        orderId: 'order-8',
+        result: { content: { paragraph: [{ text: '终稿', rm_id: 1 }] } }
+    }));
+    await provider.transcribeFile(audioInput({ durationMs: undefined }));
     const commit = calls.find((c) => c.url.includes('function=update'));
     assert.ok(commit, 'commit 提交存在');
     assert.equal(commit.signal, undefined, 'commit 为费用分界原子点：不带 signal（中断会造成费用已产生但结果不可落的不可知态）');
     const others = calls.filter((c) => c !== commit);
     assert.ok(others.length >= 3, '创建订单/分片/轮询/拉结果均出站');
-    for (const call of others) {
+    for (const call of others)
         assert.ok(call.signal, `上传/查询类出站须携带取消信号：${call.url}`);
-    }
 });
 // ── 流式分片读取（m-2：分片按需读，不再整读内存） ──
 test('分片按需读取：readFileSlice 调用序列与分片协议对齐（首片 offset 0，逐片推进），不整读', async () => {
     const readCalls = [];
-    const { provider } = makeHarness((call) => {
-        const url = call.url;
-        if (url.includes('/upload?') && !url.includes('fileBlockId')) {
-            return jsonResponse(200, { code: '000000', orderId: 'o-r' });
-        }
-        if (url.includes('fileBlockId'))
-            return jsonResponse(200, { code: '000000' });
-        if (url.includes('function=update'))
-            return jsonResponse(200, { code: '000000' });
-        if (url.includes('/order?'))
-            return jsonResponse(200, { content: { state: 'SUCCESS' } });
-        if (url.includes('/result?')) {
-            return jsonResponse(200, { content: { paragraph: [{ text: 'ok' }] } });
-        }
-        return jsonResponse(500, {});
-    }, { readCalls });
-    const result = await provider.transcribeFile({
-        filePath: 'C:/a.mp3',
-        fileName: 'a.mp3',
-        fileSizeBytes: 5,
-        durationMs: 1000,
-        signal: new AbortController().signal
-    });
+    const { provider } = makeHarness(flowResponder({ orderId: 'o-r' }), { readCalls });
+    const result = await provider.transcribeFile(audioInput());
     assert.equal(result.fullText, 'ok');
-    // 5 字节 / blockBytes 3 → 2 片：首片 (0,3)、次片 (3, min(3, 5-3)=2)；无全量整读调用
-    assert.deepEqual(readCalls, [
-        { offset: 0, length: 3 },
-        { offset: 3, length: 2 }
-    ]);
+    assert.deepEqual(readCalls, [{ offset: 0, length: 3 }, { offset: 3, length: 2 }]);
 });
 // ── 纯函数单元 ──
 test('splitBlocks：边界（整除/非整除/空/单块）', () => {

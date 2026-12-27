@@ -1,8 +1,26 @@
 // This routine runs in the customer's browser with no host API, cookie or library.
-function customerScript(){
-  const token=location.hash.slice(1),root='/share/material-link'
+async function customerSend(el,call,status,refresh,state){
+  const files=[...el('files').files]
+  if(!files.length||state.upload)return
+  if(files.length>32||files.reduce((n,f)=>n+f.size,0)>63*1048576)return status(files,'本批过大，请拆分上传')
+  const body=new FormData()
+  for(const file of files)body.append('files',file,file.name)
+  body.append('note',el('note').value)
+  el('send').disabled=true;el('cancel').disabled=false;el('files').disabled=true
+  state.upload=new AbortController()
+  const timer=setTimeout(()=>state.upload.abort(),60000)
+  status(files,'传输中')
+  try{
+    const data=await (await call('/files',{method:'POST',body,signal:state.upload.signal})).json()
+    if(data.items?.length!==files.length)throw Error('请核对已收清单')
+    status(files,'已收');el('files').value='';el('note').value=''
+  }catch(error){status(files,error.name==='AbortError'?'停止或超时，请核对已收清单后再试':'失败 · '+error.message)}
+  finally{clearTimeout(timer);state.upload=null;el('cancel').disabled=true;el('files').disabled=false;await refresh()}
+}
+
+function customerScript(sendFiles){
+  const token=location.hash.slice(1),root='/share/material-link',el=id=>document.getElementById(id),state={upload:null}
   history.replaceState(null,'',root)
-  const el=id=>document.getElementById(id)
   const errorLabel={upload_rate_limited:'请求太频繁，请稍后再试',upload_denied:'无有效授权或所选版本不可用',upload_token_required:'链接缺少凭据，请重新打开原链接',upload_unavailable:'链接已过期、轮换或撤销',
     upload_quota_exhausted:'剩余额度不足',upload_conflict:'版本或额度冲突，请刷新',upload_multipart_invalid:'材料包无效',
     upload_file_invalid:'有文件为空或类型不符',upload_filename_invalid:'文件名或类型不支持',upload_timeout:'传输超时，请先核对已收清单',upload_storage_failed:'存储失败，请稍后核对'}
@@ -12,13 +30,7 @@ function customerScript(){
     const result=await response.json()
     throw Error(errorLabel[result.error]||errorLabel[result.code]||'请求未完成，请核对链接及文件大小')
   }
-  const append=(id,text)=>{
-    const li=document.createElement('li')
-    li.textContent=text
-    el(id).append(li)
-    return li
-  }
-  let upload
+  const append=(id,text)=>{const li=document.createElement('li');li.textContent=text;el(id).append(li);return li}
   const refresh=async()=>{
     el('sent').replaceChildren();el('replies').replaceChildren()
     el('send').disabled=true;el('quota').textContent='正在查验…'
@@ -27,49 +39,26 @@ function customerScript(){
       el('quota').textContent='可用 '+(data.remainingBytes/1048576).toFixed(2)+' MiB，剩余 '+data.remainingPacks+' 批。到期 '+new Date(data.expiresAt).toLocaleString()
       for(const item of data.items)append('sent',item.name+' · '+item.bytes+' 字节 · 已收')
       for(const item of data.results){
-        const line=append('replies',item.name+' · '+item.revision.slice(0,12)+' ')
-        const button=document.createElement('button')
+        const line=append('replies',item.name+' · '+item.revision.slice(0,12)+' '),button=document.createElement('button')
         button.textContent='下载'
         button.onclick=async()=>{
           try{
             const res=await call('/result-file?'+new URLSearchParams({fid:item.fid,revision:item.revision}))
             const url=URL.createObjectURL(await res.blob()),a=document.createElement('a')
-            a.href=url;a.download=item.name;a.click()
-            setTimeout(()=>URL.revokeObjectURL(url),3000)
+            a.href=url;a.download=item.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
           }catch(error){el('notice').textContent=error.message}
         }
         line.append(button)
       }
       if(!data.results.length)append('replies','暂无已发布的回复')
-      el('send').disabled=!!upload||!data.remainingPacks||!data.remainingBytes
+      el('send').disabled=!!state.upload||!data.remainingPacks||!data.remainingBytes
     }catch(error){el('quota').textContent=error.message}
   }
-  const status=(files,text)=>{
-    el('queue').replaceChildren()
-    for(const file of files)append('queue',file.name+' · '+text)
-  }
+  const status=(files,text)=>{el('queue').replaceChildren();for(const file of files)append('queue',file.name+' · '+text)}
   el('files').onchange=()=>status(el('files').files,'排队')
   el('refresh').onclick=refresh
-  el('cancel').onclick=()=>upload?.abort()
-  el('send').onclick=async()=>{
-    const files=[...el('files').files]
-    if(!files.length||upload)return
-    if(files.length>32||files.reduce((n,f)=>n+f.size,0)>63*1048576)return status(files,'本批过大，请拆分上传')
-    const body=new FormData()
-    for(const file of files)body.append('files',file,file.name)
-    body.append('note',el('note').value)
-    el('send').disabled=true;el('cancel').disabled=false;el('files').disabled=true
-    upload=new AbortController()
-    const timer=setTimeout(()=>upload.abort(),60000)
-    status(files,'传输中')
-    try{
-      const data=await (await call('/files',{method:'POST',body,signal:upload.signal})).json()
-      if(data.items?.length!==files.length)throw Error('请核对已收清单')
-      status(files,'已收')
-      el('files').value='';el('note').value=''
-    }catch(error){status(files,error.name==='AbortError'?'停止或超时，请核对已收清单后再试':'失败 · '+error.message)}
-    finally{clearTimeout(timer);upload=null;el('cancel').disabled=true;el('files').disabled=false;await refresh()}
-  }
+  el('cancel').onclick=()=>state.upload?.abort()
+  el('send').onclick=()=>sendFiles(el,call,status,refresh,state)
   refresh()
 }
 
@@ -81,7 +70,22 @@ export function customerUploadHtml(nonce){
     '<button id="send" disabled>确认上传</button><button id="cancel" disabled>停止上传</button><ul id="queue" aria-live="polite"></ul></section>'+
     '<section><h2>本链接已收材料</h2><ul id="sent"></ul><button id="refresh">刷新清单</button></section>'+
     '<section><h2>律师回复</h2><p id="notice" role="alert"></p><ul id="replies"></ul></section></main>'+
-    '<script nonce="'+nonce+'">('+customerScript.toString()+')()</script></body></html>'
+    '<script nonce="'+nonce+'">('+customerScript.toString()+')('+customerSend.toString()+')</script></body></html>'
+}
+
+function renderUploadLink(h,link,{materials,choices,pick,busy,button,change}){
+  const off=!link.enabled||link.expiresAt<=Date.now(),ids=choices[link.id]||[]
+  return h('article',{key:link.id,style:{borderTop:'1px solid var(--ds-border)',paddingBlock:14}},
+    h('h3',null,link.scope.label||link.id),
+    h('p',null,(!link.enabled?'已撤销':off?'已过期':'有效')+' · '+new Date(link.expiresAt).toLocaleString()+' · '+link.usedPacks+'/'+link.quotaPacks+' 批 · '+link.usedBytes+'/'+link.quotaBytes+' 字节'),
+    button('轮换并作废旧链接',()=>change('rotate',{linkId:link.id}),off),
+    button('撤销链接，保留原件',()=>change('revoke',{linkId:link.id}),!link.enabled),
+    h('ul',null,...link.items.map(r=>h('li',{key:r.materialFid},r.fileName+' · '+r.bytes+' 字节 · '+r.note))),
+    h('details',null,h('summary',null,'选择发布版本 · 已下载的副本无法收回'),
+      ...materials.map(item=>h('label',{key:item.fid,style:{display:'block'}},h('input',{type:'checkbox',checked:ids.includes(item.fid),disabled:busy||off,
+        onChange:e=>pick({...choices,[link.id]:e.target.checked?[...ids,item.fid]:ids.filter(id=>id!==item.fid)})}),
+        item.name+' · '+item.fid+' · '+item.revision.slice(0,12))),
+      button('确认替换发布清单',()=>change('publish',{linkId:link.id,confirm:true,fids:materials.filter(m=>ids.includes(m.fid)).map(({fid,revision})=>({fid,revision}))}),off)))
 }
 
 export function PublicUploadPage({caseId=''}={}){
@@ -133,18 +137,5 @@ export function PublicUploadPage({caseId=''}={}){
       secret&&h('div',null,
         state.localOrigin&&h('label',null,'本机访问地址（异机不可用）',h('input',{readOnly:true,value:state.localOrigin+secret,onFocus:e=>e.target.select()})),
         h('label',null,'分享路径（仅本次显示，拼接至已核准的分享站点）',h('input',{readOnly:true,value:secret,onFocus:e=>e.target.select()})),button('收起',()=>show(''))),
-      ...state.links.map(link=>{
-        const off=!link.enabled||link.expiresAt<=Date.now(),ids=choices[link.id]||[]
-        return h('article',{key:link.id,style:{borderTop:'1px solid var(--ds-border)',paddingBlock:14}},
-          h('h3',null,link.scope.label||link.id),
-          h('p',null,(!link.enabled?'已撤销':off?'已过期':'有效')+' · '+new Date(link.expiresAt).toLocaleString()+' · '+link.usedPacks+'/'+link.quotaPacks+' 批 · '+link.usedBytes+'/'+link.quotaBytes+' 字节'),
-          button('轮换并作废旧链接',()=>change('rotate',{linkId:link.id}),off),
-          button('撤销链接，保留原件',()=>change('revoke',{linkId:link.id}),!link.enabled),
-          h('ul',null,...link.items.map(r=>h('li',{key:r.materialFid},r.fileName+' · '+r.bytes+' 字节 · '+r.note))),
-          h('details',null,h('summary',null,'选择发布版本 · 已下载的副本无法收回'),
-            ...state.materials.map(item=>h('label',{key:item.fid,style:{display:'block'}},h('input',{type:'checkbox',checked:ids.includes(item.fid),disabled:busy||off,
-              onChange:e=>pick({...choices,[link.id]:e.target.checked?[...ids,item.fid]:ids.filter(id=>id!==item.fid)})}),
-              item.name+' · '+item.fid+' · '+item.revision.slice(0,12))),
-            button('确认替换发布清单',()=>change('publish',{linkId:link.id,confirm:true,fids:state.materials.filter(m=>ids.includes(m.fid)).map(({fid,revision})=>({fid,revision}))}),off)))
-      })))
+      ...state.links.map(link=>renderUploadLink(h,link,{materials:state.materials,choices,pick,busy,button,change}))))
 }

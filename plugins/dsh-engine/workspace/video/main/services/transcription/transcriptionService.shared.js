@@ -38,218 +38,168 @@ export function resolveLimitViolation(providerId, sizeBytes, durationMs) {
     }
     return null;
 }
+function failOutcome(message, code, kind = 'failed') {
+    return { status: 'error', kind, message, ...(code ? { code } : {}) };
+}
 function errorOutcome(err) {
     if (err instanceof TranscriptionError) {
         if (err.code === 'aborted')
             return { status: 'cancelled' };
         const kind = err.kind === 'queued' ? 'failed' : err.kind;
-        return {
-            status: 'error',
-            // 错误四态透出（spec 分类契约）：timeout/network 各自保留，queued 归并 failed
-            kind: kind === 'timeout' ? 'timeout' : kind === 'network' ? 'network' : 'failed',
-            message: err.message,
-            ...(err.code ? { code: err.code } : {})
-        };
+        const mapped = kind === 'timeout' ? 'timeout' : kind === 'network' ? 'network' : 'failed';
+        return failOutcome(err.message, err.code, mapped);
     }
-    return {
-        status: 'error',
-        kind: 'failed',
-        message: err instanceof Error ? err.message : String(err)
+    return failOutcome(err instanceof Error ? err.message : String(err));
+}
+async function preflightRequest(deps, request) {
+    const formatError = resolveAudioFormatVerdict(request.fileName, request.filePath);
+    if (formatError)
+        return { outcome: failOutcome(formatError, 'unsupported_format') };
+    const providerId = deps.settings.getProvider();
+    if (!providerId)
+        return { outcome: failOutcome('前往设置选择云端转写厂商（讯飞云 / 阿里百炼）', 'provider_not_selected') };
+    if (!deps.credentials.isComplete(providerId))
+        return { outcome: failOutcome(`前往设置配置${TRANSCRIPTION_PROVIDER_LABELS[providerId]}凭证`, 'credential_missing') };
+    const sizeBytes = request.fileSizeBytes != null && request.fileSizeBytes > 0
+        ? request.fileSizeBytes
+        : await deps.statSize(request.filePath);
+    if (sizeBytes == null)
+        return { outcome: failOutcome('文件已移动或删除', 'file_missing') };
+    const limitError = resolveLimitViolation(providerId, sizeBytes, request.durationMs);
+    if (limitError)
+        return { outcome: failOutcome(limitError, 'over_limit') };
+    if (request.signal.aborted)
+        return { outcome: { status: 'cancelled' } };
+    return { providerId, sizeBytes };
+}
+async function hashAudioFile(deps, filePath) {
+    try {
+        return { hash: await deps.hashFile(filePath) };
+    }
+    catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (/no such file|enoent|eacces|eperm|ebusy/i.test(message))
+            return { outcome: failOutcome('文件已移动或删除', 'file_missing') };
+        return { outcome: failOutcome(`读取音频文件失败：${message}`, 'file_missing') };
+    }
+}
+function readCacheSafe(cache, hash, providerId) {
+    try {
+        return cache.get(hash, providerId);
+    }
+    catch {
+        return null;
+    }
+}
+/** 等待厂商任务；调用方 signal 先置位则返回 aborted（任务本体不受影响） */
+async function raceSettledOrAbort(entry, signal) {
+    if (signal.aborted)
+        return 'aborted';
+    const abortWait = new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve('aborted'), { once: true });
+    });
+    return Promise.race([entry.settled.then(() => 'settled'), abortWait]);
+}
+/** 调用方摘除：最后一个等待者且未提交厂商 → 内部 abort（零费用完全终止）；已提交则任务继续跑完写缓存 */
+function detachWaiter(inflight, entry, key, listener) {
+    if (listener)
+        entry.listeners.delete(listener);
+    entry.waiterCount = Math.max(0, entry.waiterCount - 1);
+    if (entry.waiterCount === 0 && !entry.submitted) {
+        entry.controller.abort();
+        if (inflight.get(key) === entry)
+            inflight.delete(key);
+    }
+}
+function getOrStartInflight(deps, inflight, key, providerId, hash, request, sizeBytes) {
+    const existing = inflight.get(key);
+    if (existing)
+        return existing;
+    const provider = deps.getProviderClient(providerId);
+    const created = {
+        settled: Promise.resolve({ ok: false, err: new TranscriptionError('failed', 'not started') }),
+        controller: new AbortController(),
+        submitted: false,
+        listeners: new Set(),
+        waiterCount: 0
     };
+    created.settled = provider
+        .transcribeFile({
+        filePath: request.filePath,
+        fileName: request.fileName,
+        fileSizeBytes: sizeBytes,
+        durationMs: request.durationMs,
+        signal: created.controller.signal,
+        onPhase: (phase) => {
+            // 排队/转写中出现过即已提交厂商（费用已开始产生；讯飞=commit 后、阿里=任务受理后）
+            if (phase !== 'uploading')
+                created.submitted = true;
+            for (const listener of created.listeners) {
+                try {
+                    listener(phase);
+                }
+                catch {
+                    // 阶段回调仅做进度透出，异常不影响任务
+                }
+            }
+        }
+    })
+        .then((result) => {
+        try {
+            deps.cache.put(hash, providerId, result);
+        }
+        catch {
+            // 缓存写失败静默降级：转写结果本身已产生，不得反噬
+        }
+        inflight.delete(key);
+        return { ok: true, result };
+    }, (err) => {
+        inflight.delete(key);
+        return { ok: false, err };
+    });
+    inflight.set(key, created);
+    return created;
+}
+async function awaitInflightEntry(inflight, key, entry, request) {
+    const listener = request.onPhase;
+    if (listener)
+        entry.listeners.add(listener);
+    entry.waiterCount += 1;
+    try {
+        if (await raceSettledOrAbort(entry, request.signal) === 'aborted') {
+            detachWaiter(inflight, entry, key, listener);
+            return { status: 'cancelled' };
+        }
+        const settled = await entry.settled;
+        if (listener)
+            entry.listeners.delete(listener);
+        if (!settled.ok) {
+            if (settled.err instanceof TranscriptionError && settled.err.code === 'aborted')
+                return { status: 'cancelled' };
+            return errorOutcome(settled.err);
+        }
+        return { status: 'done', result: settled.result, fromCache: false, empty: settled.result.fullText.trim() === '' };
+    }
+    catch (err) {
+        detachWaiter(inflight, entry, key, listener);
+        return errorOutcome(err);
+    }
 }
 export function createTranscriptionServiceKernel(deps) {
     const inflight = new Map();
     async function transcribeForChat(request) {
-        // 1) 格式判定（上传前拒绝，零花费）
-        const formatError = resolveAudioFormatVerdict(request.fileName, request.filePath);
-        if (formatError) {
-            return { status: 'error', kind: 'failed', message: formatError, code: 'unsupported_format' };
-        }
-        // 2) 厂商选择
-        const providerId = deps.settings.getProvider();
-        if (!providerId) {
-            return {
-                status: 'error',
-                kind: 'failed',
-                message: '前往设置选择云端转写厂商（讯飞云 / 阿里百炼）',
-                code: 'provider_not_selected'
-            };
-        }
-        // 3) 凭证完整性（BYOK；不完整不发起任何出站）
-        if (!deps.credentials.isComplete(providerId)) {
-            return {
-                status: 'error',
-                kind: 'failed',
-                message: `前往设置配置${TRANSCRIPTION_PROVIDER_LABELS[providerId]}凭证`,
-                code: 'credential_missing'
-            };
-        }
-        // 4) 大小/时长预检（计费红线：花费产生前拦截）
-        const sizeBytes = request.fileSizeBytes != null && request.fileSizeBytes > 0
-            ? request.fileSizeBytes
-            : await deps.statSize(request.filePath);
-        if (sizeBytes == null) {
-            return {
-                status: 'error',
-                kind: 'failed',
-                message: '文件已移动或删除',
-                code: 'file_missing'
-            };
-        }
-        const limitError = resolveLimitViolation(providerId, sizeBytes, request.durationMs);
-        if (limitError) {
-            return { status: 'error', kind: 'failed', message: limitError, code: 'over_limit' };
-        }
-        if (request.signal.aborted)
-            return { status: 'cancelled' };
-        // 5) hash（缓存与 in-flight 的键；文件不可读归 file_missing）
-        let hash;
-        try {
-            hash = await deps.hashFile(request.filePath);
-        }
-        catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            if (/no such file|enoent|eacces|eperm|ebusy|enoent/i.test(message)) {
-                return {
-                    status: 'error',
-                    kind: 'failed',
-                    message: '文件已移动或删除',
-                    code: 'file_missing'
-                };
-            }
-            return {
-                status: 'error',
-                kind: 'failed',
-                message: `读取音频文件失败：${message}`,
-                code: 'file_missing'
-            };
-        }
-        // 6) 缓存复用（命中不发起新转写、不重复计费）；异常双向降级——内核自身已兜底，此处再防御一层
-        let cached = null;
-        try {
-            cached = deps.cache.get(hash, providerId);
-        }
-        catch {
-            cached = null;
-        }
-        if (cached) {
-            return {
-                status: 'done',
-                result: cached,
-                fromCache: true,
-                empty: cached.fullText.trim() === ''
-            };
-        }
-        const key = `${providerId}|${hash}`;
-        let entry = inflight.get(key);
-        if (!entry) {
-            const provider = deps.getProviderClient(providerId);
-            const created = {
-                settled: Promise.resolve({
-                    ok: false,
-                    err: new TranscriptionError('failed', 'not started')
-                }),
-                controller: new AbortController(),
-                submitted: false,
-                listeners: new Set(),
-                waiterCount: 0
-            };
-            created.settled = provider
-                .transcribeFile({
-                filePath: request.filePath,
-                fileName: request.fileName,
-                fileSizeBytes: sizeBytes,
-                durationMs: request.durationMs,
-                signal: created.controller.signal,
-                onPhase: (phase) => {
-                    // 排队/转写中出现过即已提交厂商（费用已开始产生；讯飞=commit 后、阿里=任务受理后）
-                    if (phase !== 'uploading')
-                        created.submitted = true;
-                    for (const listener of created.listeners) {
-                        try {
-                            listener(phase);
-                        }
-                        catch {
-                            // 阶段回调仅做进度透出，异常不影响任务
-                        }
-                    }
-                }
-            })
-                .then((result) => {
-                // 结果落袋：无论等待者是否已因取消摘除，都写缓存（含空结果——静音重发同样防重复计费）
-                try {
-                    deps.cache.put(hash, providerId, result);
-                }
-                catch {
-                    // 缓存写失败静默降级：转写结果本身已产生，不得反噬
-                }
-                inflight.delete(key);
-                return { ok: true, result };
-            }, (err) => {
-                inflight.delete(key);
-                return { ok: false, err };
-            });
-            entry = created;
-            inflight.set(key, created);
-        }
-        const activeEntry = entry;
-        // 当前调用方登记为等待者（无阶段监听的调用方同样计数——取消摘除判定依赖等待者总数）
-        const listener = request.onPhase;
-        if (listener)
-            activeEntry.listeners.add(listener);
-        activeEntry.waiterCount += 1;
-        try {
-            const raced = await raceSettledOrAbort(activeEntry, request.signal);
-            if (raced === 'aborted') {
-                detach(activeEntry, key, listener);
-                return { status: 'cancelled' };
-            }
-            const settled = await activeEntry.settled;
-            detachListenerOnly(activeEntry, listener);
-            if (!settled.ok) {
-                if (settled.err instanceof TranscriptionError && settled.err.code === 'aborted') {
-                    return { status: 'cancelled' };
-                }
-                return errorOutcome(settled.err);
-            }
-            return {
-                status: 'done',
-                result: settled.result,
-                // in-flight 加入者共享的是进行中任务而非历史缓存——不复用提示语义
-                fromCache: false,
-                empty: settled.result.fullText.trim() === ''
-            };
-        }
-        catch (err) {
-            detach(activeEntry, key, listener);
-            return errorOutcome(err);
-        }
-    }
-    /** 等待厂商任务；调用方 signal 先置位则返回 aborted（任务本体不受影响） */
-    async function raceSettledOrAbort(entry, signal) {
-        if (signal.aborted)
-            return 'aborted';
-        const abortWait = new Promise((resolve) => {
-            signal.addEventListener('abort', () => resolve('aborted'), { once: true });
-        });
-        const raced = await Promise.race([entry.settled.then(() => 'settled'), abortWait]);
-        return raced;
-    }
-    /** 任务已出结果：仅摘除监听引用（等待者计数随调用返回自然失效，entry 已从 inflight 移除） */
-    function detachListenerOnly(entry, listener) {
-        if (listener)
-            entry.listeners.delete(listener);
-    }
-    /** 调用方摘除：最后一个等待者且未提交厂商 → 内部 abort（零费用完全终止）；已提交则任务继续跑完写缓存 */
-    function detach(entry, key, listener) {
-        if (listener)
-            entry.listeners.delete(listener);
-        entry.waiterCount = Math.max(0, entry.waiterCount - 1);
-        if (entry.waiterCount === 0 && !entry.submitted) {
-            entry.controller.abort();
-            if (inflight.get(key) === entry)
-                inflight.delete(key);
-        }
+        const pre = await preflightRequest(deps, request);
+        if (pre.outcome)
+            return pre.outcome;
+        const hashed = await hashAudioFile(deps, request.filePath);
+        if (hashed.outcome)
+            return hashed.outcome;
+        const cached = readCacheSafe(deps.cache, hashed.hash, pre.providerId);
+        if (cached)
+            return { status: 'done', result: cached, fromCache: true, empty: cached.fullText.trim() === '' };
+        const key = `${pre.providerId}|${hashed.hash}`;
+        const entry = getOrStartInflight(deps, inflight, key, pre.providerId, hashed.hash, request, pre.sizeBytes);
+        return awaitInflightEntry(inflight, key, entry, request);
     }
     return { transcribeForChat };
 }

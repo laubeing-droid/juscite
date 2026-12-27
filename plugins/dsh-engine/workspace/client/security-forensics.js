@@ -1,10 +1,8 @@
-import React from 'react'
+import { h, useEffect, useState, b64ToBytes, saveBlob } from './helpers/ui.js'
 import scenarios from './media-scenarios.json' with {type:'json'}
-const {createElement:h,useEffect,useState}=React
 
 export function SecurityEvents({request,expiresAt}){
-  const [filter,setFilter]=useState(''),[page,setPage]=useState(null),[error,setError]=useState('')
-  const [expired,setExpired]=useState(false)
+  const [filter,setFilter]=useState(''),[page,setPage]=useState(null),[error,setError]=useState(''),[expired,setExpired]=useState(false)
   useEffect(()=>{
     const timer=setTimeout(()=>{setExpired(true);setPage(null)},Math.max(0,expiresAt-Date.now()))
     return ()=>clearTimeout(timer)
@@ -30,12 +28,7 @@ export function SecurityEvents({request,expiresAt}){
 function Report({job,button,download,api,stale}){
   const [note,setNote]=useState('')
   const report=job.report
-  function exportFile(format){
-    return async()=>{
-      const {ref}=await api('forensics/export',{id:job.runId,format,note})
-      await download(job,ref,null,format)
-    }
-  }
+  const exportFile=format=>async()=>{const {ref}=await api('forensics/export',{id:job.runId,format,note});await download(job,ref,null,format)}
   return h('section',null,
     h('h4',null,'技术线索 · 未校准'),
     stale&&h('strong',{role:'alert'},'输入已变化，旧报告已过期。以下仅对应历史原件。'),
@@ -59,18 +52,35 @@ function Report({job,button,download,api,stale}){
       button('下载已存 '+format.toUpperCase(),()=>download(job,ref,null,format)))))
 }
 
+async function downloadForensicsFile(api,job,ref,index,format){
+  const bytes=[];let offset=0,total
+  do{
+    const part=await api('forensics/file?id='+job.runId+'&offset='+offset+(format?'&format='+format:index==null?'':'&index='+index))
+    const chunk=b64ToBytes(part.data)
+    if(!chunk.length||total&&total!==part.total)throw Error('取证文件已改变')
+    total=part.total;bytes.push(chunk);offset+=chunk.length
+  }while(offset<total)
+  saveBlob(bytes,ref.file,undefined,1000)
+}
+
+function ForensicsJobItem({job,api,download,button,stale}){
+  return h('article',null,h('strong',null,job.source?.name||job.runId),
+    h('p',null,[job.status,job.error,job.kind==='video'?'采样 '+job.frames+' 帧':'',job.decoded?'已解码 '+job.decoded+' 帧':''].filter(Boolean).join(' · ')),
+    job.status==='running'&&button('取消取证',()=>api('forensics/cancel',{id:job.runId})),
+    job.source&&h('h4',null,'原件'),
+    job.source&&button('领取原件',()=>download(job,job.source)),
+    job.report&&h(Report,{key:job.runId,job,api,download,button,stale}),
+    job.artifacts.map((a,i)=>h('p',{key:i},button('派生件 '+a.file+(a.timeMs==null?'':' · '+a.timeMs+' ms'),()=>download(job,a,i)),
+      job.scores?.[i]!=null?' 技术候选值 '+job.scores[i]:'')))
+}
+
 export function Forensics({api,selection,materials=[]}){
   const [scenario,setScenario]=useState(scenarios[0]),[link,setLink]=useState(false)
   useEffect(()=>setLink(false),[selection?.jobId,selection?.revision])
   const [kind,setKind]=useState('video'),[frames,setFrames]=useState(6),[file,setFile]=useState(null)
-  const [jobs,setJobs]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState('')
-  const [face,setFace]=useState(false)
-  const [open,setOpen]=useState(false)
-  function outOfDate(job){
-    return job.sourceIds.some(id=>String(materials.find(m=>m.id===id)?.updatedAt)!==job.revision)||
-      jobs.some(other=>other.createdAt>job.createdAt&&other.caseId===job.caseId&&other.source?.sha256&&
-        other.source.name===job.source.name&&other.source.sha256!==job.source.sha256)
-  }
+  const [jobs,setJobs]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[face,setFace]=useState(false),[open,setOpen]=useState(false)
+  const outOfDate=job=>job.sourceIds.some(id=>String(materials.find(m=>m.id===id)?.updatedAt)!==job.revision)||
+    jobs.some(other=>other.createdAt>job.createdAt&&other.caseId===job.caseId&&other.source?.sha256&&other.source.name===job.source.name&&other.source.sha256!==job.source.sha256)
   const refresh=async()=>setJobs((await api('forensics/jobs')).jobs)
   async function run(work){
     setBusy(true);setError('')
@@ -91,23 +101,11 @@ export function Forensics({api,selection,materials=[]}){
     return()=>{live=false;clearTimeout(timer)}
   },[open,busy])
   const button=(label,action,disabled=busy)=>h('button',{type:'button',disabled,onClick:()=>run(action)},label)
-  async function download(job,ref,index,format){
-    const bytes=[]
-    let offset=0,total
-    do{
-      const part=await api('forensics/file?id='+job.runId+'&offset='+offset+(format?'&format='+format:index==null?'':'&index='+index))
-      const chunk=Uint8Array.from(atob(part.data),c=>c.charCodeAt(0))
-      if(!chunk.length||total&&total!==part.total)throw Error('取证文件已改变')
-      total=part.total;bytes.push(chunk);offset+=chunk.length
-    }while(offset<total)
-    const a=document.createElement('a'),url=URL.createObjectURL(new Blob(bytes))
-    a.href=url;a.download=ref.file;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
-  }
+  const download=(job,ref,index,format)=>downloadForensicsFile(api,job,ref,index,format)
   return h('details',{onToggle:e=>setOpen(e.currentTarget.open)},h('summary',null,'取证检测'),
     h('p',null,'先保全原件。视频按解码帧序号均匀采样，检测仅供复核，不判定真伪。'),
     h('label',null,'核验场景 ',h('select',{value:scenario.id,onChange:e=>{
-      const next=scenarios.find(s=>s.id===e.target.value)
-      setScenario(next);setKind(next.kind);setFile(null);setFace(false)
+      const next=scenarios.find(s=>s.id===e.target.value);setScenario(next);setKind(next.kind);setFile(null);setFace(false)
     }},...scenarios.map(s=>h('option',{key:s.id,value:s.id},s.title)))),
     h('ul',null,...scenario.materials.map(text=>h('li',{key:text},text))),
     h('p',null,scenario.output+' 参考案例索引 '+scenario.reference),
@@ -124,12 +122,5 @@ export function Forensics({api,selection,materials=[]}){
       busy||!file||!(kind===scenario.kind||scenario.id==='face-misuse'&&kind==='video')),
     button('刷新取证',refresh),
     error&&h('p',{role:'alert'},error),
-    jobs.map(job=>h('article',{key:job.runId},h('strong',null,job.source?.name||job.runId),
-      h('p',null,[job.status,job.error,job.kind==='video'?'采样 '+job.frames+' 帧':'',job.decoded?'已解码 '+job.decoded+' 帧':''].filter(Boolean).join(' · ')),
-      job.status==='running'&&button('取消取证',()=>api('forensics/cancel',{id:job.runId})),
-      job.source&&h('h4',null,'原件'),
-      job.source&&button('领取原件',()=>download(job,job.source)),
-      job.report&&h(Report,{key:job.runId,job,api,download,button,stale:outOfDate(job)}),
-      job.artifacts.map((a,i)=>h('p',{key:i},button('派生件 '+a.file+(a.timeMs==null?'':' · '+a.timeMs+' ms'),()=>download(job,a,i)),
-        job.scores?.[i]!=null?' 技术候选值 '+job.scores[i]:'')))))
+    jobs.map(job=>h(ForensicsJobItem,{key:job.runId,job,api,download,button,stale:outOfDate(job)})))
 }

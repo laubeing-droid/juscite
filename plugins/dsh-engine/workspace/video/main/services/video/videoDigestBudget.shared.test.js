@@ -26,12 +26,7 @@ function fakeClock(start = 1_700_000_000_000) {
 describe('磁盘估算', () => {
     it('时长 0 / 无画面时只剩头寸（不返回 0，留出缓冲）', () => {
         assert.equal(estimateDigestDiskUsageBytes({ durationMs: 0, hasAudio: false, asrConfigured: true }), DIGEST_DISK_HEADROOM_BYTES);
-        // 非法时长按 0 处理，不抛不返回 NaN
-        assert.equal(estimateDigestDiskUsageBytes({
-            durationMs: Number.NaN,
-            hasAudio: false,
-            asrConfigured: true
-        }), DIGEST_DISK_HEADROOM_BYTES);
+        assert.equal(estimateDigestDiskUsageBytes({ durationMs: Number.NaN, hasAudio: false, asrConfigured: true }), DIGEST_DISK_HEADROOM_BYTES);
         assert.equal(estimateDigestDiskUsageBytes({ durationMs: -5_000, hasAudio: false, asrConfigured: true }), DIGEST_DISK_HEADROOM_BYTES);
     });
     it('永久保留的源文件按实加进估算，不乘安全系数', () => {
@@ -45,50 +40,22 @@ describe('磁盘估算', () => {
         assert.equal(estimateDigestDiskUsageBytes({ ...base, asrConfigured: false }), estimateDigestDiskUsageBytes({ durationMs: 600_000, hasAudio: false, asrConfigured: false }));
     });
     it('有音轨且已配转写：多出 WAV 那一块，且与无音轨的差值随安全系数放大', () => {
-        const withoutAudio = estimateDigestDiskUsageBytes({
-            durationMs: 600_000,
-            hasAudio: false,
-            asrConfigured: true
-        });
-        const withAudio = estimateDigestDiskUsageBytes({
-            durationMs: 600_000,
-            hasAudio: true,
-            asrConfigured: true
-        });
-        const wavBytes = 600 * DIGEST_PCM_BYTES_PER_SECOND;
+        const withoutAudio = estimateDigestDiskUsageBytes({ durationMs: 600_000, hasAudio: false, asrConfigured: true });
+        const withAudio = estimateDigestDiskUsageBytes({ durationMs: 600_000, hasAudio: true, asrConfigured: true });
         assert.ok(withAudio > withoutAudio);
-        assert.ok(withAudio - withoutAudio >= wavBytes, '音轨部分至少按 WAV 原体积计入');
+        assert.ok(withAudio - withoutAudio >= 600 * DIGEST_PCM_BYTES_PER_SECOND, '音轨部分至少按 WAV 原体积计入');
         assert.equal(DIGEST_DISK_SAFETY_FACTOR, 1.5);
     });
     it('帧率覆盖：帧率翻倍，帧图部分的估算随之翻倍', () => {
-        const atDefault = estimateDigestDiskUsageBytes({
-            durationMs: 60_000,
-            hasAudio: false,
-            asrConfigured: false
-        });
-        const atDouble = estimateDigestDiskUsageBytes({
-            durationMs: 60_000,
-            fps: DIGEST_DEFAULT_VIDEO_FPS * 2,
-            hasAudio: false,
-            asrConfigured: false
-        });
+        const base = { durationMs: 60_000, hasAudio: false, asrConfigured: false };
+        const atDefault = estimateDigestDiskUsageBytes(base);
+        const atDouble = estimateDigestDiskUsageBytes({ ...base, fps: DIGEST_DEFAULT_VIDEO_FPS * 2 });
         assert.ok(atDouble > atDefault);
-        // 帧图占绝对主体：翻倍后至少多出「一份帧图」的量级（1 分钟 × 2fps × 200KB）
         assert.ok(atDouble - atDefault >= 120 * 200 * 1024);
-        // 非法帧率退回默认值，不返回 NaN
-        assert.equal(estimateDigestDiskUsageBytes({
-            durationMs: 60_000,
-            fps: 0,
-            hasAudio: false,
-            asrConfigured: false
-        }), atDefault);
+        assert.equal(estimateDigestDiskUsageBytes({ ...base, fps: 0 }), atDefault);
     });
     it('1 小时 + 有音轨 + 已配转写：落在 3~4 GB（常量被改小一个数量级时立刻变红）', () => {
-        const bytes = estimateDigestDiskUsageBytes({
-            durationMs: 60 * 60 * 1000,
-            hasAudio: true,
-            asrConfigured: true
-        });
+        const bytes = estimateDigestDiskUsageBytes({ durationMs: 60 * 60 * 1000, hasAudio: true, asrConfigured: true });
         assert.ok(bytes > 3 * GB, `估算过小：${bytes}`);
         assert.ok(bytes < 4 * GB, `估算过大：${bytes}`);
     });
@@ -97,11 +64,7 @@ describe('磁盘估算', () => {
 describe('开跑前资源裁决', () => {
     const required = 8 * GB;
     it('内存低于水位 → low_memory，文案是原因 + 下一步且不带术语', () => {
-        const verdict = evaluateDigestResourceBudget({
-            freeMemBytes: DIGEST_MIN_FREE_MEM_BYTES - 1,
-            freeDiskBytes: 100 * GB,
-            requiredDiskBytes: required
-        });
+        const verdict = evaluateDigestResourceBudget({ freeMemBytes: DIGEST_MIN_FREE_MEM_BYTES - 1, freeDiskBytes: 100 * GB, requiredDiskBytes: required });
         assert.equal(verdict.ok, false);
         if (verdict.ok)
             return;
@@ -112,11 +75,7 @@ describe('开跑前资源裁决', () => {
         assert.doesNotMatch(verdict.message, BANNED_TERMS);
     });
     it('磁盘不足 → low_disk，文案带「需要约 X，现在只剩 Y」', () => {
-        const verdict = evaluateDigestResourceBudget({
-            freeMemBytes: 8 * GB,
-            freeDiskBytes: 2 * GB + 512 * 1024 * 1024,
-            requiredDiskBytes: required
-        });
+        const verdict = evaluateDigestResourceBudget({ freeMemBytes: 8 * GB, freeDiskBytes: 2 * GB + 512 * 1024 * 1024, requiredDiskBytes: required });
         assert.equal(verdict.ok, false);
         if (verdict.ok)
             return;
@@ -127,38 +86,21 @@ describe('开跑前资源裁决', () => {
         assert.doesNotMatch(verdict.message, BANNED_TERMS);
     });
     it('探针返回 null / NaN（未知）一律放行：不知道不等于不够', () => {
-        assert.deepEqual(evaluateDigestResourceBudget({
-            freeMemBytes: null,
-            freeDiskBytes: null,
-            requiredDiskBytes: required
-        }), { ok: true });
-        assert.deepEqual(evaluateDigestResourceBudget({
-            freeMemBytes: Number.NaN,
-            freeDiskBytes: Number.POSITIVE_INFINITY,
-            requiredDiskBytes: required
-        }), { ok: true });
+        assert.deepEqual(evaluateDigestResourceBudget({ freeMemBytes: null, freeDiskBytes: null, requiredDiskBytes: required }), { ok: true });
+        assert.deepEqual(evaluateDigestResourceBudget({ freeMemBytes: Number.NaN, freeDiskBytes: Number.POSITIVE_INFINITY, requiredDiskBytes: required }), { ok: true });
     });
     it('恰好等于阈值放行（严格小于才拦）：避免「刚好够」的机器永远跑不了', () => {
-        assert.deepEqual(evaluateDigestResourceBudget({
-            freeMemBytes: DIGEST_MIN_FREE_MEM_BYTES,
-            freeDiskBytes: required,
-            requiredDiskBytes: required
-        }), { ok: true });
+        assert.deepEqual(evaluateDigestResourceBudget({ freeMemBytes: DIGEST_MIN_FREE_MEM_BYTES, freeDiskBytes: required, requiredDiskBytes: required }), { ok: true });
     });
     it('内存与磁盘都不够时报内存（先看内存：它决定「现在动手会不会白等」）', () => {
-        const verdict = evaluateDigestResourceBudget({
-            freeMemBytes: DIGEST_MIN_FREE_MEM_BYTES - 1,
-            freeDiskBytes: 1 * GB,
-            requiredDiskBytes: required
-        });
+        const verdict = evaluateDigestResourceBudget({ freeMemBytes: DIGEST_MIN_FREE_MEM_BYTES - 1, freeDiskBytes: 1 * GB, requiredDiskBytes: required });
         assert.equal(verdict.ok, false);
-        if (verdict.ok)
-            return;
-        assert.equal(verdict.code, 'low_memory');
+        if (!verdict.ok)
+            assert.equal(verdict.code, 'low_memory');
     });
 });
 // ==================== 剩余时间 ====================
-describe('剩余时间外推', () => {
+describe('剩余时间外推 · 估算收敛', () => {
     it('新识别段少于 3 段不猜', () => {
         const clock = fakeClock();
         const eta = createEtaEstimator({ now: clock.now });
@@ -186,7 +128,6 @@ describe('剩余时间外推', () => {
             assert.ok(estimate.etaMs <= previous, `匀速场景下剩余时间不应变大：${estimate.etaMs} > ${previous}`);
             previous = estimate.etaMs;
         }
-        // 跑完（freshTotal <= freshDone）时不再说「还剩」
         assert.equal(eta.estimate(31), null);
         assert.equal(eta.estimate(10), null);
     });
@@ -203,7 +144,6 @@ describe('剩余时间外推', () => {
         if (!before)
             return;
         assert.equal(before.etaMs, 10_000);
-        // 第 6 段遇到一帧特别慢（30s）
         clock.advance(30_000);
         eta.markFreshDone();
         const after = eta.estimate(15);
@@ -213,6 +153,8 @@ describe('剩余时间外推', () => {
         assert.ok(after.etaMs > before.etaMs, '真变慢了要反映出来');
         assert.ok(after.etaMs < before.etaMs * 5, `平滑后不应出现数量级跳变：${after.etaMs}`);
     });
+});
+describe('剩余时间外推 · 文案格式化', () => {
     it('跨小时与收口文案：不足 1 分钟 / 分钟 / 小时 / 小时 分', () => {
         assert.equal(formatEtaText(0), '约还剩 1 分钟内');
         assert.equal(formatEtaText(30_000), '约还剩 1 分钟内');
@@ -228,7 +170,6 @@ describe('剩余时间外推', () => {
         assert.equal(appendEtaToDetail('', '约还剩 3 分钟'), '约还剩 3 分钟');
         assert.equal(appendEtaToDetail('已看 12 / 561 段画面', ''), '已看 12 / 561 段画面');
         assert.equal(appendEtaToDetail('已看 12 / 561 段画面', '约还剩 3 分钟'), '已看 12 / 561 段画面 · 约还剩 3 分钟');
-        // 续跑提示与剩余时间共存：先提示、后剩余时间
         assert.equal(appendEtaToDetail('这次接着上次看过的 40 段画面继续', '约还剩 12 分钟'), '这次接着上次看过的 40 段画面继续 · 约还剩 12 分钟');
     });
 });

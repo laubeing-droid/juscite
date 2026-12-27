@@ -1,7 +1,5 @@
 /**
- * P13-W05 (A0747/A0573): 本地自动备份调度器。
- * 规则与 nextBackupTime 移植自 ResearchCore apps/buddy/shared/sync/backupSchedule.ts & BackupScheduler.ts（AGPL-3.0）。
- * 差异：不要求 WebDAV/SyncHub 启用即可执行本地备份；远端上传仅在 WebDAV 另行启用时触发；
+ * 本地自动备份调度器：不要求 WebDAV/SyncHub 启用即可执行本地备份；远端上传仅在 WebDAV 另行启用时触发；
  * 同作业忙或创建失败不消耗本周期（lastEnqueuedPeriod 不推进），写入 waiting/retryAt。
  */
 export function nextBackupTime(policy, after = new Date()) {
@@ -29,121 +27,104 @@ export function nextBackupTime(policy, after = new Date()) {
 
 export function periodKeyOf(policy, now = new Date()) {
   const d = now instanceof Date ? now : new Date(now)
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
+  const pad = n => String(n).padStart(2, '0')
   if ((policy?.cadence || policy?.frequency) === 'weekly') {
-    const start = new Date(d.getTime())
-    start.setDate(d.getDate() - d.getDay())
-    return `w:${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`
+    const s = new Date(d.getTime())
+    s.setDate(d.getDate() - d.getDay())
+    return `w:${s.getFullYear()}-${pad(s.getMonth() + 1)}-${pad(s.getDate())}`
   }
-  return `d:${y}-${m}-${day}`
+  return `d:${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function runRetentionPrune(backup, retentionCount) {
+  if (!Number.isInteger(retentionCount) || retentionCount <= 0) return { cleanupError: false, cleanupReport: null }
+  try {
+    const cleanupReport = backup.pruneCompleted(retentionCount)
+    return { cleanupError: Boolean(cleanupReport?.errors?.length), cleanupReport }
+  } catch {
+    return { cleanupError: true, cleanupReport: null }
+  }
+}
+
+async function tryRemoteUpload(syncHub, jobId) {
+  if (!syncHub) return 'local_only'
+  try {
+    const st = await syncHub.status()
+    if (st?.enabled && st?.state === 'ready') {
+      await syncHub.run('upload', { job: jobId })
+      return 'uploaded'
+    }
+    return 'local_only'
+  } catch {
+    return 'upload_failed'
+  }
+}
+
+async function executeScheduledRun(backup, syncHub, schedule, period, now) {
+  const outDir = schedule.outputDirectory || undefined
+  const started = backup.export({ ...(outDir ? { outputDirectory: outDir } : {}) })
+  backup.saveSchedule({ ...schedule, pendingId: started.job, lastStatus: 'running', error: null })
+  await backup.waitForIdle(30_000)
+  const statusRes = backup.status(started.job)
+  if (statusRes?.job?.status !== 'completed') {
+    const error = statusRes?.job?.code || 'backup_failed'
+    backup.saveSchedule({ ...schedule, pendingId: null, lastStatus: 'failed', error, retryAt: new Date(now.getTime() + 5 * 60_000).toISOString() })
+    return { status: 'failed', job: started.job, periodConsumed: false, error }
+  }
+  const { cleanupError, cleanupReport } = runRetentionPrune(backup, schedule.retentionCount)
+  const remoteStatus = await tryRemoteUpload(syncHub, started.job)
+  backup.saveSchedule({
+    ...schedule,
+    lastEnqueuedPeriod: period,
+    lastSuccessAt: now.toISOString(),
+    nextRunAt: nextBackupTime(schedule, now),
+    pendingId: null,
+    retryAt: null,
+    error: null,
+    cleanupError,
+    lastStatus: 'idle',
+  })
+  return { status: 'completed', job: started.job, period, periodConsumed: true, cleanupError, cleanupReport, remoteStatus }
+}
+
+async function runSchedulerTick(state, now = new Date()) {
+  if (state.disposed || state.running) return { status: 'skipped', reason: state.disposed ? 'disposed' : 'running' }
+  const { backup, syncHub } = state
+  const schedule = backup.getSchedule()
+  if (!schedule || schedule.enabled !== true) return { status: 'disabled' }
+  const period = periodKeyOf(schedule, now)
+  if (schedule.lastEnqueuedPeriod === period) return { status: 'already_enqueued', period }
+  if (schedule.retryAt && Date.parse(schedule.retryAt) > now.getTime()) return { status: 'retry_pending', retryAt: schedule.retryAt }
+  const targetIso = schedule.nextRunAt || nextBackupTime(schedule, new Date(now.getTime() - 1000))
+  if (targetIso && Date.parse(targetIso) > now.getTime()) return { status: 'not_due', nextRunAt: targetIso }
+  if (backup.current()) {
+    backup.saveSchedule({ ...schedule, lastStatus: 'waiting', retryAt: new Date(now.getTime() + 60_000).toISOString() })
+    return { status: 'waiting', reason: 'backup_busy', periodConsumed: false }
+  }
+  state.running = true
+  try {
+    return await executeScheduledRun(backup, syncHub, schedule, period, now)
+  } catch (error) {
+    const code = error?.code || 'backup_failed'
+    backup.saveSchedule({ ...schedule, lastStatus: 'failed', error: code, retryAt: new Date(now.getTime() + 5 * 60_000).toISOString() })
+    return { status: 'failed', periodConsumed: false, error: code }
+  } finally {
+    state.running = false
+  }
 }
 
 export function createBackupScheduler({ backup, syncHub = null, intervalMs = 60_000 }) {
-  let timer = null
-  let running = false
-  let disposed = false
-
-  async function tick(now = new Date()) {
-    if (disposed || running) return { status: 'skipped', reason: disposed ? 'disposed' : 'running' }
-    const schedule = backup.getSchedule()
-    if (!schedule || schedule.enabled !== true) return { status: 'disabled' }
-    const period = periodKeyOf(schedule, now)
-    if (schedule.lastEnqueuedPeriod === period) return { status: 'already_enqueued', period }
-    if (schedule.retryAt && Date.parse(schedule.retryAt) > now.getTime()) {
-      return { status: 'retry_pending', retryAt: schedule.retryAt }
-    }
-    const targetIso = schedule.nextRunAt || nextBackupTime(schedule, new Date(now.getTime() - 1000))
-    if (targetIso && Date.parse(targetIso) > now.getTime()) {
-      return { status: 'not_due', nextRunAt: targetIso }
-    }
-    if (backup.current()) {
-      // Busy: NEVER consume current period!
-      backup.saveSchedule({ ...schedule, lastStatus: 'waiting', retryAt: new Date(now.getTime() + 60_000).toISOString() })
-      return { status: 'waiting', reason: 'backup_busy', periodConsumed: false }
-    }
-    running = true
-    try {
-      const outDir = schedule.outputDirectory || undefined
-      const started = backup.export({ ...(outDir ? { outputDirectory: outDir } : {}) })
-      backup.saveSchedule({
-        ...schedule,
-        pendingId: started.job,
-        lastStatus: 'running',
-        error: null,
-      })
-      await backup.waitForIdle(30_000)
-      const statusRes = backup.status(started.job)
-      if (statusRes?.job?.status !== 'completed') {
-        backup.saveSchedule({
-          ...schedule,
-          pendingId: null,
-          lastStatus: 'failed',
-          error: statusRes?.job?.code || 'backup_failed',
-          retryAt: new Date(now.getTime() + 5 * 60_000).toISOString(),
-        })
-        return { status: 'failed', job: started.job, periodConsumed: false, error: statusRes?.job?.code || 'backup_failed' }
-      }
-      // Succeeded locally — consume period and run retention pruning safely
-      let cleanupError = false
-      let cleanupReport = null
-      if (Number.isInteger(schedule.retentionCount) && schedule.retentionCount > 0) {
-        try {
-          cleanupReport = backup.pruneCompleted(schedule.retentionCount)
-          cleanupError = Boolean(cleanupReport?.errors?.length)
-        } catch {
-          cleanupError = true
-        }
-      }
-      let remoteStatus = 'local_only'
-      if (syncHub) {
-        try {
-          const st = await syncHub.status()
-          if (st?.enabled && st?.state === 'ready') {
-            await syncHub.run('upload', { job: started.job })
-            remoteStatus = 'uploaded'
-          }
-        } catch {
-          remoteStatus = 'upload_failed'
-        }
-      }
-      backup.saveSchedule({
-        ...schedule,
-        lastEnqueuedPeriod: period,
-        lastSuccessAt: now.toISOString(),
-        nextRunAt: nextBackupTime(schedule, now),
-        pendingId: null,
-        retryAt: null,
-        error: null,
-        cleanupError,
-        lastStatus: 'idle',
-      })
-      return { status: 'completed', job: started.job, period, periodConsumed: true, cleanupError, cleanupReport, remoteStatus }
-    } catch (error) {
-      backup.saveSchedule({
-        ...schedule,
-        lastStatus: 'failed',
-        error: error?.code || 'backup_failed',
-        retryAt: new Date(now.getTime() + 5 * 60_000).toISOString(),
-      })
-      return { status: 'failed', periodConsumed: false, error: error?.code || 'backup_failed' }
-    } finally {
-      running = false
-    }
+  const state = { backup, syncHub, timer: null, running: false, disposed: false }
+  const tick = (now = new Date()) => runSchedulerTick(state, now)
+  const start = () => {
+    if (state.timer || state.disposed) return
+    state.timer = setInterval(() => { void tick().catch(() => {}) }, intervalMs)
+    if (state.timer.unref) state.timer.unref()
   }
-
-  function start() {
-    if (timer || disposed) return
-    timer = setInterval(() => { void tick().catch(() => {}) }, intervalMs)
-    if (timer.unref) timer.unref()
+  const dispose = () => {
+    state.disposed = true
+    if (state.timer) { clearInterval(state.timer); state.timer = null }
   }
-
-  function dispose() {
-    disposed = true
-    if (timer) { clearInterval(timer); timer = null }
-  }
-
   return { tick, start, dispose }
 }
 

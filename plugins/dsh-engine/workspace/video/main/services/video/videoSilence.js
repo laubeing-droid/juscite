@@ -27,6 +27,57 @@ const SILENCE_SCAN_CHUNK_BYTES = 8 * 1024 * 1024;
  * 任何解析异常（格式不识别/读取失败）一律返回 false（判为「有声音」）——宁可多花一次
  * 转写费，也不能把真实语音当静音吞掉。
  */
+function parseWavPcm16DataRange(header, bytesRead, fileSize) {
+    if (bytesRead < 44 || header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') {
+        return null;
+    }
+    let offset = 12;
+    let audioFormat = 0;
+    let bitsPerSample = 0;
+    let dataOffset = -1;
+    let dataLength = 0;
+    while (offset + 8 <= bytesRead) {
+        const id = header.toString('ascii', offset, offset + 4);
+        const size = header.readUInt32LE(offset + 4);
+        const bodyStart = offset + 8;
+        if (id === 'fmt ' && bodyStart + 16 <= bytesRead) {
+            audioFormat = header.readUInt16LE(bodyStart);
+            bitsPerSample = header.readUInt16LE(bodyStart + 14);
+        }
+        else if (id === 'data') {
+            dataOffset = bodyStart;
+            dataLength = size;
+            break;
+        }
+        // RIFF chunk 按偶数字节对齐
+        offset = bodyStart + size + (size % 2);
+    }
+    // 非标准 PCM16（如 float32）不做判定，交给厂商侧裁定
+    if (dataOffset < 0 || audioFormat !== 1 || bitsPerSample !== 16)
+        return null;
+    // data 长度字段可能是占位值（流式写入），以实际文件尾为准
+    const dataEnd = Math.min(dataOffset + dataLength, fileSize);
+    return dataEnd > dataOffset ? { dataOffset, dataEnd } : null;
+}
+async function scanPcm16Silence(handle, dataOffset, dataEnd) {
+    const chunk = Buffer.allocUnsafe(SILENCE_SCAN_CHUNK_BYTES);
+    let pos = dataOffset;
+    while (pos < dataEnd) {
+        const want = Math.min(chunk.length, dataEnd - pos);
+        const read = await handle.read(chunk, 0, want, pos);
+        if (read.bytesRead <= 0)
+            break;
+        // 末尾不足 2 字节的半字不参与判定
+        const samples = Math.floor(read.bytesRead / 2);
+        for (let i = 0; i < samples; i++) {
+            const v = chunk.readInt16LE(i * 2);
+            if (v > SILENT_MAX_ABS_16BIT || v < -SILENT_MAX_ABS_16BIT)
+                return false;
+        }
+        pos += read.bytesRead;
+    }
+    return true;
+}
 export async function isSilentAudioFile(filePath) {
     let handle = null;
     try {
@@ -37,56 +88,8 @@ export async function isSilentAudioFile(filePath) {
         // WAV chunk 遍历：fmt 给位深/编码，data 给 PCM 起点（正常 WAV 两者都在头部）
         const header = Buffer.alloc(4096);
         const { bytesRead } = await handle.read(header, 0, header.length, 0);
-        if (bytesRead < 44)
-            return false;
-        if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') {
-            return false;
-        }
-        let offset = 12;
-        let audioFormat = 0;
-        let bitsPerSample = 0;
-        let dataOffset = -1;
-        let dataLength = 0;
-        while (offset + 8 <= bytesRead) {
-            const id = header.toString('ascii', offset, offset + 4);
-            const size = header.readUInt32LE(offset + 4);
-            const bodyStart = offset + 8;
-            if (id === 'fmt ' && bodyStart + 16 <= bytesRead) {
-                audioFormat = header.readUInt16LE(bodyStart);
-                bitsPerSample = header.readUInt16LE(bodyStart + 14);
-            }
-            else if (id === 'data') {
-                dataOffset = bodyStart;
-                dataLength = size;
-                break;
-            }
-            // RIFF chunk 按偶数字节对齐
-            offset = bodyStart + size + (size % 2);
-        }
-        // 非标准 PCM16（如 float32）不做判定，交给厂商侧裁定
-        if (dataOffset < 0 || audioFormat !== 1 || bitsPerSample !== 16)
-            return false;
-        // data 长度字段可能是占位值（流式写入），以实际文件尾为准
-        const dataEnd = Math.min(dataOffset + dataLength, fileSize);
-        if (dataEnd <= dataOffset)
-            return false;
-        const chunk = Buffer.allocUnsafe(SILENCE_SCAN_CHUNK_BYTES);
-        let pos = dataOffset;
-        while (pos < dataEnd) {
-            const want = Math.min(chunk.length, dataEnd - pos);
-            const read = await handle.read(chunk, 0, want, pos);
-            if (read.bytesRead <= 0)
-                break;
-            // 末尾不足 2 字节的半字不参与判定
-            const samples = Math.floor(read.bytesRead / 2);
-            for (let i = 0; i < samples; i++) {
-                const v = chunk.readInt16LE(i * 2);
-                if (v > SILENT_MAX_ABS_16BIT || v < -SILENT_MAX_ABS_16BIT)
-                    return false;
-            }
-            pos += read.bytesRead;
-        }
-        return true;
+        const range = parseWavPcm16DataRange(header, bytesRead, fileSize);
+        return range ? await scanPcm16Silence(handle, range.dataOffset, range.dataEnd) : false;
     }
     catch {
         return false;

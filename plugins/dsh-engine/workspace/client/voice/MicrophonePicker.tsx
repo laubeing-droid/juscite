@@ -34,6 +34,77 @@ function InputLevel({ recording, label }: { recording: Recording; label: string 
   </span>
 }
 
+function buildDeviceChoices(inputs: MediaDeviceInfo[], selectedId: string, capture?: Recording) {
+  // Before permission, browsers may hide device ids and labels; absence then does not establish disconnection.
+  const known = inputs.length === 0 || inputs.some(device => device.label !== '')
+  const missing = selectedId === '' ? inputs.length === 0 : known && !inputs.some(device => device.deviceId === selectedId)
+  const system = inputs.find(device => device.deviceId === 'default')
+  const activeDefault = selectedId === '' ? capture?.deviceInfo() : undefined
+  const groupId = activeDefault?.groupId || system?.groupId
+  const physicalDefault = groupId ? inputs.find(device => device.groupId === groupId
+    && device.deviceId !== 'default' && device.deviceId !== 'communications') : undefined
+  const defaultLabel = physicalDefault?.label || activeDefault?.label || system?.label || ''
+  // Our system row replaces default; communications keeps the OS's separate default communications input.
+  const choices: DeviceChoice[] = [{ id: '', label: defaultLabel, unavailable: inputs.length === 0 },
+    ...inputs.filter(device => device.deviceId !== '' && device.deviceId !== 'default').map(device => ({ id: device.deviceId, label: device.label }))]
+  return { choices, missing }
+}
+
+function subscribeMicrophonePreview(
+  selectedId: string,
+  createRecording: () => Recording,
+  setDevices: React.Dispatch<React.SetStateAction<DeviceChoice[]>>,
+  setPreview: (r: Recording | undefined) => void,
+  setError: (e: { failure: unknown } | undefined) => void,
+) {
+  const media = (navigator as Partial<Navigator>).mediaDevices, lifetime = new AbortController()
+  let capture: Recording | undefined, enumeration = 0
+  const release = (): void => { if (capture) void capture.dispose().catch(() => undefined); capture = undefined }
+  setPreview(undefined); setError(undefined)
+  const fail = (failure: unknown): void => { if (!lifetime.signal.aborted) setError({ failure }) }
+  const acquire = async (): Promise<void> => {
+    const recording = createRecording(); capture = recording
+    const interrupted = (failure: RecordingError): void => {
+      if (capture !== recording || lifetime.signal.aborted) return
+      release(); setPreview(undefined); fail(failure); void refresh()
+    }
+    try {
+      await recording.preview(interrupted)
+      if (capture !== recording || lifetime.signal.aborted) return
+      setPreview(recording); setError(undefined); void refresh()
+    } catch (failure) {
+      if (capture !== recording || lifetime.signal.aborted) return
+      release(); setPreview(undefined); fail(failure)
+    }
+  }
+  const refresh = async (): Promise<void> => {
+    const request = ++enumeration
+    try {
+      if (!media) throw new RecordingError('unavailable')
+      const inputs = (await media.enumerateDevices()).filter(device => device.kind === 'audioinput')
+      if (lifetime.signal.aborted || request !== enumeration) return
+      const { choices, missing } = buildDeviceChoices(inputs, selectedId, capture)
+      setDevices((previous) => {
+        const next = [...choices]
+        if (selectedId !== '' && !next.some(device => device.id === selectedId)) {
+          const knownDevice = previous.find(device => device.id === selectedId)
+          next.splice(Math.max(1, previous.findIndex(device => device.id === selectedId)), 0,
+            { id: selectedId, label: knownDevice?.label ?? '', unavailable: missing })
+        }
+        return next
+      })
+      if (missing) { release(); setPreview(undefined); setError(undefined) }
+      else if (!document.hidden && !capture) void acquire()
+    } catch (failure) { if (request === enumeration) fail(failure) }
+  }
+  const changed = (): void => { void refresh() }
+  const hidden = (): void => { if (document.hidden) { release(); setPreview(undefined) } else changed() }
+  media?.addEventListener('devicechange', changed, { signal: lifetime.signal })
+  document.addEventListener('visibilitychange', hidden, { signal: lifetime.signal })
+  changed()
+  return () => { lifetime.abort(); release() }
+}
+
 /** Render the selected input and preview its measured level without recording audio. */
 export function MicrophonePicker({ selected, onSelectDevice, createRecording }: {
   selected: { id: string; label: string }
@@ -41,87 +112,9 @@ export function MicrophonePicker({ selected, onSelectDevice, createRecording }: 
   createRecording: () => Recording
 }) {
   const t: VoiceMessages = voiceMessages
-  const [devices, setDevices] = useState<DeviceChoice[]>([
-    { id: selected.id, label: selected.id === '' ? '' : selected.label },
-  ])
+  const [devices, setDevices] = useState<DeviceChoice[]>([{ id: selected.id, label: selected.id === '' ? '' : selected.label }])
   const [preview, setPreview] = useState<Recording>(), [error, setError] = useState<{ failure: unknown }>()
-  useEffect(() => {
-    const media = (navigator as Partial<Navigator>).mediaDevices
-    const lifetime = new AbortController()
-    let capture: Recording | undefined, enumeration = 0
-    const release = (): void => {
-      if (capture) void capture.dispose().catch(() => undefined)
-      capture = undefined
-    }
-    setPreview(undefined); setError(undefined)
-    const fail = (failure: unknown): void => {
-      if (lifetime.signal.aborted) return
-      setError({ failure })
-    }
-    const acquire = async (): Promise<void> => {
-      const recording = createRecording()
-      capture = recording
-      const interrupted = (failure: RecordingError): void => {
-        if (capture !== recording || lifetime.signal.aborted) return
-        release(); setPreview(undefined); fail(failure)
-        void refresh()
-      }
-      try {
-        await recording.preview(interrupted)
-        if (capture !== recording || lifetime.signal.aborted) return
-        setPreview(recording); setError(undefined)
-        void refresh()
-      } catch (failure) {
-        if (capture !== recording || lifetime.signal.aborted) return
-        release(); setPreview(undefined); fail(failure)
-      }
-    }
-    const refresh = async (): Promise<void> => {
-      const request = ++enumeration
-      try {
-        if (!media) throw new RecordingError('unavailable')
-        const inputs = (await media.enumerateDevices()).filter(device => device.kind === 'audioinput')
-        if (lifetime.signal.aborted || request !== enumeration) return
-        // Before permission, browsers may hide device ids and labels; absence then does not establish disconnection.
-        const known = inputs.length === 0 || inputs.some(device => device.label !== '')
-        const missing = selected.id === '' ? inputs.length === 0 : known && !inputs.some(device => device.deviceId === selected.id)
-        const system = inputs.find(device => device.deviceId === 'default')
-        const activeDefault = selected.id === '' ? capture?.deviceInfo() : undefined
-        const groupId = activeDefault?.groupId || system?.groupId
-        const physicalDefault = groupId ? inputs.find(device => device.groupId === groupId
-          && device.deviceId !== 'default' && device.deviceId !== 'communications') : undefined
-        const defaultLabel = physicalDefault?.label || activeDefault?.label || system?.label || ''
-        // Our system row replaces default; communications keeps the OS's separate default communications input.
-        const choices: DeviceChoice[] = [{ id: '', label: defaultLabel, unavailable: inputs.length === 0 },
-          ...inputs.filter(device => device.deviceId !== '' && device.deviceId !== 'default').map(device => ({
-            id: device.deviceId, label: device.label,
-          }))]
-        setDevices((previous) => {
-          const next = [...choices]
-          if (selected.id !== '' && !next.some(device => device.id === selected.id)) {
-            const knownDevice = previous.find(device => device.id === selected.id)
-            next.splice(Math.max(1, previous.findIndex(device => device.id === selected.id)), 0,
-              { id: selected.id, label: knownDevice?.label ?? '', unavailable: missing })
-          }
-          return next
-        })
-        if (missing) { release(); setPreview(undefined); setError(undefined) }
-        else if (!document.hidden && !capture) void acquire()
-      } catch (failure) { if (request === enumeration) fail(failure) }
-    }
-    const changed = (): void => { void refresh() }
-    const hidden = (): void => {
-      if (document.hidden) { release(); setPreview(undefined) }
-      else changed()
-    }
-    media?.addEventListener('devicechange', changed, { signal: lifetime.signal })
-    document.addEventListener('visibilitychange', hidden, { signal: lifetime.signal })
-    changed()
-    return () => {
-      lifetime.abort()
-      release()
-    }
-  }, [selected.id, createRecording])
+  useEffect(() => subscribeMicrophonePreview(selected.id, createRecording, setDevices, setPreview, setError), [selected.id, createRecording])
   const choices = devices.filter(device => !device.unavailable || device.id === selected.id || device.id === '')
   const missing = choices.find(device => device.id === selected.id)?.unavailable
   const deviceName = (device: DeviceChoice, index: number): string => {

@@ -80,33 +80,24 @@ describe('mergeFrameDocBlocks · heading/paragraph 锚点对齐', () => {
     });
 });
 // ==================== 表格 bbox 落格 ====================
-describe('mergeFrameDocBlocks · 表格 bbox 落格', () => {
-    /** 三行表格的 OCR 行（行中心 y=115/165/215，x 中心 250） */
-    function tableLines() {
-        return [
-            ocrLine('户名 张三', { x: 50, y: 100, width: 400, height: 30 }),
-            ocrLine('金额 100元', { x: 50, y: 150, width: 400, height: 30 }),
-            ocrLine('币种 人民币', { x: 50, y: 200, width: 400, height: 30 })
-        ];
-    }
+const DEFAULT_TABLE_TEXTS = ['户名 张三', '金额 100元', '币种 人民币'];
+const DEFAULT_TABLE_ROWS = [['户名', '张三'], ['金额', '100元'], ['币种', '人民币']];
+function makePositioned(texts) {
+    return texts.map((text, idx) => ocrLine(text, { x: 50, y: 100 + idx * 50, width: 400, height: 30 }));
+}
+function mergeTable(rows, opts = {}) {
+    const ocrLineTexts = opts.ocrLineTexts ?? DEFAULT_TABLE_TEXTS;
+    const tableBlock = { kind: 'table', text: null, box: opts.box ?? [0, 90, 1000, 230], ...(rows !== undefined ? { rows } : {}) };
+    return mergeFrameDocBlocks({
+        docBlocks: [tableBlock, ...(opts.extraBlocks ?? [])],
+        ocrLineTexts,
+        positionedLines: makePositioned(ocrLineTexts),
+        frameSize: FRAME_1000
+    });
+}
+describe('mergeFrameDocBlocks · 表格 bbox 基本落格', () => {
     it('bbox 圈行后 rows 与 OCR 行一一对应，text 取 OCR 行原文', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [0, 90, 1000, 230],
-                    rows: [
-                        ['户名', '张三'],
-                        ['金额', '100元'],
-                        ['币种', '人民币']
-                    ]
-                }
-            ],
-            ocrLineTexts: ['户名 张三', '金额 100元', '币种 人民币'],
-            positionedLines: tableLines(),
-            frameSize: FRAME_1000
-        });
+        const { lines, stats } = mergeTable(DEFAULT_TABLE_ROWS);
         assert.deepEqual(lines, [
             { kind: 'tableRow', text: '户名 张三', cells: ['户名', '张三'] },
             { kind: 'tableRow', text: '金额 100元', cells: ['金额', '100元'] },
@@ -120,51 +111,13 @@ describe('mergeFrameDocBlocks · 表格 bbox 落格', () => {
         assert.equal(stats.orphanLines, 0);
     });
     it('单元格对不上 OCR → 置空 + 行级待核（不拿模型的话顶替）', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [0, 90, 1000, 230],
-                    rows: [
-                        ['户名', '张三'],
-                        ['金额', '九百元'],
-                        ['币种', '人民币']
-                    ]
-                }
-            ],
-            ocrLineTexts: ['户名 张三', '金额 100元', '币种 人民币'],
-            positionedLines: tableLines(),
-            frameSize: FRAME_1000
-        });
-        assert.deepEqual(lines[1], {
-            kind: 'tableRow',
-            text: '金额 100元',
-            cells: ['金额', ''],
-            needsReview: true
-        });
+        const { lines, stats } = mergeTable([['户名', '张三'], ['金额', '九百元'], ['币种', '人民币']]);
+        assert.deepEqual(lines[1], { kind: 'tableRow', text: '金额 100元', cells: ['金额', ''], needsReview: true });
         assert.equal(stats.tableCellsDropped, 1);
         assert.equal(stats.tableRowsLanded, 3);
     });
     it('全空单元格的行不 consume：留给兜底段落，不制造空结构', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [0, 90, 1000, 230],
-                    rows: [
-                        ['', ''],
-                        ['金额', '100元'],
-                        ['币种', '人民币']
-                    ]
-                }
-            ],
-            ocrLineTexts: ['户名 张三', '金额 100元', '币种 人民币'],
-            positionedLines: tableLines(),
-            frameSize: FRAME_1000
-        });
-        // 第一行留给兜底（needsReview），第二三行正常落格
+        const { lines, stats } = mergeTable([['', ''], ['金额', '100元'], ['币种', '人民币']]);
         assert.deepEqual(lines, [
             { kind: 'paragraph', text: '户名 张三', needsReview: true },
             { kind: 'tableRow', text: '金额 100元', cells: ['金额', '100元'] },
@@ -174,54 +127,18 @@ describe('mergeFrameDocBlocks · 表格 bbox 落格', () => {
         assert.equal(stats.claimedLines, 2);
         assert.equal(stats.orphanLines, 1);
     });
+});
+describe('mergeFrameDocBlocks · 表格 bbox 退化与空表', () => {
     it('VLM 行数多于 bbox 圈行：多出的行走全帧校验（needsReview，行原文由兜底保留）', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [0, 90, 1000, 180], // 只圈住前两行（y 90~180）
-                    rows: [
-                        ['户名', '张三'],
-                        ['金额', '100元'],
-                        ['币种', '人民币']
-                    ]
-                }
-            ],
-            ocrLineTexts: ['户名 张三', '金额 100元', '币种 人民币'],
-            positionedLines: tableLines(),
-            frameSize: FRAME_1000
-        });
-        // 第三行：结构行（全帧校验，needsReview）+ 兜底段落（原文保留，不 consume）
-        assert.deepEqual(lines[2], {
-            kind: 'tableRow',
-            text: '币种人民币',
-            cells: ['币种', '人民币'],
-            needsReview: true
-        });
+        const { lines, stats } = mergeTable(DEFAULT_TABLE_ROWS, { box: [0, 90, 1000, 180] });
+        assert.deepEqual(lines[2], { kind: 'tableRow', text: '币种人民币', cells: ['币种', '人民币'], needsReview: true });
         assert.deepEqual(lines[3], { kind: 'paragraph', text: '币种 人民币', needsReview: true });
         assert.equal(stats.tableRowsLanded, 3);
         assert.equal(stats.claimedLines, 2);
         assert.equal(stats.orphanLines, 1);
     });
     it('bbox 圈不到任何行：整表退化全帧校验（结构行 needsReview + 兜底保字）', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [900, 950, 1000, 1000], // 右下角空地，圈不到行
-                    rows: [
-                        ['户名', '张三'],
-                        ['金额', '100元']
-                    ]
-                }
-            ],
-            ocrLineTexts: ['户名 张三', '金额 100元', '币种 人民币'],
-            positionedLines: tableLines(),
-            frameSize: FRAME_1000
-        });
-        // 结构行按全帧首命中位排序；原文行由兜底保留（cell 校验仍只收 OCR 里存在的字）
+        const { lines, stats } = mergeTable([['户名', '张三'], ['金额', '100元']], { box: [900, 950, 1000, 1000] });
         assert.equal(stats.tables, 1);
         assert.equal(stats.alignedBlocks, 0);
         assert.equal(stats.tableRowsLanded, 2);
@@ -238,97 +155,29 @@ describe('mergeFrameDocBlocks · 表格 bbox 落格', () => {
         assert.match(paragraphs[0].text, /币种 人民币/);
     });
     it('表格没报行列：bbox 圈到的行留给兜底，不制造空结构', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [{ kind: 'table', text: null, box: [0, 90, 1000, 230] }],
-            ocrLineTexts: ['户名 张三', '金额 100元', '币种 人民币'],
-            positionedLines: tableLines(),
-            frameSize: FRAME_1000
-        });
-        assert.deepEqual(lines, [
-            { kind: 'paragraph', text: '户名 张三金额 100元币种 人民币', needsReview: true }
-        ]);
+        const { lines, stats } = mergeTable(undefined);
+        assert.deepEqual(lines, [{ kind: 'paragraph', text: '户名 张三金额 100元币种 人民币', needsReview: true }]);
         assert.equal(stats.tables, 1);
         assert.equal(stats.tableRowsLanded, 0);
         assert.equal(stats.orphanLines, 3);
     });
+});
+describe('mergeFrameDocBlocks · 表格数字边界与消费去重', () => {
     it('数字词边界：200.00 不得命中 1,200.00（截短数字不当作单元格）', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [0, 90, 1000, 230],
-                    rows: [
-                        ['日期', '金额'],
-                        ['2026-01-02', '200.00']
-                    ]
-                }
-            ],
-            ocrLineTexts: ['日期 金额', '2026-01-02 1,200.00'],
-            positionedLines: [
-                ocrLine('日期 金额', { x: 50, y: 100, width: 400, height: 30 }),
-                ocrLine('2026-01-02 1,200.00', { x: 50, y: 150, width: 400, height: 30 })
-            ],
-            frameSize: FRAME_1000
-        });
-        // 模型报的 200.00 是原文 1,200.00 的截短：置空 + 行级待核，不拿模型数字顶替
-        assert.deepEqual(lines[1], {
-            kind: 'tableRow',
-            text: '2026-01-02 1,200.00',
-            cells: ['2026-01-02', ''],
-            needsReview: true
-        });
+        const { lines, stats } = mergeTable([['日期', '金额'], ['2026-01-02', '200.00']], { ocrLineTexts: ['日期 金额', '2026-01-02 1,200.00'] });
+        assert.deepEqual(lines[1], { kind: 'tableRow', text: '2026-01-02 1,200.00', cells: ['2026-01-02', ''], needsReview: true });
         assert.equal(stats.tableCellsDropped, 1);
     });
     it('数字词边界不误伤：列间空格分隔的日期/金额正常落格', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [0, 90, 1000, 230],
-                    rows: [
-                        ['日期', '金额'],
-                        ['2026-01-02', '1,200.00']
-                    ]
-                }
-            ],
-            ocrLineTexts: ['日期 金额', '2026-01-02 1,200.00'],
-            positionedLines: [
-                ocrLine('日期 金额', { x: 50, y: 100, width: 400, height: 30 }),
-                ocrLine('2026-01-02 1,200.00', { x: 50, y: 150, width: 400, height: 30 })
-            ],
-            frameSize: FRAME_1000
-        });
-        assert.deepEqual(lines[1], {
-            kind: 'tableRow',
-            text: '2026-01-02 1,200.00',
-            cells: ['2026-01-02', '1,200.00']
-        });
+        const { lines, stats } = mergeTable([['日期', '金额'], ['2026-01-02', '1,200.00']], { ocrLineTexts: ['日期 金额', '2026-01-02 1,200.00'] });
+        assert.deepEqual(lines[1], { kind: 'tableRow', text: '2026-01-02 1,200.00', cells: ['2026-01-02', '1,200.00'] });
         assert.equal(stats.tableCellsDropped, 0);
     });
     it('表格已消费的行不被后续块重复认领（块顺序错位不产生重复正文）', () => {
-        const { lines, stats } = mergeFrameDocBlocks({
-            docBlocks: [
-                {
-                    kind: 'table',
-                    text: null,
-                    box: [0, 90, 1000, 230],
-                    rows: [
-                        ['户名', '张三'],
-                        ['金额', '100元']
-                    ]
-                },
-                { kind: 'paragraph', text: '户名 张三 金额 100元', box: null }
-            ],
+        const { lines, stats } = mergeTable([['户名', '张三'], ['金额', '100元']], {
             ocrLineTexts: ['户名 张三', '金额 100元'],
-            positionedLines: [
-                ocrLine('户名 张三', { x: 50, y: 100, width: 400, height: 30 }),
-                ocrLine('金额 100元', { x: 50, y: 150, width: 400, height: 30 })
-            ],
-            frameSize: FRAME_1000
+            extraBlocks: [{ kind: 'paragraph', text: '户名 张三 金额 100元', box: null }]
         });
-        // 行已被表格消费：段落块放弃认领，不产生重复正文
         assert.equal(lines.length, 2);
         assert.equal(stats.claimedLines, 2);
         assert.equal(stats.alignedBlocks, 1);

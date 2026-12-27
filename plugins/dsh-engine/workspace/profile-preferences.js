@@ -2,9 +2,9 @@
    沿 workspace/profile.js 的单机配置档形态（profilePath 校验 + 原子写 +
    字段过滤）独立存文件 juscite.profile.preferences.json，避免被 profile.js
    的严格字段保存覆盖；昵称只进本插件界面显示，不作为审查人兜底，不进模型 prompt。 */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, dirname } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import { WORKSPACE_PREFIX, isRecord, nowIso, writeJsonAtomicSync } from './lib/shared.js'
 
 const PREFERENCE_FIELDS = ['nickname', 'contractReviewerName']
 const CONTROL_CHARS = /[\x00-\x1f]/
@@ -21,7 +21,7 @@ export function readPreferences(dataDir) {
 }
 
 export function savePreferences(input, dataDir) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('显示偏好须为对象')
+  if (!isRecord(input)) throw new Error('显示偏好须为对象')
   const saved = readPreferences(dataDir)
   for (const key of PREFERENCE_FIELDS) {
     if (input[key] === undefined) continue
@@ -31,17 +31,13 @@ export function savePreferences(input, dataDir) {
     if (CONTROL_CHARS.test(value)) throw new Error(`显示偏好字段 ${key} 不能包含控制字符`)
     saved[key] = value
   }
-  const path = preferencesPath(dataDir)
-  mkdirSync(dirname(path), { recursive: true })
-  const temp = path + '.' + randomUUID() + '.tmp'
-  writeFileSync(temp, JSON.stringify({ ...saved, updatedAt: new Date().toISOString() }), { mode: 0o600 })
-  renameSync(temp, path)
+  writeJsonAtomicSync(preferencesPath(dataDir), { ...saved, updatedAt: nowIso() }, 0o600)
   return readPreferences(dataDir)
 }
 
 export function mountProfilePreferences(ctx) {
   ctx.effect(() => ctx.connection.fetch.register({
-    path: '/api/juscite-workspace/profile-preferences', methods: ['GET', 'HEAD', 'POST'], requestBody: 'buffered',
+    path: WORKSPACE_PREFIX + '/profile-preferences', methods: ['GET', 'HEAD', 'POST'], requestBody: 'buffered',
     async fetch(request) {
       try {
         const value = request.method === 'POST' ? savePreferences(await request.json()) : readPreferences()
