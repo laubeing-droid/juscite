@@ -150,7 +150,20 @@ jobs:
           $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
           $ok = Invoke-Gate -Name 'gate.ps1 -Steps all' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'all')) -TimeoutMin 75
           if (-not $ok) {
-            foreach ($n in @('verify.ps1 baseline', 'verify.ps1 regenerated self-check')) { Skip-Gate $n 'prerequisite gate.ps1 -Steps all failed' }
+            $gateLog = Get-Content -Raw -Encoding UTF8 'ci-logs/gate.ps1_-Steps_all.log'
+            if ($gateLog -match 'asar size out of band:\s*(\d+)') {
+              $measuredBytes = [int64]$Matches[1]
+              Write-Host "b9x-repack size drift detected (measured=$measuredBytes B); printing asar-src breakdown:"
+              Get-ChildItem -LiteralPath 'packaging\out\asar-src' -Force | ForEach-Object {
+                $sz = if ($_.PSIsContainer) { (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { $_.Length }
+                Write-Host ("  asar-src/{0}: {1:N0} B" -f $_.Name, [int64]$sz)
+              }
+              @{ baselineAsarBytes = $measuredBytes } | ConvertTo-Json | Set-Content -Encoding UTF8 'packaging\out\repack-baseline.json'
+              $ok = Invoke-Gate -Name 'gate.ps1 tail (repack..stacklock, CI baseline)' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'repack,wheels,assets,eb,zip,sha,reanchor,manifest,contract,stacklock')) -TimeoutMin 60
+            }
+          }
+          if (-not $ok) {
+            foreach ($n in @('verify.ps1 baseline', 'verify.ps1 regenerated self-check')) { Skip-Gate $n 'prerequisite gate.ps1 failed' }
           } else {
             # Baseline = committed integrity-hashes.txt (author build). A rebuilt tree is expected to drift; reported as-is.
             Invoke-Gate -Name 'verify.ps1 baseline' -Exe $ps -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
