@@ -139,7 +139,7 @@ runs:
           '{"name":"juscite-ci-tools","private":true}' | Set-Content -Encoding UTF8 (Join-Path $toolsDir 'package.json')
         }
         & npm.cmd --prefix $toolsDir install --ignore-scripts --no-audit --no-fund `
-          '@electron/asar@3.4.1' rcedit@4.0.1 unzipper@0.12.5 electron-builder@25.1.8 playwright-core 2>&1 | Tee-Object -FilePath ci-logs/tools-install.log
+          '@electron/asar@4.3.2' rcedit@4.0.1 unzipper@0.12.5 electron-builder@25.1.8 playwright-core 2>&1 | Tee-Object -FilePath ci-logs/tools-install.log
         foreach ($req in @(
           (Join-Path $toolsDir 'node_modules\@electron\asar\bin\asar.mjs'),
           (Join-Path $toolsDir 'node_modules\rcedit\bin\rcedit-x64.exe'),
