@@ -137,6 +137,7 @@ jobs:
           $faceNm = Join-Path $asarSrc 'juscite\node_modules'
           & robocopy.exe $rtNm $faceNm /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy runtime/node_modules failed: exit $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
           Write-Host 'cold packaging tree bootstrapped (face node_modules seeded from runtime/node_modules)'
 
       - name: Packaging chain (tools/gate.ps1 -Steps all) and verify.ps1
