@@ -5,7 +5,7 @@ import { Streamdown, type AnimateOptions, type StreamdownProps } from 'streamdow
 import remarkGfm from 'remark-gfm'
 import { harden } from 'rehype-harden'
 import 'streamdown/styles.css'
-import { parseFileReferenceHref, rehypeFileReferences } from '../../lib/file-references'
+import { parseFileReferenceHref, rehypeFileReferences, type FileReferenceTarget } from '../../lib/file-references'
 import { rehypeHeadingIds } from '../../lib/rehype-heading-ids'
 import { remarkRepairInlineEmphasis } from '../../lib/remark-repair-inline-emphasis'
 import { useValidatedFileReference } from '../../lib/file-reference-validation'
@@ -14,12 +14,6 @@ import { previewWorkspaceFile } from '../../lib/workspace-file-preview'
 import { useChatStore } from '../../store/chat-store'
 import { StreamdownCode } from './StreamdownCode'
 
-/**
- * Tuned for faster, cleaner single-line streaming:
- * - keep per-character reveal for short CJK/plain text
- * - use a quick fade instead of blur
- * - reduce stagger so chunks don't "crawl" across the screen
- */
 const STREAMING_ANIMATED: AnimateOptions = {
   sep: 'char',
   duration: 120,
@@ -31,12 +25,7 @@ const STREAMING_ANIMATED: AnimateOptions = {
 const rehypePlugins = [
   rehypeHeadingIds,
   rehypeFileReferences,
-  [
-    harden,
-    {
-      allowedLinkPrefixes: ['*']
-    }
-  ]
+  [harden, { allowedLinkPrefixes: ['*'] }]
 ] satisfies StreamdownProps['rehypePlugins']
 
 const components = {
@@ -56,12 +45,18 @@ export function isExternalMarkdownHref(href: string | undefined): boolean {
   }
 }
 
-function StreamdownLink({
-  href,
-  children,
-  className,
-  title
-}: StreamdownLinkProps): ReactElement {
+function openLinkFileInEditor(target: FileReferenceTarget, workspaceRoot: string | undefined): void {
+  void openWorkspacePathInEditor(target, workspaceRoot).then((result) => {
+    if (!result.ok) {
+      void window.dsGui?.logError?.('editor-open', 'Failed to open file reference', {
+        message: result.message,
+        target
+      })?.catch(() => undefined)
+    }
+  })
+}
+
+function StreamdownLink({ href, children, className, title }: StreamdownLinkProps): ReactElement {
   const workspaceRoot = useChatStore((s) => s.workspaceRoot)
   const fileTarget = parseFileReferenceHref(href)
   const validation = useValidatedFileReference(fileTarget, workspaceRoot)
@@ -69,17 +64,12 @@ function StreamdownLink({
   const cleanClassName = className?.replace(/\bds-file-reference-link\b/g, '').trim()
 
   if (fileTarget && validation.status !== 'valid') {
-    return (
-      <span className={cleanClassName} title={title}>
-        {children}
-      </span>
-    )
+    return <span className={cleanClassName} title={title}>{children}</span>
   }
 
-  const resolvedFileTarget =
-    fileTarget && validation.status === 'valid'
-      ? { ...fileTarget, path: validation.path }
-      : null
+  const resolvedFileTarget = fileTarget && validation.status === 'valid'
+    ? { ...fileTarget, path: validation.path }
+    : null
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>): void => {
     if (resolvedFileTarget) {
@@ -87,7 +77,6 @@ function StreamdownLink({
       previewWorkspaceFile({ ...resolvedFileTarget, workspaceRoot })
       return
     }
-
     if (isExternal && href && typeof window.dsGui?.openExternal === 'function') {
       event.preventDefault()
       void window.dsGui.openExternal(href).catch(() => undefined)
@@ -97,27 +86,18 @@ function StreamdownLink({
   const handleDoubleClick = (event: MouseEvent<HTMLAnchorElement>): void => {
     if (!resolvedFileTarget) return
     event.preventDefault()
-    void openWorkspacePathInEditor(resolvedFileTarget, workspaceRoot).then((result) => {
-      if (!result.ok) {
-        void window.dsGui?.logError?.('editor-open', 'Failed to open file reference', {
-          message: result.message,
-          target: resolvedFileTarget
-        })?.catch(() => undefined)
-      }
-    })
+    openLinkFileInEditor(resolvedFileTarget, workspaceRoot)
   }
+
+  const linkClass = [resolvedFileTarget ? 'ds-file-reference-link' : '', isExternal ? 'ds-external-link' : '', cleanClassName]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <a
       href={href}
       title={title}
-      className={[
-        resolvedFileTarget ? 'ds-file-reference-link' : '',
-        isExternal ? 'ds-external-link' : '',
-        cleanClassName
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      className={linkClass}
       rel={isExternal ? 'noopener noreferrer' : undefined}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
@@ -137,25 +117,15 @@ const MAX_ANIMATED_STREAMING_CHARS = 600
 
 export function shouldAnimateStreamingText(text: string): boolean {
   const trimmed = text.trim()
-  if (!trimmed) return false
-  if (trimmed.length > MAX_ANIMATED_STREAMING_CHARS) return false
-  if (MULTILINE_TEXT_REGEX.test(trimmed)) return false
-  return !(
-    BLOCK_MARKDOWN_REGEX.test(trimmed) ||
-    INLINE_STRUCTURED_MARKDOWN_REGEX.test(trimmed)
-  )
+  if (!trimmed || trimmed.length > MAX_ANIMATED_STREAMING_CHARS || MULTILINE_TEXT_REGEX.test(trimmed)) return false
+  return !(BLOCK_MARKDOWN_REGEX.test(trimmed) || INLINE_STRUCTURED_MARKDOWN_REGEX.test(trimmed))
 }
 
 type Props = {
-  /** Markdown source */
   text: string
-  /**
-   * When true (live SSE chunking), uses Streamdown `streaming` mode with a
-   * fast char-level fade so the output feels responsive without the heavy blur.
-   */
   streaming: boolean
   refs?: DocumentCitationSource[]
-  onCitation?: (ref: DocumentCitationSource)=>void
+  onCitation?: (ref: DocumentCitationSource) => void
   className?: string
 }
 
@@ -163,9 +133,9 @@ export function StreamdownAssistant({ text, streaming, className, refs, onCitati
   const animated = streaming && shouldAnimateStreamingText(text) ? STREAMING_ANIMATED : false
   const isAnimating = animated !== false
   const link = (props: StreamdownLinkProps) => {
-    const row = refs?.find(r=>props.href==='#juscite-ref-'+r.ref)
-    if(row && onCitation)return <sup><button type="button" onClick={()=>onCitation(row)}>{props.children}</button></sup>
-    return <StreamdownLink {...props}/>
+    const row = refs?.find((r) => props.href === '#juscite-ref-' + r.ref)
+    if (row && onCitation) return <sup><button type="button" onClick={() => onCitation(row)}>{props.children}</button></sup>
+    return <StreamdownLink {...props} />
   }
 
   return (
@@ -175,9 +145,9 @@ export function StreamdownAssistant({ text, streaming, className, refs, onCitati
       parseIncompleteMarkdown={streaming}
       isAnimating={isAnimating}
       animated={animated}
-      remarkPlugins={[remarkGfm, remarkRepairInlineEmphasis, ...(refs?.length?[markerLinks(refs)]:[])]}
+      remarkPlugins={[remarkGfm, remarkRepairInlineEmphasis, ...(refs?.length ? [markerLinks(refs)] : [])]}
       rehypePlugins={rehypePlugins}
-      components={refs?.length?{...components,a:link}:components}
+      components={refs?.length ? { ...components, a: link } : components}
     >
       {text}
     </Streamdown>

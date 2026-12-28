@@ -1,6 +1,7 @@
 /**
  * Skill discovery across roots and managed methods, legacy package loading, and catalog state helpers.
  */
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
@@ -102,19 +103,55 @@ async function discoverManagedMethods(managedMethodRoot, loadSkillPackage, valid
   return out
 }
 
-function dedupeSkills(skills, validationErrors) {
-  const unique = new Map()
+function contentFingerprint(skill) {
+  const raw = typeof skill.entry === 'string' ? skill.entry.replace(/\r\n/g, '\n') : ''
+  const body = raw.replace(/^---\n[\s\S]*?\n---\n?/, '').trim()
+  return body ? createHash('sha256').update(body).digest('hex') : ''
+}
+
+function variantParamOf(skill) {
+  const raw = typeof skill.entry === 'string' ? skill.entry : ''
+  const j = raw.match(/^---\r?\n[\s\S]*?^jurisdiction:\s*["']?([^"'\r\n]+)["']?/m)?.[1]?.trim()
+  const p = String(skill.root ?? '').replaceAll('\\', '/')
+  const role = p.match(/\/courtroom-(defendant|judge|plaintiff)\//i)?.[1]?.toLowerCase()
+  const pack = p.match(/\/(?:packs\/(?:assistant-workflows\/|tabular-review-workflows\/)?)?([a-z0-9-]+-pack)\//i)?.[1]?.toLowerCase()
+  const domain = p.match(/\/awesome-legal-aiagent-skills\/([a-z0-9-]+)\//i)?.[1]?.toLowerCase()
+  const parts = [j && `jurisdiction:${j}`, role && `role:${role}`, pack && `pack:${pack}`, domain && `domain:${domain}`].filter(Boolean)
+  return parts.length ? parts.join(',') : undefined
+}
+
+function foldIntoTrunk(trunk, dup) {
+  const tv = variantParamOf(trunk), dv = variantParamOf(dup)
+  if (!trunk.variants) trunk.variants = [{ id: trunk.id, root: trunk.root, ...(tv ? { variant: tv } : {}) }]
+  if (!trunk.variants.some((v) => v.root === dup.root)) trunk.variants.push({ id: dup.id, root: dup.root, ...(dv ? { variant: dv } : {}) })
+  if (dup.id !== trunk.id) (trunk.aliases ??= []).includes(dup.id) || trunk.aliases.push(dup.id)
+  if (dup.keywords?.length) trunk.keywords = [...new Set([...(trunk.keywords ?? []), ...dup.keywords])]
+}
+
+export function dedupeSkills(skills, validationErrors) {
+  const unique = new Map(), byContent = new Map()
   for (const skill of skills) {
+    const fp = contentFingerprint(skill)
     const current = unique.get(skill.id)
-    if (!current) { unique.set(skill.id, skill); continue }
-    if (current.source !== skill.source) {
-      const native = current.source === 'native' ? current : skill
-      const supplemental = current.source === 'supplemental' ? current : skill
-      unique.set(skill.id, native)
-      validationErrors.push({ root: supplemental.root, message: `ignored supplemental duplicate Skill id: ${skill.id}; Juscite native skill takes priority` })
+    if (current) {
+      if (current.source !== skill.source) {
+        const native = current.source === 'native' ? current : skill
+        const supplemental = current.source === 'supplemental' ? current : skill
+        unique.set(skill.id, native)
+        if (fp) byContent.set(`${native.source}:${contentFingerprint(native)}`, native)
+        validationErrors.push({ root: supplemental.root, message: `ignored supplemental duplicate Skill id: ${skill.id}; Juscite native skill takes priority` })
+      } else if (fp && fp === contentFingerprint(current)) {
+        foldIntoTrunk(current, skill)
+      } else {
+        validationErrors.push({ root: skill.root, message: `duplicate Skill id: ${skill.id}` })
+      }
       continue
     }
-    validationErrors.push({ root: skill.root, message: `duplicate Skill id: ${skill.id}` })
+    const contentKey = fp ? `${skill.source}:${fp}` : ''
+    const trunk = contentKey ? byContent.get(contentKey) : undefined
+    if (trunk) { foldIntoTrunk(trunk, skill); continue }
+    unique.set(skill.id, skill)
+    if (contentKey) byContent.set(contentKey, skill)
   }
   return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
 }

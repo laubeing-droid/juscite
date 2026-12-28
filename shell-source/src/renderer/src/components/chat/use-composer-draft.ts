@@ -7,9 +7,37 @@ import {
   type KeyboardEvent as ReactKeyboardEvent
 } from 'react'
 
-type UseComposerDraftOptions = {
-  input: string
-  canCompose: boolean
+type UseComposerDraftOptions = { input: string; canCompose: boolean }
+
+function resizeTextareaElement(el: HTMLTextAreaElement | null): void {
+  if (!el) return
+  el.style.height = '0px'
+  el.style.height = `${Math.max(Math.min(el.scrollHeight, 176), 36)}px`
+  el.style.overflowY = el.scrollHeight > 176 ? 'auto' : 'hidden'
+}
+
+function useTextareaWidthObserver(
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>,
+  onResize: () => void
+): void {
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let frame = 0
+    let previousWidth = el.getBoundingClientRect().width
+    const observer = new ResizeObserver(([entry]) => {
+      const nextWidth = entry?.contentRect.width ?? el.getBoundingClientRect().width
+      if (Math.abs(nextWidth - previousWidth) < 0.5) return
+      previousWidth = nextWidth
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(onResize)
+    })
+    observer.observe(el)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [textareaRef, onResize])
 }
 
 export function useComposerDraft({ input, canCompose }: UseComposerDraftOptions): {
@@ -25,43 +53,10 @@ export function useComposerDraft({ input, canCompose }: UseComposerDraftOptions)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const composingRef = useRef(false)
   const [focused, setFocused] = useState(false)
+  const resizeTextarea = useCallback(() => resizeTextareaElement(textareaRef.current), [])
 
-  const resizeTextarea = useCallback(() => {
-    const el = textareaRef.current
-    if (!el) return
-
-    el.style.height = '0px'
-    const nextHeight = Math.min(el.scrollHeight, 176)
-    const minHeight = 36
-    el.style.height = `${Math.max(nextHeight, minHeight)}px`
-    el.style.overflowY = el.scrollHeight > 176 ? 'auto' : 'hidden'
-  }, [])
-
-  useLayoutEffect(() => {
-    resizeTextarea()
-  }, [canCompose, input, resizeTextarea])
-
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-
-    let frame = 0
-    let previousWidth = el.getBoundingClientRect().width
-    const observer = new ResizeObserver(([entry]) => {
-      const nextWidth = entry?.contentRect.width ?? el.getBoundingClientRect().width
-      if (Math.abs(nextWidth - previousWidth) < 0.5) return
-      previousWidth = nextWidth
-      window.cancelAnimationFrame(frame)
-      frame = window.requestAnimationFrame(resizeTextarea)
-    })
-
-    observer.observe(el)
-
-    return () => {
-      window.cancelAnimationFrame(frame)
-      observer.disconnect()
-    }
-  }, [resizeTextarea])
+  useLayoutEffect(() => { resizeTextarea() }, [canCompose, input, resizeTextarea])
+  useTextareaWidthObserver(textareaRef, resizeTextarea)
 
   const focusComposer = useCallback(() => {
     window.requestAnimationFrame(() => textareaRef.current?.focus())
@@ -73,12 +68,8 @@ export function useComposerDraft({ input, canCompose }: UseComposerDraftOptions)
     focusComposer,
     onFocus: () => setFocused(true),
     onBlur: () => setFocused(false),
-    onCompositionStart: () => {
-      composingRef.current = true
-    },
-    onCompositionEnd: () => {
-      composingRef.current = false
-    },
+    onCompositionStart: () => { composingRef.current = true },
+    onCompositionEnd: () => { composingRef.current = false },
     isComposingEvent: (event) =>
       event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229
   }

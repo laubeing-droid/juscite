@@ -71,7 +71,7 @@ export class AuditLedgerStore {
     return rows.map(rowToEntry);
   }
 
-  count(): number {
+  count(): number { // PIT #73: fast COUNT(*) for diagnostics without full-chain verify
     return Number((this.db.prepare('SELECT COUNT(*) AS n FROM audit_events').get() as { n: number }).n);
   }
 

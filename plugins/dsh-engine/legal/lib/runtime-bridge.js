@@ -1,8 +1,40 @@
-/** Shared runtime HTTP/MCP transport, workspace plugin resolution, and route helpers for legal mounts. */
+/** Shared runtime HTTP/MCP transport, legal search endpoint SSOT, and route helpers for legal mounts. */
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { JSON_HEADERS, codedError } from './shared.js'
+
+export const PKULAW_LAW_ENDPOINTS = Object.freeze(['pkulaw', 'pkulaw-law-agg', 'pkulaw-law-search', 'pkulaw-law-item-keyword'])
+
+export function resolvePkulawEndpoints(env = process.env) {
+  return typeof env.JUSCITE_PKULAW_ENDPOINTS === 'string' && env.JUSCITE_PKULAW_ENDPOINTS.trim() !== ''
+    ? env.JUSCITE_PKULAW_ENDPOINTS.split(/[,，]/).map((id) => id.trim()).filter(Boolean)
+    : [...PKULAW_LAW_ENDPOINTS]
+}
+
+const pythonLauncherCache = new Map()
+export function resolveOfficePythonLauncher(baseDir, { checkModule } = {}) {
+  const key = `${baseDir}|${checkModule ?? ''}`
+  if (pythonLauncherCache.has(key)) return pythonLauncherCache.get(key)
+  const candidates = [], supplied = process.env.JUSCITE_OFFICE_PYTHON
+  if (supplied && existsSync(supplied)) candidates.push({ command: supplied, prefix: supplied.toLowerCase().endsWith('py') ? ['-3'] : [] })
+  for (let dir = baseDir, level = 0; level < 9; level++) {
+    const managed = join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
+    if (existsSync(managed)) candidates.push({ command: managed, prefix: [] })
+    if (dirname(dir) === dir) break
+    dir = dirname(dir)
+  }
+  candidates.push(process.platform === 'win32' ? { command: 'py', prefix: ['-3'] } : { command: 'python3', prefix: [] })
+  let chosen = candidates[0]
+  if (checkModule) {
+    for (const c of candidates) {
+      try { if (spawnSync(c.command, [...c.prefix, '-c', `import ${checkModule}`], { windowsHide: true, encoding: 'utf8', timeout: 20_000 }).status === 0) { chosen = c; break } } catch { /* next */ }
+    }
+  }
+  pythonLauncherCache.set(key, chosen)
+  return chosen
+}
 
 export const lawError = (code, message, status = 400) => codedError(message, code, status)
 

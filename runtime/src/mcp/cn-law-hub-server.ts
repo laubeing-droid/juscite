@@ -69,85 +69,61 @@ function resolveSource(source: string | undefined): OfficialLawSource {
   return CN_LAW_HUB_SOURCES.find((s) => s.id === key) ?? CN_LAW_HUB_SOURCES[0]!;
 }
 
+function registerLawQueryTools(server: McpServer): void {
+  server.registerTool('search_laws', {
+    description: '检索中国官方法律法规数据库（支持 10 个官方数据源）',
+    inputSchema: { keyword: z.string().min(1), source: z.string().optional(), size: z.number().int().min(1).max(50).optional() },
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ keyword, source, size = 10 }) => {
+    const src = resolveSource(source);
+    const data = await fetchJson(`${baseOrigin()}/api/search?source=${encodeURIComponent(src.id)}&keyword=${encodeURIComponent(keyword)}&size=${size}`);
+    return jsonText({ source: src.id, label: src.label, portal: src.portal, keyword, data });
+  });
+
+  server.registerTool('get_law_detail', {
+    description: '读取单部官方法规的详细信息与效力状态',
+    inputSchema: { id: z.string().min(1), source: z.string().optional() },
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ id, source }) => {
+    const src = resolveSource(source);
+    const data = await fetchJson(`${baseOrigin()}/api/detail?source=${encodeURIComponent(src.id)}&id=${encodeURIComponent(id)}`);
+    return jsonText({ source: src.id, id, data });
+  });
+}
+
+function registerArticleTools(server: McpServer): void {
+  server.registerTool('query_article', {
+    description: '按法规 ID 与条号精确查询官方条文正文',
+    inputSchema: { id: z.string().min(1), article: z.string().min(1) },
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ id, article }) => {
+    const data = await fetchJson(`${baseOrigin()}/api/article?id=${encodeURIComponent(id)}&article=${encodeURIComponent(article)}`);
+    return jsonText({ source: 'npc', id, article, data });
+  });
+
+  server.registerTool('preview_law', {
+    description: '预览官方法规目录与条文结构',
+    inputSchema: { id: z.string().min(1) },
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ id }) => {
+    const data = await fetchJson(`${baseOrigin()}/api/preview?id=${encodeURIComponent(id)}`);
+    return jsonText({ source: 'npc', id, sourcesCount: CN_LAW_HUB_SOURCES.length, data });
+  });
+
+  server.registerTool('article_search', {
+    description: '跨多部官方法规按关键词检索具体条文',
+    inputSchema: { keyword: z.string().min(1), limit: z.number().int().min(1).max(30).optional() },
+    annotations: READ_ONLY_ANNOTATIONS,
+  }, async ({ keyword, limit = 10 }) => {
+    const data = await fetchJson(`${baseOrigin()}/api/article-search?keyword=${encodeURIComponent(keyword)}&limit=${limit}`);
+    return jsonText({ source: 'npc', keyword, limit, data });
+  });
+}
+
 export function createCnLawHubServer(): McpServer {
   const server = new McpServer({ name: 'cn-law-hub', version: '1.0.0' });
-
-  server.registerTool(
-    'search_laws',
-    {
-      description: '检索中国官方法律法规数据库（支持 10 个官方数据源）',
-      inputSchema: {
-        keyword: z.string().min(1),
-        source: z.string().optional(),
-        size: z.number().int().min(1).max(50).optional(),
-      },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async ({ keyword, source, size = 10 }) => {
-      const src = resolveSource(source);
-      const url = `${baseOrigin()}/api/search?source=${encodeURIComponent(src.id)}&keyword=${encodeURIComponent(keyword)}&size=${size}`;
-      const data = await fetchJson(url);
-      return jsonText({ source: src.id, label: src.label, portal: src.portal, keyword, data });
-    },
-  );
-
-  server.registerTool(
-    'get_law_detail',
-    {
-      description: '读取单部官方法规的详细信息与效力状态',
-      inputSchema: { id: z.string().min(1), source: z.string().optional() },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async ({ id, source }) => {
-      const src = resolveSource(source);
-      const url = `${baseOrigin()}/api/detail?source=${encodeURIComponent(src.id)}&id=${encodeURIComponent(id)}`;
-      const data = await fetchJson(url);
-      return jsonText({ source: src.id, id, data });
-    },
-  );
-
-  server.registerTool(
-    'query_article',
-    {
-      description: '按法规 ID 与条号精确查询官方条文正文',
-      inputSchema: { id: z.string().min(1), article: z.string().min(1) },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async ({ id, article }) => {
-      const url = `${baseOrigin()}/api/article?id=${encodeURIComponent(id)}&article=${encodeURIComponent(article)}`;
-      const data = await fetchJson(url);
-      return jsonText({ source: 'npc', id, article, data });
-    },
-  );
-
-  server.registerTool(
-    'preview_law',
-    {
-      description: '预览官方法规目录与条文结构',
-      inputSchema: { id: z.string().min(1) },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async ({ id }) => {
-      const url = `${baseOrigin()}/api/preview?id=${encodeURIComponent(id)}`;
-      const data = await fetchJson(url);
-      return jsonText({ source: 'npc', id, sourcesCount: CN_LAW_HUB_SOURCES.length, data });
-    },
-  );
-
-  server.registerTool(
-    'article_search',
-    {
-      description: '跨多部官方法规按关键词检索具体条文',
-      inputSchema: { keyword: z.string().min(1), limit: z.number().int().min(1).max(30).optional() },
-      annotations: READ_ONLY_ANNOTATIONS,
-    },
-    async ({ keyword, limit = 10 }) => {
-      const url = `${baseOrigin()}/api/article-search?keyword=${encodeURIComponent(keyword)}&limit=${limit}`;
-      const data = await fetchJson(url);
-      return jsonText({ source: 'npc', keyword, limit, data });
-    },
-  );
-
+  registerLawQueryTools(server);
+  registerArticleTools(server);
   return server;
 }
 

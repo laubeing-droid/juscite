@@ -100,10 +100,7 @@ async function searchMatches(dir: string, pattern: string, roots: readonly strin
   }
 }
 
-export async function createFilesystemMcpServer(rawRoots: readonly string[]): Promise<McpServer> {
-  const roots = await canonicalizeRoots(rawRoots);
-  const server = new McpServer({ name: 'juscite-filesystem', version: '1.0.0' });
-
+function registerReadTools(server: McpServer, roots: readonly string[]): void {
   server.registerTool('read_file', {
     description: 'Read UTF-8 file contents within allowed workspace roots',
     inputSchema: { path: z.string().min(1) },
@@ -115,8 +112,7 @@ export async function createFilesystemMcpServer(rawRoots: readonly string[]): Pr
     inputSchema: { path: z.string().min(1) },
     annotations: READ_ONLY,
   }, async ({ path }) => {
-    const safe = await resolveSafePath(path, roots);
-    const entries = await readdir(safe, { withFileTypes: true });
+    const entries = await readdir(await resolveSafePath(path, roots), { withFileTypes: true });
     return textResult(entries.map((e) => ({ name: e.name, type: e.isDirectory() ? 'directory' : 'file' })));
   });
 
@@ -125,9 +121,8 @@ export async function createFilesystemMcpServer(rawRoots: readonly string[]): Pr
     inputSchema: { path: z.string().min(1), pattern: z.string().min(1) },
     annotations: READ_ONLY,
   }, async ({ path, pattern }) => {
-    const safe = await resolveSafePath(path, roots);
     const matches: string[] = [];
-    await searchMatches(safe, pattern, roots, matches);
+    await searchMatches(await resolveSafePath(path, roots), pattern, roots, matches);
     return textResult({ matches });
   });
 
@@ -136,8 +131,7 @@ export async function createFilesystemMcpServer(rawRoots: readonly string[]): Pr
     inputSchema: { path: z.string().min(1) },
     annotations: READ_ONLY,
   }, async ({ path }) => {
-    const safe = await resolveSafePath(path, roots);
-    const info = await stat(safe);
+    const info = await stat(await resolveSafePath(path, roots));
     return textResult({ size: info.size, isFile: info.isFile(), isDirectory: info.isDirectory(), mtimeMs: info.mtimeMs });
   });
 
@@ -145,11 +139,10 @@ export async function createFilesystemMcpServer(rawRoots: readonly string[]): Pr
     description: 'Return recursive JSON directory tree within allowed workspace roots',
     inputSchema: { path: z.string().min(1), maxDepth: z.number().int().min(1).max(8).optional() },
     annotations: READ_ONLY,
-  }, async ({ path, maxDepth = 4 }) => {
-    const safe = await resolveSafePath(path, roots);
-    return textResult(await walkTree(safe, 1, maxDepth));
-  });
+  }, async ({ path, maxDepth = 4 }) => textResult(await walkTree(await resolveSafePath(path, roots), 1, maxDepth)));
+}
 
+function registerWriteTools(server: McpServer, roots: readonly string[]): void {
   server.registerTool('write_file', {
     description: 'Create or overwrite a UTF-8 file within allowed workspace roots',
     inputSchema: { path: z.string().min(1), content: z.string() },
@@ -187,12 +180,16 @@ export async function createFilesystemMcpServer(rawRoots: readonly string[]): Pr
     inputSchema: { source: z.string().min(1), destination: z.string().min(1) },
     annotations: MUTATING,
   }, async ({ source, destination }) => {
-    const src = await resolveSafePath(source, roots);
-    const dst = await resolveSafePath(destination, roots, true);
-    await rename(src, dst);
+    await rename(await resolveSafePath(source, roots), await resolveSafePath(destination, roots, true));
     return textResult({ moved: true });
   });
+}
 
+export async function createFilesystemMcpServer(rawRoots: readonly string[]): Promise<McpServer> {
+  const roots = await canonicalizeRoots(rawRoots);
+  const server = new McpServer({ name: 'juscite-filesystem', version: '1.0.0' });
+  registerReadTools(server, roots);
+  registerWriteTools(server, roots);
   return server;
 }
 

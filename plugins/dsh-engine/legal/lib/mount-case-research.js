@@ -1,11 +1,10 @@
 /** P05-W04 case research tools, party/judge/company research, and weike optional worker. */
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
-import { lawError, mirrorRequest, requestHeadersSafe, listCatalogTools, listEndpointTools, mcpCall, loadJsonArray, saveJsonArray } from './runtime-bridge.js'
+import { lawError, mirrorRequest, requestHeadersSafe, listCatalogTools, listEndpointTools, mcpCall, loadJsonArray, saveJsonArray, resolveOfficePythonLauncher } from './runtime-bridge.js'
 import { mountCaseMap } from '../case-map-routes.js'
 import { collectCaseEvidence } from '../case-source-guard.js'
 import { runCaseSearch, confirmNoResults, loadCaseSearchRuns, saveCaseSearchRuns } from '../case-search.js'
@@ -22,27 +21,12 @@ export const loadCaseResearchRuns = () => loadJsonArray(caseResearchRunsFile(pro
 export const saveCaseResearchRuns = (runs) => saveJsonArray(caseResearchRunsFile(process.env.JUSCITE_DATA_DIR), runs)
 
 function createWeikeBranch() {
-  const cache = new Map()
   const endpoint = () => (process.env.WEIKE_SESSION_ENDPOINT ?? '').trim()
-  const launcher = () => {
-    if (cache.has('interpreter')) return cache.get('interpreter')
-    const candidates = [], supplied = process.env.JUSCITE_OFFICE_PYTHON
-    if (supplied && existsSync(supplied)) candidates.push({ command: supplied, prefix: supplied.toLowerCase().endsWith('py') ? ['-3'] : [] })
-    for (let dir = dirname(WEIKE_CLI_PATH), level = 0; level < 9; level++) {
-      const managed = join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
-      if (existsSync(managed)) candidates.push({ command: managed, prefix: [] })
-      if (dirname(dir) === dir) break
-      dir = dirname(dir)
-    }
-    candidates.push(process.platform === 'win32' ? { command: 'py', prefix: ['-3'] } : { command: 'python3', prefix: [] })
-    cache.set('interpreter', candidates[0])
-    return candidates[0]
-  }
   return {
     endpoint,
     run(request, { signal, timeoutMs = 120_000 } = {}) {
       if (!endpoint()) return Promise.resolve({ ok: false, kind: 'weike_endpoint_not_configured', error: '未配置受管浏览器端点（browserSessionEndpoint），weike DOM 分支具名不可用' })
-      const interp = launcher()
+      const interp = resolveOfficePythonLauncher(dirname(WEIKE_CLI_PATH))
       return new Promise((resolve, reject) => {
         const child = spawn(interp.command, [...interp.prefix, WEIKE_CLI_PATH], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, WEIKE_SESSION_ENDPOINT: endpoint(), PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' } })
         const abort = () => child.kill(), timer = setTimeout(abort, timeoutMs)

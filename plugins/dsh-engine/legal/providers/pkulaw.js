@@ -1,32 +1,17 @@
 /**
- * Juscite legal — 北大法宝检索 Provider（P05-W07 / A0887 fail-closed + A0889 字段校验）。
- *
- * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
- * - 调用面语义取 case_compare backend legal_research providers（factory.py 的显式配置
- *   fail-closed、mcp_transport.py 的具名状态映射、pkulaw_schemas.py 的四函数契约）；
- *   338 行字段映射原样在 legal/upstream/case-comparison-engine/legal_research/ 原件里，经同目录
- *   case-comparison-worker.py（标准 IO JSON）调用——JS 只传 JSON，不重写映射。
- * - fail-closed（A0887）：产品路径不注册 Fake Provider；工具名/端点只来自现 MCP
- *   目录里真实配置的服务；默认无真实配置显示「未接入」（pkulaw_not_configured）；
- *   无 Key（配置缺失）/401·403（含 Key 过期）/断网/真实空结果各具名，不静默换
- *   provider、不换端点、不换另一账号 Key。
- * - M013（P 侧）：本模块每次检索/读条只发一次 callTool——无重试循环、无第三次
- *   物理调用；重连重试只属现 runtime manager（runtime/src/mcp/provider.ts
- *   callToolOnce：仅 readOnlyHint/idempotentHint 显式 true 才一次重连，写结果不明
- *   具名 MCP_WRITE_RESULT_UNKNOWN）。
+ * Juscite legal — 北大法宝检索 Provider（P05-W07 / A0887 fail-closed / A0889 字段校验 / M013 单发无重试）。
+ * 字段映射委托 case-comparison-worker.py；默认无配置具名 pkulaw_not_configured。来源见 PROVENANCE.md。
  */
 
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveOfficePythonLauncher, resolvePkulawEndpoints } from '../lib/runtime-bridge.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const WORKER_PATH = join(here, 'case-comparison-worker.py')
 const DEFAULT_WORKER_TIMEOUT_MS = 30_000
 
-/** 与 upstream/case-comparison-engine/legal_research/errors.py 同名具名码（语义照原表；未在本
- * 文引入新语义，只把原码带到 JS 边界）。 */
 export const PKULAW_ERROR = {
   CONFIGURATION: 'LEGAL_RESEARCH_PROVIDER_CONFIGURATION_ERROR',
   UNAVAILABLE: 'LEGAL_RESEARCH_MCP_UNAVAILABLE',
@@ -40,45 +25,8 @@ export const PKULAW_ERROR = {
 const pkulawError = (code, message, { status = 502, retryable = false, details } = {}) =>
   Object.assign(new Error(message), { code, status, retryable, details })
 
-/** 随包受管解释器（docs/docx-metadata.js officePythonLauncher 同款优先级：
- * JUSCITE_OFFICE_PYTHON → 随包 office-runtime → py -3 / python3）。能力预检
- * （workspace/privacy.js verifiedNode 同款：spawnSync 探一次并缓存）：case_compare
- * 原件依赖 pydantic v2——候选里选第一个可 import pydantic 的解释器；全部不行
- * 时保受管首选，worker 具名报 case_compare_worker_dependency_missing（缺哪只 wheel
- * 报哪个：P04-W06 负责把 packaging/pip-wheels 同份 wheel 装入受管解释器）。 */
-let resolvedPython = null
-function officePythonLauncher() {
-  if (resolvedPython) return resolvedPython
-  const candidates = []
-  const supplied = process.env.JUSCITE_OFFICE_PYTHON
-  if (supplied && existsSync(supplied)) {
-    candidates.push({ command: supplied, prefix: supplied.toLowerCase().endsWith('py') ? ['-3'] : [] })
-  }
-  let dir = here
-  for (let level = 0; level < 9; level++) {
-    const managed = process.platform === 'win32'
-      ? join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe')
-      : join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', 'bin', 'python3')
-    if (existsSync(managed)) candidates.push({ command: managed, prefix: [] })
-    const parent = dirname(dir)
-    if (parent === dir) break
-    dir = parent
-  }
-  candidates.push(process.platform === 'win32' ? { command: 'py', prefix: ['-3'] } : { command: 'python3', prefix: [] })
-  for (const candidate of candidates) {
-    try {
-      const probe = spawnSync(candidate.command, [...candidate.prefix, '-c', 'import pydantic'], { windowsHide: true, encoding: 'utf8', timeout: 20_000 })
-      if (probe.status === 0) { resolvedPython = candidate; return resolvedPython }
-    } catch { /* 探测失败换下一候选 */ }
-  }
-  resolvedPython = candidates[0]
-  return resolvedPython
-}
-
-/** 一次 worker 往返：stdin 一行 JSON，stdout 一行 JSON；单发无重试（M013）；
- * 信号已中止（含传入前就 aborted）立即杀子进程，不重试。 */
 async function runCaseCompareWorker(request, { signal, timeoutMs = DEFAULT_WORKER_TIMEOUT_MS } = {}) {
-  const interpreter = officePythonLauncher()
+  const interpreter = resolveOfficePythonLauncher(here, { checkModule: 'pydantic' })
   const child = spawn(interpreter.command, [...interpreter.prefix, WORKER_PATH], {
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
@@ -145,11 +93,8 @@ function mapTransportError(error) {
 }
 
 async function listEndpointToolsAll(listEndpointTools, requestHeaders) {
-  const endpointIds = typeof process.env.JUSCITE_PKULAW_ENDPOINTS === 'string' && process.env.JUSCITE_PKULAW_ENDPOINTS.trim() !== ''
-    ? process.env.JUSCITE_PKULAW_ENDPOINTS.split(/[,，]/).map((id) => id.trim()).filter(Boolean)
-    : ['pkulaw', 'pkulaw-law-item-keyword']
   const found = []
-  for (const endpointId of endpointIds) {
+  for (const endpointId of resolvePkulawEndpoints()) {
     try { found.push({ endpointId, tools: await listEndpointTools(endpointId, requestHeaders) }) }
     catch { found.push({ endpointId, tools: [] }) }
   }

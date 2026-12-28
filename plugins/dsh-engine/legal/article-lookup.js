@@ -17,6 +17,7 @@ export const YUANDIAN_ARTICLE_DETAIL_TOOL = 'yuandian_get_legal_article_detail'
 export const ARTICLE_LOOKUP_TIMEOUT_MS = 30_000
 export const ARTICLE_LOOKUP_CACHE_MAX = 100
 
+const PKULAW_LAW_AGG_ENDPOINT = 'pkulaw-law-agg'
 const PKULAW_LAW_SEARCH_ENDPOINT = 'pkulaw-law-search'
 const PKULAW_GET_ARTICLE_TOOL = 'get_article'
 const PKULAW_SEARCH_ARTICLE_TOOL = 'search_article'
@@ -24,6 +25,7 @@ const PKULAW_LAW_ITEM_KEYWORD_ENDPOINT = 'pkulaw-law-item-keyword'
 const PKULAW_GET_LAW_ITEM_CONTENT_TOOL = 'get_law_item_content'
 const PKULAW_LAW_KEYWORD_ENDPOINT = 'pkulaw-law-keyword'
 const PKULAW_GET_LAW_LIST_TOOL = 'get_law_list'
+const YUANDIAN_UNIFIED_ENDPOINT = 'yuandian'
 const YUANDIAN_LAW_ENDPOINT = 'yuandian-law'
 const YUANDIAN_SEMANTIC_SEARCH_TOOL = 'yuandian_semantic_search_legal_articles'
 const YUANDIAN_LAW_SEARCH_TOOL = 'yuandian_search_laws_and_regulations'
@@ -31,16 +33,22 @@ const YUANDIAN_LAW_SEARCH_TOOL = 'yuandian_search_laws_and_regulations'
 const MODE_ENDPOINT_CANDIDATES = {
   lookup: [
     { endpointId: PKULAW_LAW_SEARCH_ENDPOINT, toolName: PKULAW_GET_ARTICLE_TOOL, source: 'pkulaw' },
+    { endpointId: PKULAW_LAW_AGG_ENDPOINT, toolName: PKULAW_GET_ARTICLE_TOOL, source: 'pkulaw' },
     { endpointId: PKULAW_LAW_ITEM_KEYWORD_ENDPOINT, toolName: PKULAW_GET_LAW_ITEM_CONTENT_TOOL, source: 'pkulaw' },
     { endpointId: YUANDIAN_LAW_ENDPOINT, toolName: YUANDIAN_ARTICLE_DETAIL_TOOL, source: 'yuandian' },
+    { endpointId: YUANDIAN_UNIFIED_ENDPOINT, toolName: YUANDIAN_ARTICLE_DETAIL_TOOL, source: 'yuandian' },
   ],
   search_articles: [
     { endpointId: PKULAW_LAW_SEARCH_ENDPOINT, toolName: PKULAW_SEARCH_ARTICLE_TOOL, source: 'pkulaw' },
+    { endpointId: PKULAW_LAW_AGG_ENDPOINT, toolName: PKULAW_SEARCH_ARTICLE_TOOL, source: 'pkulaw' },
     { endpointId: YUANDIAN_LAW_ENDPOINT, toolName: YUANDIAN_SEMANTIC_SEARCH_TOOL, source: 'yuandian' },
+    { endpointId: YUANDIAN_UNIFIED_ENDPOINT, toolName: YUANDIAN_SEMANTIC_SEARCH_TOOL, source: 'yuandian' },
   ],
   search_laws: [
     { endpointId: PKULAW_LAW_KEYWORD_ENDPOINT, toolName: PKULAW_GET_LAW_LIST_TOOL, source: 'pkulaw' },
+    { endpointId: PKULAW_LAW_AGG_ENDPOINT, toolName: PKULAW_GET_LAW_LIST_TOOL, source: 'pkulaw' },
     { endpointId: YUANDIAN_LAW_ENDPOINT, toolName: YUANDIAN_LAW_SEARCH_TOOL, source: 'yuandian' },
+    { endpointId: YUANDIAN_UNIFIED_ENDPOINT, toolName: YUANDIAN_LAW_SEARCH_TOOL, source: 'yuandian' },
   ],
 }
 

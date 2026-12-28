@@ -97,53 +97,50 @@ function office(bytes,ext){
   return rows
 }
 
+function extractPdfRows(bytes,signal){
+  signal?.throwIfAborted()
+  const override=process.env.JUSCITE_KS_NODE
+  const execPath=typeof override==='string'&&override.trim()&&existsSync(override.trim())?override.trim():process.execPath
+  return new Promise((resolve,reject)=>{
+    let settled=false
+    const child=fork(fileURLToPath(new URL('./pdf-source-worker.mjs',import.meta.url)),[],{
+      execPath,execArgv:[],env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},
+      stdio:['ignore','ignore','ignore','ipc'],serialization:'advanced',windowsHide:true
+    })
+    const finish=(fn,value)=>{if(settled)return;settled=true;signal?.removeEventListener('abort',abort);fn(value)}
+    const abort=()=>{finish(reject,signal.reason);child.kill()}
+    signal?.addEventListener('abort',abort,{once:true})
+    child.once('message',msg=>msg&&msg.ok?finish(resolve,msg.rows):finish(reject,Error(msg?.message||'pdf_worker_failed')))
+    child.once('error',err=>finish(reject,err))
+    child.once('exit',(code,sig)=>finish(reject,Error('pdf_worker_exited: '+(code??sig))))
+    child.send(bytes,err=>{if(err)finish(reject,err)})
+  })
+}
+
+function decodeTextRows(bytes){
+  let text,encoding='utf-8'
+  try{text=new TextDecoder(encoding,{fatal:true}).decode(bytes)}
+  catch(error){
+    if(error.code!=='ERR_ENCODING_INVALID_ENCODED_DATA')throw error
+    encoding='gb18030'
+    text=new TextDecoder(encoding,{fatal:true}).decode(bytes)
+  }
+  let offset=0
+  return text.split('\n').map((line,i)=>{
+    const row={text:line.replace(/\r$/,''),story:'body',paragraph:i,encoding,offset}
+    offset+=line.length+1
+    return row
+  })
+}
+
 export async function extractOriginal(filename,bytes,signal){
   const ext=extname(filename).toLowerCase()
-  let rows=[]
   if(!bytes.length)return {quality:'empty',chunks:[]}
+  let rows
   if(ext==='.docx'||ext==='.xlsx')rows=office(bytes,ext)
-  else if(ext==='.pdf'){
-    // PDF.js 缓存在 globalThis 的 worker 可能属于另一个版本，且其按需加载的
-    // @napi-rs/canvas 原生模块在 Windows worker_threads 退出时会触发 0xC0000005；
-    // 改用独立子进程 fork 隔离每次读取，兼保 globalThis 与原生崩溃隔离。
-    signal?.throwIfAborted()
-    const override=process.env.JUSCITE_KS_NODE
-    const execPath=typeof override==='string'&&override.trim()&&existsSync(override.trim())?override.trim():process.execPath
-    rows=await new Promise((resolve,reject)=>{
-      let settled=false
-      const child=fork(fileURLToPath(new URL('./pdf-source-worker.mjs',import.meta.url)),[],{
-        execPath,
-        execArgv:[],
-        env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},
-        stdio:['ignore','ignore','ignore','ipc'],
-        serialization:'advanced',
-        windowsHide:true
-      })
-      const finish=(fn,value)=>{if(settled)return;settled=true;signal?.removeEventListener('abort',abort);fn(value)}
-      const abort=()=>{finish(reject,signal.reason);child.kill()}
-      signal?.addEventListener('abort',abort,{once:true})
-      child.once('message',msg=>{
-        if(msg&&msg.ok)finish(resolve,msg.rows)
-        else finish(reject,Error(msg?.message||'pdf_worker_failed'))
-      })
-      child.once('error',err=>finish(reject,err))
-      child.once('exit',(code,sig)=>finish(reject,Error('pdf_worker_exited: '+(code??sig))))
-      child.send(bytes,err=>{if(err)finish(reject,err)})
-    })
-  }else if(['.txt','.md','.markdown','.csv'].includes(ext)){
-    let text,encoding='utf-8'
-    try{text=new TextDecoder(encoding,{fatal:true}).decode(bytes)}
-    catch(error){
-      if(error.code!=='ERR_ENCODING_INVALID_ENCODED_DATA')throw error
-      encoding='gb18030'
-      text=new TextDecoder(encoding,{fatal:true}).decode(bytes)
-    }
-    let offset=0
-    for(const [i,line] of text.split('\n').entries()){
-      rows.push({text:line.replace(/\r$/,''),story:'body',paragraph:i,encoding,offset})
-      offset+=line.length+1
-    }
-  }else return {quality:'unsupported',chunks:[]}
+  else if(ext==='.pdf')rows=await extractPdfRows(bytes,signal)
+  else if(['.txt','.md','.markdown','.csv'].includes(ext))rows=decodeTextRows(bytes)
+  else return {quality:'unsupported',chunks:[]}
   const chunks=[],heads=new Map()
   let offset=0
   for(const [i,row] of buildSectionPaths(rows).entries()){

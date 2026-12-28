@@ -1,11 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from 'react'
 import type { ChatBlock } from '../../agent/types'
 
-/** Threshold (px) from the top of the scroll container that triggers
- * auto-loading earlier turns. */
 const TOP_LOAD_TRIGGER_PX = 120
-/** Distance (px) from the bottom within which the timeline is considered
- * "stuck to bottom" and will snap-scroll on new content. */
 const STICK_TO_BOTTOM_PX = 96
 
 type UseTimelineScrollOptions = {
@@ -16,8 +12,15 @@ type UseTimelineScrollOptions = {
   autoCollapseThreshold: number
   totalTurns: number
   busy: boolean
-  /** Triggers stick-to-bottom snap scroll. */
   scrollDeps: { blocks: ChatBlock[]; live: string; liveReasoning: string }
+}
+
+type TimelineScrollRefs = {
+  stickToBottomRef: MutableRefObject<boolean>
+  historyExpansionRequestedRef: MutableRefObject<boolean>
+  pendingPrependRef: MutableRefObject<{ scrollHeight: number; scrollTop: number } | null>
+  prependInFlightRef: MutableRefObject<boolean>
+  scrollFrameRef: MutableRefObject<number | null>
 }
 
 export type UseTimelineScrollResult = {
@@ -48,181 +51,161 @@ export function deriveTimelineVisibleTurnCount({
   return latestPageCount
 }
 
-/**
- * Owns the timeline scroll behaviour: stick-to-bottom snap scroll,
- * earlier-turns lazy loading, and prepend-position preservation. Pulled
- * out of `MessageTimeline` so the component body can stay focused on
- * rendering.
- */
-export function useTimelineScroll({
-  containerRef,
-  endRef,
-  activeThreadId,
-  pageSize,
-  autoCollapseThreshold,
-  totalTurns,
-  busy,
-  scrollDeps
-}: UseTimelineScrollOptions): UseTimelineScrollResult {
-  const { blocks, live, liveReasoning } = scrollDeps
-  const shouldCollapseHistory = totalTurns > autoCollapseThreshold
-  const [visibleTurnCount, setVisibleTurnCount] = useState(() =>
-    deriveTimelineVisibleTurnCount({
-      currentVisibleTurnCount: 0,
-      totalTurns,
-      pageSize,
-      shouldCollapseHistory,
-      historyExpansionRequested: false
-    })
-  )
-  const hiddenTurnCount = Math.max(0, totalTurns - visibleTurnCount)
-
+function useTimelineScrollRefs(): TimelineScrollRefs {
   const stickToBottomRef = useRef(true)
   const historyExpansionRequestedRef = useRef(false)
   const pendingPrependRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
   const prependInFlightRef = useRef(false)
   const scrollFrameRef = useRef<number | null>(null)
+  return useRef<TimelineScrollRefs>({
+    stickToBottomRef,
+    historyExpansionRequestedRef,
+    pendingPrependRef,
+    prependInFlightRef,
+    scrollFrameRef
+  }).current
+}
 
-  const loadEarlierTurns = useCallback(
-    (options?: { userInitiated?: boolean }): void => {
-      if (hiddenTurnCount === 0 || prependInFlightRef.current) return
-      if (options?.userInitiated) {
-        historyExpansionRequestedRef.current = true
-      }
-      const el = containerRef.current
-      if (el) {
-        pendingPrependRef.current = {
-          scrollHeight: el.scrollHeight,
-          scrollTop: el.scrollTop
-        }
-      }
-      prependInFlightRef.current = true
-      setVisibleTurnCount((count) => Math.min(totalTurns, count + pageSize))
-    },
-    [containerRef, hiddenTurnCount, pageSize, totalTurns]
-  )
-
-  const collapseEarlierTurns = useCallback((): void => {
-    historyExpansionRequestedRef.current = false
-    setVisibleTurnCount(pageSize)
-  }, [pageSize])
-
-  // Scroll listener: tracks stick-to-bottom + triggers lazy load.
+function useTimelineViewportEffects(
+  containerRef: RefObject<HTMLDivElement | null>,
+  endRef: RefObject<HTMLDivElement | null>,
+  scrollDeps: UseTimelineScrollOptions['scrollDeps'],
+  hiddenTurnCount: number,
+  loadEarlierTurns: UseTimelineScrollResult['loadEarlierTurns'],
+  refs: TimelineScrollRefs
+): void {
+  const { blocks, live, liveReasoning } = scrollDeps
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
     const onScroll = (): void => {
       const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-      stickToBottomRef.current = distanceToBottom < STICK_TO_BOTTOM_PX
-      if (hiddenTurnCount > 0 && el.scrollTop <= TOP_LOAD_TRIGGER_PX) {
-        loadEarlierTurns({ userInitiated: true })
-      }
+      refs.stickToBottomRef.current = distanceToBottom < STICK_TO_BOTTOM_PX
+      if (hiddenTurnCount > 0 && el.scrollTop <= TOP_LOAD_TRIGGER_PX) loadEarlierTurns({ userInitiated: true })
     }
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
-  }, [containerRef, hiddenTurnCount, loadEarlierTurns])
+  }, [containerRef, hiddenTurnCount, loadEarlierTurns, refs.stickToBottomRef])
 
-  // Snap to bottom when content changes, but only if the user was
-  // already at the bottom.
   useEffect(() => {
-    if (!stickToBottomRef.current) return
-    if (scrollFrameRef.current !== null) {
-      window.cancelAnimationFrame(scrollFrameRef.current)
-    }
-    scrollFrameRef.current = window.requestAnimationFrame(() => {
-      scrollFrameRef.current = null
-      endRef.current?.scrollIntoView({
-        behavior: 'auto',
-        block: 'end'
-      })
+    if (!refs.stickToBottomRef.current) return
+    if (refs.scrollFrameRef.current !== null) window.cancelAnimationFrame(refs.scrollFrameRef.current)
+    refs.scrollFrameRef.current = window.requestAnimationFrame(() => {
+      refs.scrollFrameRef.current = null
+      endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
     })
-  }, [blocks, endRef, live, liveReasoning])
+  }, [blocks, endRef, live, liveReasoning, refs.scrollFrameRef, refs.stickToBottomRef])
+}
 
-  // Hard reset on thread switch.
+function useTimelineResetAndCleanup(
+  activeThreadId: string | null,
+  endRef: RefObject<HTMLDivElement | null>,
+  refs: TimelineScrollRefs
+): void {
   useEffect(() => {
-    stickToBottomRef.current = true
-    historyExpansionRequestedRef.current = false
-    pendingPrependRef.current = null
-    prependInFlightRef.current = false
-    if (scrollFrameRef.current !== null) {
-      window.cancelAnimationFrame(scrollFrameRef.current)
-      scrollFrameRef.current = null
+    refs.stickToBottomRef.current = true
+    refs.historyExpansionRequestedRef.current = false
+    refs.pendingPrependRef.current = null
+    refs.prependInFlightRef.current = false
+    if (refs.scrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(refs.scrollFrameRef.current)
+      refs.scrollFrameRef.current = null
     }
     endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
-  }, [activeThreadId, endRef])
+  }, [activeThreadId, endRef, refs])
 
-  // Cleanup any pending rAF on unmount.
   useEffect(
     () => () => {
-      if (scrollFrameRef.current !== null) {
-        window.cancelAnimationFrame(scrollFrameRef.current)
-      }
+      if (refs.scrollFrameRef.current !== null) window.cancelAnimationFrame(refs.scrollFrameRef.current)
     },
-    []
+    [refs.scrollFrameRef]
   )
+}
 
-  // Re-derive visible count when the thread / collapse flag / total
-  // turns change.
-  useEffect(() => {
-    setVisibleTurnCount((count) =>
-      deriveTimelineVisibleTurnCount({
-        currentVisibleTurnCount: count,
-        totalTurns,
-        pageSize,
-        shouldCollapseHistory,
-        historyExpansionRequested: historyExpansionRequestedRef.current
-      })
-    )
-  }, [activeThreadId, pageSize, shouldCollapseHistory, totalTurns])
+function useTimelineVisibleCountSync(
+  opts: { activeThreadId: string | null; pageSize: number; shouldCollapseHistory: boolean; totalTurns: number; busy: boolean },
+  historyExpansionRequestedRef: MutableRefObject<boolean>,
+  setVisibleTurnCount: Dispatch<SetStateAction<number>>
+): void {
+  const { activeThreadId, pageSize, shouldCollapseHistory, totalTurns, busy } = opts
+  const syncCount = useCallback(
+    () =>
+      setVisibleTurnCount((count) =>
+        deriveTimelineVisibleTurnCount({
+          currentVisibleTurnCount: count,
+          totalTurns,
+          pageSize,
+          shouldCollapseHistory,
+          historyExpansionRequested: historyExpansionRequestedRef.current
+        })
+      ),
+    [historyExpansionRequestedRef, pageSize, setVisibleTurnCount, shouldCollapseHistory, totalTurns]
+  )
+  useEffect(() => { syncCount() }, [activeThreadId, syncCount])
+  useEffect(() => { if (busy) syncCount() }, [busy, syncCount])
+}
 
-  // While a turn is running, keep the latest page visible without
-  // mounting every historical turn. Expanding all history during SSE
-  // streaming can repaint long conversations and make the viewport look
-  // like it scrolled through the whole thread.
+function useTimelinePrependEffects(
+  containerRef: RefObject<HTMLDivElement | null>,
+  visibleTurnCount: number,
+  hiddenTurnCount: number,
+  loadEarlierTurns: UseTimelineScrollResult['loadEarlierTurns'],
+  refs: TimelineScrollRefs
+): void {
   useEffect(() => {
-    if (!busy) return
-    setVisibleTurnCount((count) =>
-      deriveTimelineVisibleTurnCount({
-        currentVisibleTurnCount: count,
-        totalTurns,
-        pageSize,
-        shouldCollapseHistory,
-        historyExpansionRequested: historyExpansionRequestedRef.current
-      })
-    )
-  }, [busy, pageSize, shouldCollapseHistory, totalTurns])
-
-  // After a prepend, restore scroll position so the user's viewport
-  // doesn't jump.
-  useEffect(() => {
-    const snapshot = pendingPrependRef.current
+    const snapshot = refs.pendingPrependRef.current
     const el = containerRef.current
     if (!snapshot || !el) return
-
-    pendingPrependRef.current = null
-    prependInFlightRef.current = false
-
+    refs.pendingPrependRef.current = null
+    refs.prependInFlightRef.current = false
     requestAnimationFrame(() => {
       const addedHeight = el.scrollHeight - snapshot.scrollHeight
       el.scrollTop = snapshot.scrollTop + Math.max(0, addedHeight)
     })
-  }, [containerRef, visibleTurnCount])
+  }, [containerRef, refs.pendingPrependRef, refs.prependInFlightRef, visibleTurnCount])
 
-  // If the user explicitly asked to expand history and the container
-  // still has room, keep loading earlier turns until it overflows.
   useEffect(() => {
     const el = containerRef.current
-    if (!el || hiddenTurnCount === 0 || prependInFlightRef.current) return
-    if (!historyExpansionRequestedRef.current) return
-    if (el.scrollHeight <= el.clientHeight + TOP_LOAD_TRIGGER_PX) {
-      loadEarlierTurns()
-    }
-  }, [containerRef, hiddenTurnCount, loadEarlierTurns, visibleTurnCount])
+    if (!el || hiddenTurnCount === 0 || refs.prependInFlightRef.current || !refs.historyExpansionRequestedRef.current) return
+    if (el.scrollHeight <= el.clientHeight + TOP_LOAD_TRIGGER_PX) loadEarlierTurns()
+  }, [containerRef, hiddenTurnCount, loadEarlierTurns, refs.historyExpansionRequestedRef, refs.prependInFlightRef, visibleTurnCount])
+}
 
-  return {
-    visibleTurnCount,
-    hiddenTurnCount,
-    loadEarlierTurns,
-    collapseEarlierTurns
-  }
+export function useTimelineScroll(opts: UseTimelineScrollOptions): UseTimelineScrollResult {
+  const { containerRef, endRef, activeThreadId, pageSize, autoCollapseThreshold, totalTurns, busy, scrollDeps } = opts
+  const shouldCollapseHistory = totalTurns > autoCollapseThreshold
+  const [visibleTurnCount, setVisibleTurnCount] = useState(() =>
+    deriveTimelineVisibleTurnCount({
+      currentVisibleTurnCount: 0, totalTurns, pageSize, shouldCollapseHistory, historyExpansionRequested: false
+    })
+  )
+  const hiddenTurnCount = Math.max(0, totalTurns - visibleTurnCount)
+  const refs = useTimelineScrollRefs()
+
+  const loadEarlierTurns = useCallback(
+    (options?: { userInitiated?: boolean }): void => {
+      if (hiddenTurnCount === 0 || refs.prependInFlightRef.current) return
+      if (options?.userInitiated) refs.historyExpansionRequestedRef.current = true
+      const el = containerRef.current
+      if (el) refs.pendingPrependRef.current = { scrollHeight: el.scrollHeight, scrollTop: el.scrollTop }
+      refs.prependInFlightRef.current = true
+      setVisibleTurnCount((count) => Math.min(totalTurns, count + pageSize))
+    },
+    [containerRef, hiddenTurnCount, pageSize, refs, totalTurns]
+  )
+  const collapseEarlierTurns = useCallback((): void => {
+    refs.historyExpansionRequestedRef.current = false
+    setVisibleTurnCount(pageSize)
+  }, [pageSize, refs])
+
+  useTimelineViewportEffects(containerRef, endRef, scrollDeps, hiddenTurnCount, loadEarlierTurns, refs)
+  useTimelineResetAndCleanup(activeThreadId, endRef, refs)
+  useTimelineVisibleCountSync(
+    { activeThreadId, pageSize, shouldCollapseHistory, totalTurns, busy },
+    refs.historyExpansionRequestedRef,
+    setVisibleTurnCount
+  )
+  useTimelinePrependEffects(containerRef, visibleTurnCount, hiddenTurnCount, loadEarlierTurns, refs)
+
+  return { visibleTurnCount, hiddenTurnCount, loadEarlierTurns, collapseEarlierTurns }
 }

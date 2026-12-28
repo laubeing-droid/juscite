@@ -217,7 +217,8 @@ export class SkillsCatalog {
     const terminalId = slug(skillId.split(':').filter(Boolean).at(-1) ?? '')
     return this.skills.find((c) => (includeDisabled || c.enabled !== false)
       && (allowManaged || !c.id.startsWith(MANAGED_METHOD_PREFIX))
-      && (c.id === normalized || c.id === skillId || (terminalId.length > 0 && c.id === terminalId)))
+      && (c.id === normalized || c.id === skillId || (terminalId.length > 0 && c.id === terminalId)
+        || c.aliases?.includes(normalized) || c.aliases?.includes(skillId)))
   }
 
   instructionsOf(skill, activation = DEFAULT_INSTRUCTION_SEARCH) {

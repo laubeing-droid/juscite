@@ -3,7 +3,7 @@ import type { ChatBlock, ToolBlock } from '../../agent/types'
 import {
   extractDiffFilePath,
   extractUnifiedDiffText,
-  formatFilePathForDisplay,
+  formatFilePathForDisplay
 } from '../../lib/diff-stats'
 import {
   findTrailingAssistantContentStart,
@@ -37,18 +37,70 @@ function isSubstantiveAssistantContent(text: string): boolean {
   return value.length >= 160 && listRows >= 3
 }
 
-/**
- * Pure derivation of a turn's three view slices:
- *  - `processBlocks`: chronological reasoning/tool/compaction/approval
- *    trace, including in-flight assistant output while a turn is processing.
- *  - `assistantContentBlocks`: assistant content that should render as the
- *    visible message body once it is no longer part of the active work timeline.
- *  - `turnFileChanges`: successful file_change tool blocks whose detail
- *    is a unified diff, with paths normalised for display.
- *
- * Pulled out of `MessageTurn` so the derivation is testable in isolation
- * and the component body stays focused on rendering.
- */
+function classifyTurnBlocks(turn: Turn, isProcessing: boolean) {
+  const processBlocks: ChatBlock[] = []
+  const assistantContentBlocks: TurnAssistantBlock[] = []
+  let latestAssistantContentBlock: TurnAssistantBlock | null = null
+  const trailingStart = isProcessing ? turn.blocks.length : findTrailingAssistantContentStart(turn.blocks)
+
+  for (const [index, block] of turn.blocks.entries()) {
+    if (block.kind === 'assistant') {
+      const body = citationBody(turn.blocks, block.text)
+      const split = splitThink(body.text)
+      if (split.think) processBlocks.push({ kind: 'reasoning', id: `${block.id}-think`, text: split.think })
+      if (split.content.trim()) {
+        const contentBlock: TurnAssistantBlock = { ...block, ...body, text: split.content }
+        latestAssistantContentBlock = contentBlock
+        if (!isProcessing && (index >= trailingStart || isSubstantiveAssistantContent(contentBlock.text))) {
+          assistantContentBlocks.push(contentBlock)
+        } else {
+          processBlocks.push(contentBlock)
+        }
+      }
+      continue
+    }
+    if (isProcessBlock(block)) processBlocks.push(block)
+  }
+  return { processBlocks, assistantContentBlocks, latestAssistantContentBlock }
+}
+
+function appendLiveBlocks(
+  blocks: ChatBlock[],
+  isProcessing: boolean,
+  liveProcessText: string,
+  liveContent: string,
+  latestAssistant: TurnAssistantBlock | null,
+  processBlocks: ChatBlock[]
+): void {
+  if (liveProcessText.trim()) {
+    processBlocks.push({ kind: 'reasoning', id: 'live-reasoning', text: liveProcessText })
+  }
+  if (!isProcessing || !liveContent.trim()) return
+  const liveText = liveContent.trim()
+  const latestText = latestAssistant?.text.trim() ?? ''
+  if (liveText !== latestText) {
+    processBlocks.push({
+      kind: 'assistant',
+      id: 'live-assistant',
+      ...citationBody(blocks, liveContent)
+    } satisfies TurnAssistantBlock)
+  }
+}
+
+function collectTurnFileChanges(blocks: ChatBlock[], isProcessing: boolean, workspaceRoot: string): ToolBlock[] {
+  if (isProcessing) return []
+  return blocks.flatMap((block): ToolBlock[] => {
+    if (!(block.kind === 'tool' && block.toolKind === 'file_change' && block.status === 'success')) return []
+    const detailText = extractUnifiedDiffText(block.detail)
+    if (!detailText) return []
+    const resolvedFilePath = formatFilePathForDisplay(
+      extractDiffFilePath(detailText, block.filePath),
+      workspaceRoot
+    )
+    return resolvedFilePath ? [{ ...block, detail: detailText, filePath: resolvedFilePath }] : []
+  })
+}
+
 export function deriveTurnSections({
   turn,
   isProcessing,
@@ -56,86 +108,18 @@ export function deriveTurnSections({
   liveContent,
   workspaceRoot
 }: DeriveTurnSectionsInput): TurnSections {
-  const processBlocks: ChatBlock[] = []
-  const assistantContentBlocks: TurnAssistantBlock[] = []
-  let latestAssistantContentBlock: TurnAssistantBlock | null = null
-  const trailingAssistantContentStart = isProcessing
-    ? turn.blocks.length
-    : findTrailingAssistantContentStart(turn.blocks)
-
-  for (const [index, block] of turn.blocks.entries()) {
-    if (block.kind === 'assistant') {
-      const body = citationBody(turn.blocks, block.text)
-      const split = splitThink(body.text)
-      if (split.think) {
-        processBlocks.push({ kind: 'reasoning', id: `${block.id}-think`, text: split.think })
-      }
-      if (split.content.trim()) {
-        const contentBlock: TurnAssistantBlock = { ...block, ...body, text: split.content }
-        latestAssistantContentBlock = contentBlock
-        if (isProcessing) {
-          processBlocks.push(contentBlock)
-        } else if (
-          index >= trailingAssistantContentStart ||
-          isSubstantiveAssistantContent(contentBlock.text)
-        ) {
-          assistantContentBlocks.push(contentBlock)
-        } else {
-          // Short progress prose is still visible data. Keep it in the
-          // collapsible process timeline instead of silently dropping it.
-          processBlocks.push(contentBlock)
-        }
-      }
-      continue
-    }
-    if (isProcessBlock(block)) {
-      processBlocks.push(block)
-    }
-  }
-
+  const { processBlocks, assistantContentBlocks, latestAssistantContentBlock } = classifyTurnBlocks(
+    turn,
+    isProcessing
+  )
   if (!isProcessing && assistantContentBlocks.length === 0 && latestAssistantContentBlock) {
     assistantContentBlocks.push(latestAssistantContentBlock)
-    const processIndex = processBlocks.findIndex(
+    const idx = processBlocks.findIndex(
       (block) => block.kind === 'assistant' && block.id === latestAssistantContentBlock.id
     )
-    if (processIndex >= 0) processBlocks.splice(processIndex, 1)
+    if (idx >= 0) processBlocks.splice(idx, 1)
   }
-
-  if (liveProcessText.trim()) {
-    processBlocks.push({ kind: 'reasoning', id: 'live-reasoning', text: liveProcessText })
-  }
-  if (isProcessing && liveContent.trim()) {
-    const liveText = liveContent.trim()
-    const latestText = latestAssistantContentBlock?.text.trim() ?? ''
-    if (liveText !== latestText) {
-      processBlocks.push({
-        kind: 'assistant',
-        id: 'live-assistant',
-        ...citationBody(turn.blocks,liveContent)
-      } satisfies TurnAssistantBlock)
-    }
-  }
-
-  const turnFileChanges: ToolBlock[] = isProcessing
-    ? []
-    : turn.blocks.flatMap((block): ToolBlock[] => {
-        if (
-          !(block.kind === 'tool' && block.toolKind === 'file_change' && block.status === 'success')
-        ) {
-          return []
-        }
-
-        const detailText = extractUnifiedDiffText(block.detail)
-        if (!detailText) return []
-
-        const resolvedFilePath = formatFilePathForDisplay(
-          extractDiffFilePath(detailText, block.filePath),
-          workspaceRoot
-        )
-        if (!resolvedFilePath) return []
-
-        return [{ ...block, detail: detailText, filePath: resolvedFilePath }]
-      })
-
+  appendLiveBlocks(turn.blocks, isProcessing, liveProcessText, liveContent, latestAssistantContentBlock, processBlocks)
+  const turnFileChanges = collectTurnFileChanges(turn.blocks, isProcessing, workspaceRoot)
   return { processBlocks, assistantContentBlocks, turnFileChanges }
 }

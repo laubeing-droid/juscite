@@ -172,6 +172,8 @@ export function summaryOf(skill) {
     },
     allowedTools: [...skill.allowedTools],
     priority: skill.priority,
+    ...(skill.variants?.length ? { variants: skill.variants } : {}),
+    ...(skill.aliases?.length ? { aliases: [...skill.aliases] } : {}),
   }
 }
 
