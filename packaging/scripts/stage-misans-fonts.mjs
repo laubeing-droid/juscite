@@ -14,7 +14,7 @@ const run = (command, args) => {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('font_stage_failed: ' + command + ' exit ' + result.status);
 };
-const download = (url, file) => run('curl.exe', ['--proxy', 'http://127.0.0.1:10808', '--fail', '--silent', '--show-error', '--max-time', '120', '--output', file, url]);
+const download = (url, file) => run('curl.exe', ['--retry', '3', '--retry-all-errors', '--fail', '--silent', '--show-error', '--max-time', '120', '--output', file, url]);
 mkdirSync(cache, { recursive: true }); mkdirSync(target, { recursive: true });
 for (const asset of lock.assets) {
   const file = join(target, asset.file);

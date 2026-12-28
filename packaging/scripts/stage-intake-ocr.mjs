@@ -22,7 +22,7 @@ const wheels=lock.wheels.map(wheel=>{
 })
 function download(source,file,digest){
  mkdirSync(dirname(file),{recursive:true})
- if(!existsSync(file))run('curl.exe',['--location','--proxy','http://127.0.0.1:10808','--fail','--silent','--show-error','--max-time','180','--output',file,source])
+ if(!existsSync(file))run('curl.exe',['--location','--retry','3','--retry-all-errors','--fail','--silent','--show-error','--max-time','180','--output',file,source])
  if(digest&&sha(file)!==digest)throw Error('upstream digest mismatch: '+basename(file))
 }
 async function untar(archive,target,patterns){

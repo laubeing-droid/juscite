@@ -19,7 +19,7 @@ const run = (command, args) => {
 if (!existsSync(join(donor, 'node.exe')) || !existsSync(join(donor, 'LICENSE'))) {
   mkdirSync(cache, { recursive: true });
   const name = `node-v${lock.version}-${lock.platform}`, archive = join(cache, name + '.zip');
-  if (!existsSync(archive)) run('curl.exe', ['--proxy', 'http://127.0.0.1:10808', '--fail', '--silent', '--show-error', '--max-time', '120', '--output', archive, lock.source]);
+  if (!existsSync(archive)) run('curl.exe', ['--retry', '3', '--retry-all-errors', '--fail', '--silent', '--show-error', '--max-time', '120', '--output', archive, lock.source]);
   if (sha(archive) !== lock.archiveSha256) throw new Error('node_runtime_archive_mismatch');
   const extracted = join(cache, 'extracted');
   run('C:/Program Files/7-Zip/7z.exe', ['x', archive, name + '/node.exe', name + '/LICENSE', '-o' + extracted, '-y']);
