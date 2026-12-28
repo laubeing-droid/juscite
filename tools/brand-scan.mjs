@@ -250,6 +250,7 @@ function scanAsar(relPath, absPath) {
 // ---------- tree walk ----------
 let filesScanned = 0;
 let asarScanned = 0;
+const skippedLarge = [];
 (function walk(dir, rel) {
   for (const name of readdirSync(dir)) {
     const abs = join(dir, name);
@@ -268,6 +269,12 @@ let asarScanned = 0;
     if (ext === ASAR_EXT) {
       asarScanned++;
       scanAsar(relPath, abs);
+      continue;
+    }
+    const fileBytes = statSync(abs).size;
+    const MAX_SCAN_BYTES = 256 * 1024 * 1024;
+    if (fileBytes > MAX_SCAN_BYTES) {
+      skippedLarge.push({ file: relPath, bytes: fileBytes });
       continue;
     }
     if (!TEXT_EXT.has(ext)) {
@@ -289,7 +296,8 @@ let asarScanned = 0;
 // ---------- report ----------
 const byKind = {};
 for (const v of violations) byKind[v.kind] = (byKind[v.kind] ?? 0) + 1;
-console.log(`scanned files=${filesScanned} asar-archives=${asarScanned}`);
+console.log(`scanned files=${filesScanned} asar-archives=${asarScanned} skipped-large=${skippedLarge.length}`);
+for (const s of skippedLarge) console.log(`[SKIP-LARGE] ${s.file} (${s.bytes} bytes > 256 MiB limit; NOT scanned)`);
 if (Object.keys(byKind).length) console.log('violations by kind:', JSON.stringify(byKind));
 for (const v of violations.slice(0, 50)) {
   console.log(`[VIOLATION][${v.kind}] ${v.file} :: ${v.word} :: ${v.ctx}`);
