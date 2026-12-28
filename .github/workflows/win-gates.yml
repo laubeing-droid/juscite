@@ -224,7 +224,7 @@ jobs:
           & taskkill.exe /IM Juscite.exe /T /F 2>&1 | Out-Null
           Start-Sleep -Seconds 3
           # Same-version overwrite install over an existing install (true N-1 -> N upgrade is NOT_RUN: no previous release installer exists).
-          $i2 = Invoke-InstallerStep 'nsis overwrite-upgrade' $setup "/S /D=$dir" 900
+          $i2 = Invoke-InstallerStep 'nsis overwrite-upgrade' $setup "/S --updated /D=$dir" 900
           if ($i2.TimedOut) {
             Add-CiResult 'nsis overwrite-upgrade + cold-start' 'FAIL' $i2.Seconds "install_timeout active=$($i2.Active)"
           } else {

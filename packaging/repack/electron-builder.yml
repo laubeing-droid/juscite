@@ -25,4 +25,5 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  include: installer.nsh
   artifactName: Juscite-Setup-${version}-${arch}.${ext}
