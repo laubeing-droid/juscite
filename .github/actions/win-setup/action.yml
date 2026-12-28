@@ -205,8 +205,8 @@ runs:
           $timeDst = Join-Path $warmRoot 'schedule-time-lock'
           if (Test-Path -LiteralPath $timeDst) { Remove-Item -Recurse -Force -LiteralPath $timeDst }
           New-Item -ItemType Directory -Force -Path $timeDst | Out-Null
-          $lockObj = Get-Content -Raw -Encoding UTF8 -LiteralPath $timeLockPath | ConvertFrom-Json
-          $lockObj.packages.'' | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $timeDst 'package.json')
+          $lockObj = Get-Content -Raw -Encoding UTF8 -LiteralPath $timeLockPath | ConvertFrom-Json -AsHashtable
+          $lockObj['packages'][''] | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $timeDst 'package.json')
           Copy-Item -LiteralPath $timeLockPath -Destination (Join-Path $timeDst 'package-lock.json') -Force
           Write-Host 'Warming npm cache from packaging/scripts/schedule-time-lock.json'
           & npm.cmd --prefix $timeDst ci --omit=dev --no-bin-links --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/npm-plugin-warm.log -Append
