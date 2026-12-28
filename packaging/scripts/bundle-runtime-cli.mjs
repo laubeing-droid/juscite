@@ -15,7 +15,11 @@ const esbuild = createRequire(new URL('../../shell-source/package.json', import.
 // import.meta.url 定位 sibling 文件 sandbox_executor.py（external-sandbox 执行体，
 // ADR 0001）；静态身份解析、无动态加载；juscite 整树在 unpack glob 内，打包态执行体
 // 为盘上实文件，改写锚点语义（../dist/tools/）与 sibling 查找兼容，准予改写。
-const META_MODULES = new Set(['cli/serve-entry.js', 'host/dsh/host.js', 'knowledge/text-extractor.js', 'mcp/pkulaw-fallback-auth.js', 'modules/support-diagnostics.js', 'tools/local-command.js']);
+// Stage 4 split & S2-C8 review (2026-12-28): cli/serve-config.js (split from
+// cli/serve-entry.js), host/dsh/staging.js (split from host/dsh/host.js), and
+// mcp/bundled-stdio-rewrite.js (sibling MCP server entry lookup) use static
+// import.meta.url / import.meta.dirname anchors identical to their parent modules.
+const META_MODULES = new Set(['cli/serve-entry.js', 'cli/serve-config.js', 'host/dsh/host.js', 'host/dsh/staging.js', 'knowledge/text-extractor.js', 'mcp/bundled-stdio-rewrite.js', 'mcp/pkulaw-fallback-auth.js', 'modules/support-diagnostics.js', 'tools/local-command.js']);
 
 /** Also accepts a temporary runtimeBuild/cli input and sibling bundle outfile.
  * write:false computes the exact same bytes without refreshing an installed artifact.
@@ -34,7 +38,7 @@ export async function bundleRuntimeCli({ entryPoint, outfile, write = true }) {
         let contents = readFileSync(path, 'utf8');
         if (contents.includes('import.meta.url') || contents.includes('import.meta.dirname')) {
           if (!META_MODULES.has(module)) throw new Error(`unreviewed runtime boot import.meta anchor: ${module}`);
-          if (contents.includes('import.meta.dirname') && module !== 'cli/serve-entry.js') throw new Error(`unreviewed runtime boot dirname: ${module}`);
+          if (contents.includes('import.meta.dirname') && module !== 'cli/serve-entry.js' && module !== 'cli/serve-config.js') throw new Error(`unreviewed runtime boot dirname: ${module}`);
           const logical = './' + relative(dirname(outfile), path).replaceAll('\\', '/');
           // The CLI already imports dirname/fileURLToPath. Resolve every meta anchor from
           // its original dist module, even when this bundle lives beside dist.
