@@ -194,5 +194,9 @@ runs:
           Copy-Item -LiteralPath (Join-Path $src 'package-lock.json') -Destination $dst -Force
           Write-Host "Warming npm cache from $rel"
           & npm.cmd --prefix $dst ci --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/npm-plugin-warm.log -Append
-          if ($LASTEXITCODE -ne 0) { throw "npm cache warm failed for $rel (exit $LASTEXITCODE)" }
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "WARN: npm ci failed for $rel (lockfile drift?), warming via npm install --ignore-scripts"
+            & npm.cmd --prefix $dst install --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/npm-plugin-warm.log -Append
+            if ($LASTEXITCODE -ne 0) { throw "npm cache warm failed for $rel (exit $LASTEXITCODE)" }
+          }
         }
