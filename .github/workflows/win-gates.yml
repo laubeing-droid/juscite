@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: win-gates-${{ github.ref }}
+  group: win-gates-${{ github.ref }}-${{ inputs.tier || 'push' }}
   cancel-in-progress: true
 
 jobs:
@@ -134,7 +134,11 @@ jobs:
           if (-not (Test-Path -LiteralPath $yml)) {
             @('provider: generic', 'url: https://example.invalid/updates', 'updaterCacheDirName: juscite-updater') | Set-Content -Encoding UTF8 $yml
           }
-          Write-Host 'cold packaging tree bootstrapped'
+          $rtNm = Join-Path $repo 'runtime\node_modules'
+          $faceNm = Join-Path $asarSrc 'juscite\node_modules'
+          & robocopy.exe $rtNm $faceNm /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy runtime/node_modules failed: exit $LASTEXITCODE" }
+          Write-Host 'cold packaging tree bootstrapped (face node_modules seeded from runtime/node_modules)'
 
       - name: Packaging chain (tools/gate.ps1 -Steps all) and verify.ps1
         run: |
