@@ -84,9 +84,13 @@ console.log('I1) feature-checklist ✔ 行 → 探针证据');
   // 2026-12-03 业主裁：verify.ps1 -TestRun 分支（会搬移/删除真实 %APPDATA%\Juscite 并
   // 按进程名强杀）连同其专用守卫 probe-b9-verify.mjs 一并删除；壳侧 ✔ 行的证据锚改为
   // 锚行文字 + VERIFICATION.md 在位，不再依赖已删文件。
+  const internalVerifExists = existsSync(join(ROOT, 'docs', 'internal', 'VERIFICATION.md'));
+  if (B9_DELIVERY_SKIP && !internalVerifExists) {
+    skip('I1/internal-verification', 'docs/internal/VERIFICATION.md 缺位（public 仓 denyPaths 排除；改以 feature-checklist 锚行与 docs/verification.md 守卫）');
+  }
   const hasAnchor =
     text.includes('[壳]/[资源] 行 ✔ 的证据锚') &&
-    existsSync(join(ROOT, 'docs', 'internal', 'VERIFICATION.md'));
+    (internalVerifExists || (B9_DELIVERY_SKIP && existsSync(join(ROOT, 'docs', 'verification.md'))));
   const ANCHOR_ELIGIBLE = new Set(['E', 'G', 'H', 'I', 'J', 'L']); // [壳]/[资源] 侧章节
   let sec = null;
   let viaProbe = 0;
@@ -183,23 +187,37 @@ let recount = null;
 // ---------------------------------------------------------------- I5 交付数字三账互核
 console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
 {
-  // 分发产物在位
-  for (const f of ['packaging/out/dist/Juscite-Setup-0.9.0-x64.exe', 'packaging/out/dist/Juscite-0.9.0-win-x64.zip']) {
-    check(`I5/dist`, `${f} 在位`, existsSync(join(ROOT, f)));
+  const distDirExists = existsSync(join(ROOT, 'packaging/out/dist'));
+  if (B9_DELIVERY_SKIP && !distDirExists) {
+    skip('I5/dist', 'packaging/out/dist 分发产物缺位（gitignored 交付暂存区未出包）');
+  } else {
+    // 分发产物在位
+    for (const f of ['packaging/out/dist/Juscite-Setup-0.9.0-x64.exe', 'packaging/out/dist/Juscite-0.9.0-win-x64.zip']) {
+      check(`I5/dist`, `${f} 在位`, existsSync(join(ROOT, f)));
+    }
   }
+  const handoffExists = existsSync(join(ROOT, 'docs/internal/HANDOFF.md'));
+  const verifExists = existsSync(join(ROOT, 'docs/internal/VERIFICATION.md'));
+  const skipDeliveryDocs = B9_DELIVERY_SKIP && (!handoffExists || !verifExists);
+  const handoff = skipDeliveryDocs ? null : read('docs/internal/HANDOFF.md');
   // 哈希基线行数 == HANDOFF 记载
   const hashLines = read('tools/integrity-hashes.txt').split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const handoff = read('docs/internal/HANDOFF.md');
-  const statedN = Number((handoff.match(/(\d+)\s*项关键文件哈希/) ?? [])[1] ?? NaN);
-  check('I5/基线行数', `HANDOFF「${statedN} 项关键文件哈希」== integrity-hashes.txt ${hashLines.length} 行`, statedN === hashLines.length);
+  if (skipDeliveryDocs) {
+    skip('I5/delivery-docs', 'docs/internal/HANDOFF.md / VERIFICATION.md 缺位（public 仓 denyPaths 排除；仅跳过内部交付文档对账子项，GATES_FULL=1 仍严格要求在位）');
+  } else {
+    const statedN = Number((handoff.match(/(\d+)\s*项关键文件哈希/) ?? [])[1] ?? NaN);
+    check('I5/基线行数', `HANDOFF「${statedN} 项关键文件哈希」== integrity-hashes.txt ${hashLines.length} 行`, statedN === hashLines.length);
+  }
   // opencode.exe 历史分发记录三账互核（#165 S4R 2026-11-30：旧生产件要求退役——
   // 历史记录（packaging/hashes==HANDOFF==SPEC 前缀）就地保全互核；盘上在位仅允许
   // 历史批交付树遗留且==历史基线（第 6 步重打包清出），缺位=清退达成）
   const baseline = (read('packaging/hashes/opencode.exe.sha256').match(/^([0-9a-f]{64})\b/m) ?? [])[1];
-  const handoffHash = (handoff.match(/SHA-256 `([0-9a-f]{64})`/) ?? [])[1];
   const specText = read('docs/spec-shim-runtime.md');
   check('I5/基线在位', `packaging/hashes/opencode.exe.sha256（历史分发记录）形状合法`, /^[0-9a-f]{64}$/.test(baseline ?? ''), baseline ?? 'missing');
-  check('I5/HANDOFF一致', `HANDOFF §2 历史哈希 == 历史基线`, handoffHash === baseline, `${handoffHash} vs ${baseline}`);
+  if (!skipDeliveryDocs) {
+    const handoffHash = (handoff.match(/SHA-256 `([0-9a-f]{64})`/) ?? [])[1];
+    check('I5/HANDOFF一致', `HANDOFF §2 历史哈希 == 历史基线`, handoffHash === baseline, `${handoffHash} vs ${baseline}`);
+  }
   check('I5/SPEC一致', `SPEC §10 历史基线前缀在档`, specText.includes((baseline ?? '').slice(0, 8)));
   const exePath = join(ROOT, 'packaging/out/app-dir/resources/app/bin/opencode.exe');
   if (existsSync(exePath)) {
@@ -220,11 +238,13 @@ console.log('I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核');
   const verifyPs1 = read('tools/verify.ps1');
   const expected = [...verifyPs1.matchAll(/Sha256 = '([0-9a-f]{64})'/g)].map((m) => m[1]);
   check('I5/verify锚点数', `verify.ps1 $expectedArtifacts 含 2 条哈希`, expected.length === 2, String(expected.length));
-  const verif = read('docs/internal/VERIFICATION.md');
-  for (const hpx of expected) {
-    check(`I5/VERIF-${hpx.slice(0, 8)}`, `VERIFICATION §7 载同一重锚哈希 ${hpx.slice(0, 12)}…`, verif.includes(hpx));
+  if (!skipDeliveryDocs) {
+    const verif = read('docs/internal/VERIFICATION.md');
+    for (const hpx of expected) {
+      check(`I5/VERIF-${hpx.slice(0, 8)}`, `VERIFICATION §7 载同一重锚哈希 ${hpx.slice(0, 12)}…`, verif.includes(hpx));
+    }
+    check('I5/VERIF-r2节', `VERIFICATION r2 现态节在位`, verif.includes('## 7. r2 现行交付态'));
   }
-  check('I5/VERIF-r2节', `VERIFICATION r2 现态节在位`, verif.includes('## 7. r2 现行交付态'));
 }
 
 // ---------------------------------------------------------------- I6 src↔交付盘一致性（B9-2 复核轮增补）
@@ -254,7 +274,7 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
   }
   const srcDist = srcDistGlobal;
   const shipRoot = join(ROOT, 'packaging/out/app-dir/resources/app.asar.unpacked/juscite/dist');
-  if (!existsSync(shipRoot)) {
+  if (!existsSync(shipRoot) && !B9_DELIVERY_SKIP) {
     check('I6/前置', '交付盘 app-dir unpacked dist 在位（packaging/out 为 gitignored 交付暂存区）', false, shipRoot);
   }
   const shipDist = existsSync(shipRoot) ? listRel(shipRoot) : new Map();
@@ -301,10 +321,15 @@ const srcDistGlobal = existsSync(join(ROOT, 'runtime', 'dist')) ? listRel(join(R
     check(`I6/标记-${era}`, `盘上 ${file} 含 ${era} 标记 ${marker}`, body.includes(marker));
   }
   // 重打源树同源（asar 内容来自 asar-src）
-  const reSrc = listRel(join(ROOT, 'packaging/out/asar-src/juscite/dist'));
-  const reKeys = [...reSrc.keys()].sort();
-  check('I6/asar-src同源', `asar-src/juscite/dist 文件集 == runtime/dist`, JSON.stringify(reKeys) === JSON.stringify(srcKeys),
-    `asar-src=${reKeys.length} src=${srcKeys.length}`);
+  const asarDistRoot = join(ROOT, 'packaging/out/asar-src/juscite/dist');
+  if (B9_DELIVERY_SKIP && !existsSync(asarDistRoot)) {
+    skip('I6/asar-src同源', 'packaging/out/asar-src/juscite/dist 缺位（gitignored 交付暂存区未建）');
+  } else {
+    const reSrc = listRel(asarDistRoot);
+    const reKeys = [...reSrc.keys()].sort();
+    check('I6/asar-src同源', `asar-src/juscite/dist 文件集 == runtime/dist`, JSON.stringify(reKeys) === JSON.stringify(srcKeys),
+      `asar-src=${reKeys.length} src=${srcKeys.length}`);
+  }
 
   // ---- I6b: delivered dist ↔ HEAD source freshness ----
   // The B9-2 defect had two halves: delivery drifted from dist AND dist itself
@@ -506,20 +531,41 @@ console.log('I8) Pi 单核交付面（包路径/版本/依赖闭包/旧件缺位
   // 单核静态：实际 boot serve-entry 无旧内核 spawn 符号（生产启动仅接 Pi）。
   // 注释行过滤——S2 退役注记（// 行）保留旧键字样属诊断通道记档，非活代码。
   const sePath = join(ROOT, 'packaging/out/asar-src/juscite/boot/serve-entry.js');
+  const legacySyms = ['OpencodeSidecar', 'JUSCITE_OPENCODE_BIN', 'OPENCODE_PROVIDER_', 'opencode-runtime'];
   if (existsSync(sePath)) {
     const seBody = readFileSync(sePath, 'utf8').split(/\r?\n/).filter((l) => !/^\s*\/\//.test(l)).join('\n');
-    const legacySyms = ['OpencodeSidecar', 'JUSCITE_OPENCODE_BIN', 'OPENCODE_PROVIDER_', 'opencode-runtime'];
     const hits = legacySyms.filter((s) => seBody.includes(s));
     check('I8/singleCore', 'serve-entry（包内真实入口）零旧内核 spawn 符号（活代码过滤注释后；单执行核心静态取证）', hits.length === 0,
       hits.length ? hits.join(', ') : 'clean');
+  } else if (B9_DELIVERY_SKIP) {
+    const fallbackSe = existsSync(join(ROOT, 'runtime/dist/cli/serve-entry.js'))
+      ? join(ROOT, 'runtime/dist/cli/serve-entry.js')
+      : join(ROOT, 'runtime/src/cli/serve-entry.ts');
+    const seBody = readFileSync(fallbackSe, 'utf8').split(/\r?\n/).filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    const hits = legacySyms.filter((s) => seBody.includes(s));
+    check('I8/singleCore', 'serve-entry（源码/构建入口）零旧内核 spawn 符号（活代码过滤注释后；单执行核心静态取证）', hits.length === 0,
+      hits.length ? hits.join(', ') : 'clean');
+    skip('I8/singleCore-staged', 'packaging/out/asar-src/juscite/boot/serve-entry.js 缺位（gitignored 交付暂存区未建）');
   } else {
     check('I8/singleCore', '包内 serve-entry 在位', false, sePath);
   }
   // 交付包版本对账（照跑）：asar-src package.json == stack-lock deliveredPackage
-  const asarPkgVer = JSON.parse(read(join('packaging/out/asar-src/package.json'), 'utf8')).version;
+  const asarPkgPath = join(ROOT, 'packaging/out/asar-src/package.json');
   const lock = JSON.parse(read(join('tools/stack-lock.json'), 'utf8'));
-  check('I8/deliveredPkg', 'asar-src version == stack-lock.product.deliveredPackage（SL-3 同口径）',
-    asarPkgVer === lock.product.deliveredPackage, `${asarPkgVer} vs ${lock.product.deliveredPackage}`);
+  if (existsSync(asarPkgPath)) {
+    const asarPkgVer = JSON.parse(readFileSync(asarPkgPath, 'utf8')).version;
+    check('I8/deliveredPkg', 'asar-src version == stack-lock.product.deliveredPackage（SL-3 同口径）',
+      asarPkgVer === lock.product.deliveredPackage, `${asarPkgVer} vs ${lock.product.deliveredPackage}`);
+  } else if (B9_DELIVERY_SKIP) {
+    const shellPkgVer = JSON.parse(read(join('shell-source/package.json'), 'utf8')).version;
+    check('I8/deliveredPkg', 'shell-source version == stack-lock.product.deliveredPackage（SL-3 同口径）',
+      shellPkgVer === lock.product.deliveredPackage, `${shellPkgVer} vs ${lock.product.deliveredPackage}`);
+    skip('I8/deliveredPkg-staged', 'packaging/out/asar-src/package.json 缺位（gitignored 交付暂存区未建）');
+  } else {
+    const asarPkgVer = JSON.parse(read(join('packaging/out/asar-src/package.json'), 'utf8')).version;
+    check('I8/deliveredPkg', 'asar-src version == stack-lock.product.deliveredPackage（SL-3 同口径）',
+      asarPkgVer === lock.product.deliveredPackage, `${asarPkgVer} vs ${lock.product.deliveredPackage}`);
+  }
 }
 
 // ---------------------------------------------------------------- 汇总

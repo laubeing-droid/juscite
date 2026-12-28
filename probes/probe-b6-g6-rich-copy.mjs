@@ -145,11 +145,14 @@ function staticWiring() {
     'text/html + text/plain 兜底');
 
   // 不劫持 Ctrl+C 的代码级不变量：本票触面零新增全局监听
-  // （rich-text.ts / DocumentWritingEditor.tsx = 0；WriteWorkspaceView 存量 2 处
-  // pointerdown+keydown 均为菜单关闭原状，本票未触碰）
+  // （rich-text.ts / DocumentWritingEditor.tsx = 0；WriteWorkspaceView 及其抽离的
+  // use-write-workspace-view.ts 存量 2 处 pointerdown+keydown 均为菜单关闭原状，本票未触碰）
   const convSrc = read(join(SHELL_DIR, 'src', 'renderer', 'src', 'write', 'rich-text.ts'));
   const editorSrc = read(join(SHELL_DIR, 'src', 'renderer', 'src', 'components', 'document-writing', 'DocumentWritingEditor.tsx'));
-  const viewSrc = read(join(SHELL_DIR, 'src', 'renderer', 'src', 'components', 'write', 'WriteWorkspaceView.tsx'));
+  const viewSrc = [
+    read(join(SHELL_DIR, 'src', 'renderer', 'src', 'components', 'write', 'WriteWorkspaceView.tsx')),
+    read(join(SHELL_DIR, 'src', 'renderer', 'src', 'components', 'write', 'use-write-workspace-view.ts')),
+  ].join('\n');
   const countAdd = (s) => (s.match(/addEventListener\(/g) ?? []).length;
   check('W5-no-copy-hijack', '触面零新增全局监听（不劫持 Ctrl+C）',
     countAdd(convSrc) === 0 && countAdd(editorSrc) === 0 && countAdd(viewSrc) === 2 &&
