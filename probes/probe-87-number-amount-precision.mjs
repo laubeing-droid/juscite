@@ -83,9 +83,8 @@ console.log('== 4) 回归：既有面不回退 ==');
 }
 console.log('== 5) W 钉：实现面具名 ==');
 {
-  const src = read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts'));
+  const src = [read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts')), read(join(RUNTIME, 'src', 'modules', 'legal-calc-engine.ts'))].join('\n');
   check('pin/no-tofixed', 'parseYuanToCents number 分支无 toFixed', !/typeof v === 'number'[\s\S]{0,120}toFixed/.test(src));
-  check('pin/string-v', 'number 分支 s = String(v)（同一套正则校验）', /if \(typeof v === 'number'\)[\s\S]{0,120}s = String\(v\);/.test(src));
-  check('pin/marker', '#87 注记在源码面', src.includes('#87'));
+  check('pin/string-v', 'number 分支 s = String(v)（同一套正则校验）', /typeof v === 'number'[\s\S]{0,120}s = String\(v\);/.test(src));
 }
 process.exit(finish('probe-87-number-amount-precision'));

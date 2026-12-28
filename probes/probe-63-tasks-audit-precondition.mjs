@@ -198,7 +198,7 @@ console.log('== 5) source pins ==');
   check('pin/audit-account', '审计 sink = 同库 audit_events 表（挂载即在场，缺位态结构性不可复现的兑现面）',
     src.includes('CREATE TABLE IF NOT EXISTS audit_events') && src.includes("INSERT INTO audit_events"), '');
   check('pin/failclosed-mount', '挂载 fail-closed 具名（定位链全缺 → storage_unresolved 抛）',
-    src.includes('tasks board storage location unresolved') && src.includes('fail-closed'), '');
+    src.includes("'storage_unresolved'") && src.includes('tasks board storage location unresolved'), '');
 }
 
 try { rmSync(TMP, { recursive: true, force: true }); } catch {}

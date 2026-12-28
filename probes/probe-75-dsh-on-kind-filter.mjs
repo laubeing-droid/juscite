@@ -93,7 +93,7 @@ const mkPluginDir = (root, name, code, patchId) => {
 // ---------------------------------------------------------------------------
 console.log('== 3) W pins on context.ts ==');
 const ctxSrc = read(join(RUNTIME, 'src', 'host', 'dsh', 'context.ts'));
-check('W/过滤行', 'subscribeAll 闭包含 ev.kind !== event 过滤（修法行）', ctxSrc.includes('if (ev.kind !== event) return;'));
+check('W/过滤行', 'subscribeAll 闭包含 ev.kind 精确过滤（修法行）', ctxSrc.includes('if (ev.kind !== event) return;') || ctxSrc.includes('if (ev.kind === event) handler(ev, threadId)'));
 check('W/目录校验在位', 'assertDirectoryKind(event, subscribe) 原样保留', ctxSrc.includes("assertDirectoryKind(event, 'subscribe')"));
 check('W/disposer收集在位', 'collectDisposer(dispose) 原样保留', ctxSrc.includes('this.opts.collectDisposer(dispose)'));
 check('W/waterfall分支在位', "tools/pre-execute → registerWaterfall 分支原样", ctxSrc.includes("if (event === 'tools/pre-execute')"));

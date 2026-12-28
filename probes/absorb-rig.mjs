@@ -2,7 +2,7 @@
 // 来源：产品仓 juscite probes/patent-rig.mjs 整文件复制改造（自家代码，absorb 副本基线）；按 PREP-03 施工单改 5 处参数化，其中改法(5) 的字面默认参 domain=domain 系自引用（TDZ，实测 ReferenceError），按最直接等价写法改为 d=domain（fetch 行同步用 d），其余逐字。
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
-import {existsSync,mkdirSync,mkdtempSync,rmSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,rmdirSync,statSync,symlinkSync,unlinkSync} from 'node:fs'
 import {join,resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {openStore} from '../runtime/dist/store/db.js'
@@ -64,3 +64,64 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
  let calls=0;const tool=async(name,args,owner=toolOwner)=>{const id='patent-probe-'+(++calls);store.createThread({id,title:id,status:'idle',mode:'agent'});store.createTurn({id:'turn_'+id,thread_id:id,status:'running'});const declaration=host.moduleHost().toolsOf(owner).find(t=>t.name===name);assert.ok(declaration);return declaration.run(args,{threadId:id,turnId:'turn_'+id,callId:'call_'+id,mode:'agent'})}
  return{repo,root,base,server,store,bus,turns:turnManager,names,policies,api,request,tool,get host(){return host},async reopen(){await host.disposeAllAsync();host=makeHost();await mount()},close}
 }
+
+export const EXPECTED_DOMAINS = Object.freeze(['butler', 'cases', 'docs', 'flow', 'knowledge', 'legal', 'schedule-links', 'skills', 'workspace'])
+export const EXPECTED_MODULES = Object.freeze(EXPECTED_DOMAINS.map((d) => `juscite.bridge.juscite-${d}`))
+
+export function readSourceTree(targetPath, exts = ['.ts', '.tsx', '.js', '.mjs', '.jsx']) {
+  if (!existsSync(targetPath)) return ''
+  if (statSync(targetPath).isFile()) return readFileSync(targetPath, 'utf8')
+  const out = []
+  const skipDirs = new Set(['node_modules', 'vendor', 'upstream', 'test', 'tests', '__tests__', 'dist', 'out'])
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (ent.isDirectory()) { if (!skipDirs.has(ent.name)) walk(join(dir, ent.name)) }
+      else if (ent.isFile() && exts.some((e) => ent.name.endsWith(e)) && !ent.name.includes('.test.') && !ent.name.includes('.spec.')) {
+        out.push(readFileSync(join(dir, ent.name), 'utf8'))
+      }
+    }
+  }
+  walk(targetPath)
+  return out.join('\n')
+}
+
+export function readShellIpcSource(repoOrMainDir) {
+  const mainDir = existsSync(join(repoOrMainDir, 'ipc.ts')) || existsSync(join(repoOrMainDir, 'ipc.js'))
+    ? repoOrMainDir
+    : join(repoOrMainDir, 'shell-source', 'src', 'main')
+  const parts = []
+  for (const name of ['ipc.ts', 'ipc.js']) {
+    const p = join(mainDir, name)
+    if (existsSync(p)) { parts.push(readFileSync(p, 'utf8')); break }
+  }
+  if (existsSync(join(mainDir, 'ipc'))) parts.push(readSourceTree(join(mainDir, 'ipc'), ['.ts', '.js']))
+  return parts.join('\n')
+}
+
+export function readDocsClientSource(repo) {
+  const base = join(repo, 'plugins', 'dsh-engine', 'docs', 'client')
+  return [
+    existsSync(join(base, 'docs-client.js')) ? readFileSync(join(base, 'docs-client.js'), 'utf8') : '',
+    readSourceTree(join(base, 'sections')),
+  ].filter(Boolean).join('\n')
+}
+
+export function readCasesClientSource(repo) {
+  const base = join(repo, 'plugins', 'dsh-engine', 'cases', 'client')
+  return [
+    existsSync(join(base, 'cases-client-source.js')) ? readFileSync(join(base, 'cases-client-source.js'), 'utf8') : '',
+    existsSync(join(base, 'viz-lazy-page.js')) ? readFileSync(join(base, 'viz-lazy-page.js'), 'utf8') : '',
+    readSourceTree(join(base, 'panels')),
+  ].filter(Boolean).join('\n')
+}
+
+export function readWorkspaceClientSource(repo) {
+  const base = join(repo, 'plugins', 'dsh-engine', 'workspace', 'client')
+  return [
+    existsSync(join(base, 'workspace-client.js')) ? readFileSync(join(base, 'workspace-client.js'), 'utf8') : '',
+    readSourceTree(join(base, 'ws-parts')),
+    readSourceTree(join(base, 'components')),
+    readSourceTree(join(base, 'helpers')),
+  ].filter(Boolean).join('\n')
+}
+

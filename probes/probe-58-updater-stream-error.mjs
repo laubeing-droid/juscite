@@ -325,8 +325,8 @@ console.log('== T5: HTTP failure control ==');
 // ---------------------------------------------------------------------------
 console.log('== W: source/artifact pins ==');
 {
-  const src = read(join(SHELL, 'src', 'main', 'updater.ts'));
-  const compiled = read(join(BUILD, 'main', 'updater.js'));
+  const src = [read(join(SHELL, 'src', 'main', 'updater.ts')), read(join(SHELL, 'src', 'main', 'updater-policy.ts'))].join('\n');
+  const compiled = [read(join(BUILD, 'main', 'updater.js')), read(join(BUILD, 'main', 'updater-policy.js'))].join('\n');
   check('W1-error-listener', "源码钉：download 流段存在 stream 'error' 监听器（open/write/end 三阶段共用的收敛通道）",
     /on\('error'/.test(src) && src.includes('streamFailed'), "stream.on('error') + streamFailed flag");
   check('W2-end-race', '源码钉：end 等待与 streamFailure 竞速（end 阶段错误可入 catch）',

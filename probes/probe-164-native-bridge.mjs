@@ -34,7 +34,7 @@ const env = {
 };
 Object.assign(process.env, env);
 const load = Module._load, electron = {
-  app: { getPath: () => profileDir, getVersion: () => 'synthetic-164' }, ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+  app: { getPath: () => profileDir, getVersion: () => 'synthetic-164' }, ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {}, removeAllListeners() {} },
   safeStorage: { isEncryptionAvailable: () => true, encryptString: value => Buffer.from('synthetic:' + value), decryptString: value => value.toString().slice(10) },
 };
 let RuntimeSupervisor, PluginManifestOwner, McpConfigurationOwner, SettingsStore, createBackupBridge, registerIpc, backupRecoveryPath;

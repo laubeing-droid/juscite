@@ -15,7 +15,7 @@ const { buildSync } = require('esbuild');
 const { check, finish } = makeChecks();
 const handlers = new Map(), logs = [];
 const electron = { app: { getPath: () => root, getVersion: () => 'synthetic-136' },
-  ipcMain: { handle: (name, action) => handlers.set(name, action) },
+  ipcMain: { handle: (name, action) => handlers.set(name, action), on() {}, removeAllListeners() {} },
   safeStorage: { isEncryptionAvailable: () => true, encryptString: value => Buffer.from(value), decryptString: value => value.toString() } };
 const load = Module._load;
 let SettingsStore, registerIpc, SECRET_MASK;

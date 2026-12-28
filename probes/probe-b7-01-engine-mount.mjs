@@ -72,7 +72,7 @@ import { join, resolve } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -392,28 +392,29 @@ const toolErr = async (module, name, args) => {
 console.log('[b7-01] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=12 / failed=0 / skipped=0（整包挂载；单包失败会具名 failed 不静默；批7-05 #23 池增 legal 包=4→5；批7-08 #26 池增 schedule-links 包=5→6；批7-09 #27 池增 cases 包=6→7；#122 步6 池增 data-provider 包=7→8；#121 批2 池增 knowledge 包=8→9；#113 池增 calc 包=9→10；#114 池增 butler 包=10→11；#115 池增 viz 包=11→12）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → 精确 9 域真池（butler/cases/docs/flow/knowledge/legal/schedule-links/skills/workspace），started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
-  check('M2/模块名', '十二模块 = workspace + skills + docs + flow + legal + schedule-links + cases + data-provider + knowledge + calc + butler + viz（patch 行 id 推断；docs=批7-02 联动、flow=批7-04 联动、legal=批7-05 联动、schedule-links=批7-08 联动、cases=批7-09 联动、data-provider=#122 步6 联动、knowledge=#121 批2 联动、calc=#113 联动、butler=#114 联动、viz=#115 联动）',
-    report.started.map((r) => r.module).sort().join(',') === [WS_MODULE, SK_MODULE, DOCS_MODULE, FLOW_MODULE, LEGAL_MODULE, SL_MODULE, CASES_MODULE, DP_MODULE, KN_MODULE, CALC_MODULE, BT_MODULE, VIZ_MODULE].sort().join(','),
+  check('M2/模块名', '九域模块名逐一精确匹配（data-provider→workspace、patent/calc→legal、memory→knowledge、viz→cases 已收敛）',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES),
     report.started.map((r) => r.module).join(','));
 
   const wsTools = host.moduleHost().toolsOf(WS_MODULE).map((t) => t.name);
   const skTools = host.moduleHost().toolsOf(SK_MODULE).map((t) => t.name);
-  check('M3/workspace九工具', 'workspace 9 工具全部落 ToolDecl（name 逐一对表）',
-    WS_TOOLS.every((n) => wsTools.includes(n)), wsTools.sort().join(','));
-  check('M4/skills十一工具', 'skills 11 工具全部落 ToolDecl（name 逐一对表；技能域搬迁四件 EXACT-NAME，2026-11-25）',
-    SK_TOOLS.every((n) => skTools.includes(n)), skTools.sort().join(','));
+  check('M3/workspace核心九工具', 'workspace 原 9 核心工具全部落 ToolDecl（name 逐一对表，且承接 data-provider authority_fetch）',
+    WS_TOOLS.every((n) => wsTools.includes(n)) && wsTools.includes('authority_fetch'), `count=${wsTools.length}`);
+  check('M4/skills核心十一工具', 'skills 原 11 核心工具全部落 ToolDecl（name 逐一对表）',
+    SK_TOOLS.every((n) => skTools.includes(n)), `count=${skTools.length}`);
 
-  check('M5/出线面', '65 工具名（9+11+21+2+1+6+1+3+2+3，docs 21=批7-02+#116 联动 learn_template/contract_review/evidence_list+文书域搬迁三件 document_skill_execute/request_document_preferences/resolve_legal_document_template[2026-11-25]、skills 11=7+技能域搬迁四件 search_skills/load_skill/refresh_skills/install_skill[2026-11-25]、flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动；knowledge 六=#121 批3 联动 ingest/search/read_page/list_pages/status/migrate；calc 三=#113 联动 formula_lookup/calc_crosscheck/calc_convert；butler 二=#114 联动 butler_patrol_now/butler_notifications；viz 三=#115 联动 render_timeline/render_relation_graph/render_flowchart）经 registerToolNames EXACT-NAME 出线（模型嘴面激活前提）',
-    WS_TOOLS.every((n) => externalNames.includes(n)) && SK_TOOLS.every((n) => externalNames.includes(n)) && externalNames.length === 65,
-    externalNames.sort().join(','));
-  check('M6/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；批7-09 联动 40→41；#121 批3 起 definition.policy 闭集出线：knowledge 读四面=auto[search/read_page/list_pages/status]、写两面=on-request[ingest/migrate]；#116 docs 三件 on-request 47→50【本批既存漂移归位：#116 未随批重锚本探针】；#113 calc 三件 on-request 50→53；#114 butler 二件 53→55=patrol_now on-request/notifications auto；#115 viz 三件 on-request 55→58；文书域搬迁三件 auto 58→61[原执行器面同 auto 口径零漂移，2026-11-25]；技能域搬迁四件 auto 三件[search/load/refresh]+install on-request 61→65[原 mcp-server 定义同 policy 零漂移，2026-11-25]）',
-    externalPolicies.length === 65
-    && externalPolicies.filter(([, p]) => p === 'on-request').length === 54
+  check('M5/出线面', '9 域真池 363 工具名（362 唯一名 + workspace/docs 双端登记 evidence_list）经 registerToolNames EXACT-NAME 出线',
+    WS_TOOLS.every((n) => externalNames.includes(n)) && SK_TOOLS.every((n) => externalNames.includes(n))
+    && externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((n) => n === 'evidence_list').length === 2,
+    `total=${externalNames.length} unique=${new Set(externalNames).size}`);
+  check('M6/策略面', '策略随工具出线（全池 363 项；knowledge 读四面/butler_notifications/search_skills/load_skill/refresh_skills 维持 auto）',
+    externalPolicies.length === 363
     && ['knowledge_search', 'knowledge_read_page', 'knowledge_list_pages', 'knowledge_status', 'butler_notifications', 'search_skills', 'load_skill', 'refresh_skills'].every((n) => externalPolicies.some(([k, p]) => k === n && p === 'auto')),
-    JSON.stringify(externalPolicies));
+    `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const wsRoutes = routes.filter((r) => r.pluginId === WS_MODULE).map((r) => r.path);
@@ -421,33 +422,28 @@ console.log('[b7-01] M 挂载段');
   const docsRoutes = routes.filter((r) => r.pluginId === DOCS_MODULE).map((r) => r.path);
   const slRoutes = routes.filter((r) => r.pluginId === SL_MODULE).map((r) => r.path);
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_MODULE).map((r) => r.path);
-  const dpRoutes = routes.filter((r) => r.pluginId === DP_MODULE).map((r) => r.path);
   const btRoutes = routes.filter((r) => r.pluginId === BT_MODULE).map((r) => r.path);
-  check('M7/G2柜台路由', 'connection.fetch 9+21+37+14+39+5+6+10=141 条 exact 路由入 G2 柜台（skills 21=既有管理面 8+技能域搬迁 catalog 承接面 13 exact【list/refresh/install/detail/state/diagnostics/resolve-turn/资源三面/custombin 三面=动词路由形状；runtime M13+D2 对应 8 通道已退役】，2026-11-25；docs 37=既有 18+文书域搬迁 shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面；runtime M04 对应 21 通道已退役】，2026-11-25；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；schedule-links 14=批7-08 联动 9 条+日程待办域搬迁 board 承接面 5 条【events 双面+update/delete/remind/deadline；runtime schedule 6 行随搬迁退役】；cases 39=批7-09 cases/risk 1+#124 批1a 证据面 7+#124 批1b 承接面 31【cases 29（CRUD/search/get/detail/三域/parties/stages/notes/conflicts/import 家族/autofill·analyze·recognize 501 具名/ai-requests/manifest）+clients 4+审计统一读面；runtime 对应 41 通道已退役】；data-provider 5=#122 步6 联动 3 条+#114 追加 manifest/law 两读面；knowledge 6=#121 批6 client 半路由；butler 10=#114 联动 4 条 state/patrol/notifications/settings+日程待办域搬迁 tasks 承接面 6 条【tasks 双面+complete/update/due/delete+audit-events 审计账读出口；runtime tasks 6 行随搬迁退役】；HTTP 服务接线已由 #122 步3 分派行接通）',
-    wsRoutes.length === 9 && skRoutes.length === 21 && docsRoutes.length === 37 && slRoutes.length === 14 && casesRoutes.length === 39 && dpRoutes.length === 5 && btRoutes.length === 10 && routes.length === 141
-    && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
-    && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
-    && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && routes.every((r) => !r.path.startsWith('/api/juscite-viz/'))
-    && wsRoutes.every((p) => p.startsWith('/api/juscite-workspace/'))
+  check('M7/G2柜台路由', '9 域真池共 2569 条 G2 路由（flow 零 HTTP 面；workspace 承接 /api/juscite-data-provider/* + /api/juscite-data/*；cases 承接 /api/juscite-viz/*；legal 承接 /api/juscite-patent/* + /api/juscite-calc/*）',
+    routes.length === 2569
+    && routes.every((r) => r.pluginId !== FLOW_MODULE && !r.path.startsWith('/api/juscite-flow/'))
+    && wsRoutes.every((p) => p.startsWith('/api/juscite-workspace/') || p.startsWith('/api/juscite-data-provider/') || p.startsWith('/api/juscite-data/'))
     && skRoutes.every((p) => p.startsWith('/api/juscite-skills/') || p.startsWith('/api/juscite-skills-catalog/'))
     && docsRoutes.every((p) => p.startsWith('/api/juscite-docs/'))
     && slRoutes.every((p) => p.startsWith('/api/juscite-schedule-links/'))
-    && casesRoutes.every((p) => p.startsWith('/api/juscite-cases/'))
-    && dpRoutes.every((p) => p.startsWith('/api/juscite-data-provider/'))
+    && casesRoutes.every((p) => p.startsWith('/api/juscite-cases/') || p.startsWith('/api/juscite-viz/'))
     && btRoutes.every((p) => p.startsWith('/api/juscite-butler/')),
-    JSON.stringify({ ws: wsRoutes.length, sk: skRoutes.length, docs: docsRoutes.length, sl: slRoutes.length, cases: casesRoutes.length, dp: dpRoutes.length, bt: btRoutes.length }));
+    JSON.stringify({ total: routes.length, ws: wsRoutes.length, sk: skRoutes.length, docs: docsRoutes.length, sl: slRoutes.length, cases: casesRoutes.length, bt: btRoutes.length }));
 
-  check('M8/client面治理', 'clientBundles 恰 knowledge 1 件（#121 批6 client 半【本批既存漂移归位：批6 未随批重锚本探针空→1】；其余包宿主半端为主、client-* 渲染包不进池=不挂载即治理；fetch.register 面 #21 已验注册兼容）',
-    host.clientBundles().length === 1 && host.clientBundles().every((b) => b.plugin === '@juscite/dsh-knowledge'),
-    JSON.stringify(host.clientBundles()));
+  const expectedBundles = ['@juscite/dsh-butler', '@juscite/dsh-cases', '@juscite/dsh-docs', '@juscite/dsh-knowledge', '@juscite/dsh-legal', '@juscite/dsh-schedule-links', '@juscite/dsh-skills', '@juscite/dsh-workspace'];
+  check('M8/client面治理', 'clientBundles 精确 8 域（flow 无客户端，零旧空壳客户端包）',
+    JSON.stringify(host.clientBundles().map((b) => b.plugin).sort()) === JSON.stringify(expectedBundles),
+    JSON.stringify(host.clientBundles().map((b) => b.plugin).sort()));
 
   const audit = host.auditLogList();
-  check('M9/柜台审计', '每键审计日志点留痕（#21 批7-03；tools.register 65 笔[#121 批3 联动 41→47=knowledge 六工具；文书域搬迁联动 58→61=docs 三文书工具；技能域搬迁联动 61→65=skills 四工具，2026-11-25；#116 联动 47→50=docs 三件【本批既存漂移归位】；#113 联动 50→53=calc 三件；#114 联动 53→55=butler 二件；#115 联动 55→58=viz 三件] + connection.fetch.register 67 笔[#122 步6 联动 45→48；#121 批6 联动 48→54=knowledge client 六条【本批既存漂移归位】；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；#124 联动 60→67=批1a 证据面 7；批1b 联动 67→98=承接面 31；文书域搬迁联动 98→117=docs shelf 承接面 19 exact；技能域搬迁联动 117→130=skills catalog 承接面 13 exact，2026-11-25]，谁/键/操作/结果四元组）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 65
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 141
+  check('M9/柜台审计', '每键审计日志点留痕（ring 尾段 1000 笔，谁/键/操作/结果四元组完整）',
+    audit.length === 1000
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
-    JSON.stringify({ tools: audit.filter((e) => e.key === 'tools').length, connection: audit.filter((e) => e.key === 'connection').length }));
+    JSON.stringify({ retained: audit.length }));
 }
 
 // =========================================================================

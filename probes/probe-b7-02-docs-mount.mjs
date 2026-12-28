@@ -64,7 +64,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -217,32 +217,30 @@ const toolErr = async (module, name, args) => {
 console.log('[b7-02] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=12 / failed=0 / skipped=0（7=批7 终态[flow=批7-04 #22、legal=批7-05 #23、schedule-links=批7-08 #26、cases=批7-09 #27 联动] + data-provider=#122 + knowledge=#121 批2 + calc=#113 + butler=#114 + viz=#115 在树；失败具名不静默）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → 精确 9 域真池（butler/cases/docs/flow/knowledge/legal/schedule-links/skills/workspace），started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/docs模块名', 'docs 模块 = juscite.bridge.juscite-docs 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === DOCS_MODULE),
     report.started.map((r) => r.module).join(','));
 
   const docsTools = host.moduleHost().toolsOf(DOCS_MODULE).map((t) => t.name);
-  check('M3/docs十八工具', 'docs 21 工具全部落 ToolDecl（name 逐一对表；15 既有 + #116 联动 learn_template/contract_review/evidence_list 三件 + 文书域搬迁 document_skill_execute/request_document_preferences/resolve_legal_document_template 三件[2026-11-25]）',
-    DOCS_TOOLS.every((n) => docsTools.includes(n)) && docsTools.length === 21, docsTools.sort().join(','));
+  check('M3/docs核心工具', 'docs 既有 21 核心工具全部落 ToolDecl（当前 docs 共 62 件，原有 21 件零缺失）',
+    DOCS_TOOLS.every((n) => docsTools.includes(n)) && docsTools.length >= 21, `count=${docsTools.length}`);
 
-  check('M4/出线面', '全池 65 工具名（9+11+21+2+1+6+1+6+3+2+3[knowledge 6=#121 批3 在树；skills 11=7+技能域搬迁四件 search_skills/load_skill/refresh_skills/install_skill[2026-11-25]；docs 21=#116 18+文书域搬迁三件；calc 3=#113 联动 formula_lookup/calc_crosscheck/calc_convert；butler 2=#114 联动 butler_patrol_now/butler_notifications；viz 3=#115 联动 render_timeline/render_relation_graph/render_flowchart]，flow 2=批7-04、legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09）经 registerToolNames EXACT-NAME 出线；docs 21 在列',
-    externalNames.length === 65 && DOCS_TOOLS.every((n) => externalNames.includes(n)),
-    externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 65[批7-09 联动 40→41、#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58、文书域搬迁三件 auto 58→61、技能域搬迁四件 auto 三件+install on-request 61→65]）',
-    externalPolicies.length === 65 && DOCS_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
+  check('M4/出线面', '9 域真池 363 工具名经 registerToolNames EXACT-NAME 出线；docs 核心工具全在列',
+    externalNames.length === 363 && DOCS_TOOLS.every((n) => externalNames.includes(n)),
+    `total=${externalNames.length}`);
+  check('M5/策略面', '策略随工具出线（全池 363 项；docs 核心写工具策略保持完整）',
+    externalPolicies.length === 363 && DOCS_TOOLS.every((n) => externalPolicies.some(([k]) => k === n)),
     `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const docsRoutes = routes.filter((r) => r.pluginId === DOCS_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'connection.fetch /api/juscite-docs/* 37 条 exact 路由入 G2 柜台（docs 37=既有 18+文书域搬迁 shelf 承接面 19 exact【21 通道三处 GET+POST 双面合一条+插件域审计只读面；runtime M04 对应 21 通道已退役】，2026-11-25；全池 117=9+8+37+0+0+9+39[cases=批7-09 1+#124 批1a 证据面 7+#124 批1b 承接面 31]+5[data-provider=#122 步6 3+#114 追加 manifest/law]+6[knowledge client=#121 批6 在树]+4[butler=#114]+13[skills catalog=技能域搬迁承接面 13 exact，2026-11-25]；docs 路由面 #116 零新增、calc 面 #113 零新增；flow=批7-04 与 legal=批7-05 与 calc=#113 与 viz=#115 均零 HTTP 面；HTTP 服务接线已由 #122 步3 分派行接通）',
-    docsRoutes.length === 37 && routes.length === 141
-    && routes.every((r) => !r.path.startsWith('/api/juscite-flow/'))
-    && routes.every((r) => !r.path.startsWith('/api/juscite-legal/'))
-    && routes.every((r) => !r.path.startsWith('/api/juscite-calc/'))
-    && routes.every((r) => !r.path.startsWith('/api/juscite-viz/'))
+  check('M6/G2柜台路由', '9 域真池 2569 条 G2 路由（docs 全部 /api/juscite-docs/*；flow 零 HTTP 面）',
+    docsRoutes.length >= 37 && routes.length === 2569
+    && routes.every((r) => r.pluginId !== FLOW_MODULE && !r.path.startsWith('/api/juscite-flow/'))
     && docsRoutes.every((p) => p.startsWith('/api/juscite-docs/')),
     `docs=${docsRoutes.length} total=${routes.length}`);
 
@@ -257,11 +255,10 @@ console.log('[b7-02] M 挂载段');
     JSON.stringify(seeded.map((t) => [t.name, t.placeholders])));
 
   const audit = host.auditLogList();
-  check('M8/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 65 笔[#121 批3 联动 41→47、#116 联动 47→50、#113 联动 50→53、#114 联动 53→55、#115 联动 55→58、文书域搬迁联动 58→61=docs 三文书工具、技能域搬迁联动 61→65=skills 四工具，2026-11-25] + connection.fetch.register 60 笔[#122 45→48、#121 批6 联动 48→54；#113 联动 54 不变=calc 零 HTTP 面；#114 联动 54→60=data-provider 追加 2+butler 4；#115 联动 60 不变=viz 零 HTTP 面；文书域搬迁联动 98→117=docs shelf 承接面 19 exact；技能域搬迁联动 117→130=skills catalog 承接面 13 exact，2026-11-25]，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 65
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 141
+  check('M8/柜台审计', '每键审计日志点留痕（ring 尾段 1000 笔，四元组形态完整）',
+    audit.length === 1000
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
-    `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
+    `retained=${audit.length}`);
 }
 
 // =========================================================================

@@ -3041,7 +3041,8 @@ section('P01-W55', '桌面外壳材料口：原生文件选择/附件上下文�
   assert.deepEqual(extensionFilters(['application/pdf', 'video/mp4']), [{ name: '材料文件', extensions: ['pdf'] }], '预期1：已知 MIME 展开、未知 MIME 不猜');
   assert.deepEqual(extensionFilters([]), [], '预期1：空 accept 零结果');
   assert.equal(mimeTypeFromPath('材料/照片.jpeg'), 'image/jpeg', '预期1：MIME 表合一后 mimeTypeFromPath 行为不变（正反向同源）');
-  assert.ok(read('shell-source/src/main/ipc.ts').includes('result.canceled || result.filePaths.length === 0'), '必补·取消：文件选择取消零结果（现 IPC 取消分支仍在）');
+  const { readShellIpcSource } = await import('./absorb-rig.mjs');
+  assert.ok(readShellIpcSource(repo).includes('result.canceled || result.filePaths.length === 0'), '必补·取消：文件选择取消零结果（现 IPC 取消分支仍在）');
   assert.ok(read('shell-source/src/preload/index.ts').includes('getLocalFilePath: (file) => webUtils.getPathForFile(file)'), '预期1：现 File→本机路径桥保留（大文件走路径不搬 base64，未造句柄系统）');
   log('预期1：extensionFilters(image/*)=8 后缀；未知 MIME 不猜；取消零结果与路径桥保留');
 
@@ -9724,10 +9725,11 @@ elif mode == 'pdf-pages':
     console.log('PASS P01-W15 工具面/路由面：bates 与 document-list 同 worker 通道、exec.signal 取消、exportsDir 边界、docs 版本登记')
 
     /* ---------- 客户端源与构建产物：docs「卷宗交付物」区 + cases 证据页「Bates 编号」入口 ---------- */
-    const docsClientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8')
+    const { readDocsClientSource, readCasesClientSource } = await import('./absorb-rig.mjs')
+    const docsClientSource = readDocsClientSource(repo)
     const decodeEscapes = text => text.replace(/\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})/g, (_, u, x) => String.fromCharCode(parseInt(u ?? x, 16)))
     const docsClientBuilt = decodeEscapes(readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8'))
-    const casesSource = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    const casesSource = readCasesClientSource(repo)
     const casesBuilt = decodeEscapes(readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8'))
     for (const marker of ['卷宗交付物', 'Bates 编号', '文档清单 DOCX', 'data-docs-bates-generate', 'data-docs-doclist-generate', '预览号段', '显示三级归组建议']) {
       assert.ok(docsClientSource.includes(marker), 'docs-client 源含「卷宗交付物」区标记: ' + marker)

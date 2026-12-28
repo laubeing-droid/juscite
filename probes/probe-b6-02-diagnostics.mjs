@@ -101,8 +101,9 @@ function staticWiring() {
   const outChannels = read(join(SHELL_DIR, 'out', 'shared', 'channels.js'));
   const srcPreload = read(join(SHELL_DIR, 'src', 'preload', 'index.ts'));
   const outPreload = read(join(SHELL_DIR, 'out', 'preload', 'index.js'));
-  const srcIpc = read(join(SHELL_DIR, 'src', 'main', 'ipc.ts'));
-  const outIpc = read(join(SHELL_DIR, 'out', 'main', 'ipc.js'));
+  const readIpc = (dir, ext) => [read(join(dir, 'ipc' + ext)), ...(existsSync(join(dir, 'ipc')) ? readdirSync(join(dir, 'ipc')).filter((f) => f.endsWith(ext)).sort().map((f) => read(join(dir, 'ipc', f))) : [])].join('\n');
+  const srcIpc = readIpc(join(SHELL_DIR, 'src', 'main'), '.ts');
+  const outIpc = readIpc(join(SHELL_DIR, 'out', 'main'), '.js');
   const srcDiag = read(join(SHELL_DIR, 'src', 'main', 'diagnostics.ts'));
 
   check('W1-channel-whitelist', 'diagnostics:collect/export 在 INVOKE_CHANNELS 白名单（源+产物）',

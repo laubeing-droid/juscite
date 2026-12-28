@@ -10,7 +10,7 @@
  * Every probe must bind its verdict to its own exit code (no false greens).
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -217,7 +217,7 @@ export async function waitReady(rt, ms = 12000) {
 }
 
 export async function req(rt, path, { method = 'GET', token = true, body, headers = {}, raw } = {}) {
-  const h = { ...headers };
+  const h = { connection: 'close', ...headers };
   if (token) h.authorization = `Bearer ${rt.token}`;
   if (body !== undefined && !raw) {
     h['content-type'] = h['content-type'] ?? 'application/json';
@@ -371,3 +371,71 @@ export function seedFakeKernel(dataDir) {
 
 const requireRuntime = createRequire(join(REPO_ROOT, 'runtime', 'package.json'));
 export const Database = requireRuntime('better-sqlite3');
+
+/** Authoritative 9-domain registration set (Stage 3/5 14->9 convergence). */
+export const EXPECTED_DOMAINS = Object.freeze([
+  'butler', 'cases', 'docs', 'flow', 'knowledge', 'legal', 'schedule-links', 'skills', 'workspace',
+]);
+export const EXPECTED_MODULES = Object.freeze(EXPECTED_DOMAINS.map((d) => `juscite.bridge.juscite-${d}`));
+
+/** Recursively read source files under a file or directory (skipping vendor/upstream/tests). */
+export function readSourceTree(targetPath, exts = ['.ts', '.tsx', '.js', '.mjs', '.jsx']) {
+  if (!existsSync(targetPath)) return '';
+  const st = statSync(targetPath);
+  if (st.isFile()) return readFileSync(targetPath, 'utf8');
+  const out = [];
+  const skipDirs = new Set(['node_modules', 'vendor', 'upstream', 'test', 'tests', '__tests__', 'dist', 'out']);
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (ent.isDirectory()) {
+        if (!skipDirs.has(ent.name)) walk(join(dir, ent.name));
+      } else if (ent.isFile() && exts.some((e) => ent.name.endsWith(e)) && !ent.name.includes('.test.') && !ent.name.includes('.spec.')) {
+        out.push(readFileSync(join(dir, ent.name), 'utf8'));
+      }
+    }
+  };
+  walk(targetPath);
+  return out.join('\n');
+}
+
+/** Read shell IPC entry + split `ipc/*` domain modules (works for both src/main and compiled out/main). */
+export function readShellIpcSource(mainDir = join(REPO_ROOT, 'shell-source', 'src', 'main')) {
+  const parts = [];
+  for (const name of ['ipc.ts', 'ipc.js']) {
+    const p = join(mainDir, name);
+    if (existsSync(p)) { parts.push(readFileSync(p, 'utf8')); break; }
+  }
+  const sub = join(mainDir, 'ipc');
+  if (existsSync(sub)) parts.push(readSourceTree(sub, ['.ts', '.js']));
+  return parts.join('\n');
+}
+
+/** Read docs client entry + split `sections/**` modules. */
+export function readDocsClientSource(repo = REPO_ROOT) {
+  const base = join(repo, 'plugins', 'dsh-engine', 'docs', 'client');
+  return [
+    existsSync(join(base, 'docs-client.js')) ? readFileSync(join(base, 'docs-client.js'), 'utf8') : '',
+    readSourceTree(join(base, 'sections')),
+  ].filter(Boolean).join('\n');
+}
+
+/** Read cases client entry + split `panels/**` modules. */
+export function readCasesClientSource(repo = REPO_ROOT) {
+  const base = join(repo, 'plugins', 'dsh-engine', 'cases', 'client');
+  return [
+    existsSync(join(base, 'cases-client-source.js')) ? readFileSync(join(base, 'cases-client-source.js'), 'utf8') : '',
+    existsSync(join(base, 'viz-lazy-page.js')) ? readFileSync(join(base, 'viz-lazy-page.js'), 'utf8') : '',
+    readSourceTree(join(base, 'panels')),
+  ].filter(Boolean).join('\n');
+}
+
+/** Read runtime first-party tools facade + split handlers module. */
+export function readFirstpartyToolsSource(repo = REPO_ROOT) {
+  const base = join(repo, 'runtime', 'src', 'tools');
+  return ['firstparty-tools.ts', 'firstparty-handlers.ts']
+    .map((f) => join(base, f))
+    .filter(existsSync)
+    .map((p) => readFileSync(p, 'utf8'))
+    .join('\n');
+}
+

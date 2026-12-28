@@ -48,7 +48,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode } from './rig.mjs';
+import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode, EXPECTED_MODULES } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -128,8 +128,9 @@ const host = new DshPluginHost({
 const POOL_MANIFEST = join(REPO_ROOT, 'plugins', 'dsh-engine', 'plugins.json');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（日程待办域搬迁：schedule-links 包扩容 board 承接面后全池照常装配）',
-    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
+  check('mount/pool', '真池 plugins.json → 精确 9 域真池 started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason) }));
   check('mount/module', 'schedule-links 模块 juscite.bridge.juscite-schedule-links 在 started',
     report.started.some((r) => r.module === SL_MODULE), report.started.map((r) => r.module).join(','));

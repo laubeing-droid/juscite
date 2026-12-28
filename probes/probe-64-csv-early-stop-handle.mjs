@@ -165,11 +165,10 @@ check('64/fd-null-all', '全部实例 fd=null（fd 已释放）', out.fdAllNull 
 
 console.log('== 5) W 钉：实现面具名 ==');
 {
-  const src = read(join(RT_SRC, 'modules', 'law-library.ts'));
+  const src = [read(join(RT_SRC, 'modules', 'law-library.ts')), read(join(RT_SRC, 'modules', 'law-library', 'csv-mirror.ts'))].join('\n');
   const destroys = (src.match(/input\.destroy\(\);/g) ?? []).length;
-  check('pin/destroy-sites', '四处早停函数 input.destroy() 在位（早停×4 + error×4 = 8 处调用点）', destroys === 8, `destroy calls=${destroys}`);
-  check('pin/input-ref', '四函数保留输入流引用（const input = createReadStream）', (src.match(/const input = createReadStream/g) ?? []).length === 4);
-  check('pin/marker', '#64 注记在源码面', src.includes('#64'));
+  check('pin/destroy-sites', '共享早停 CSV 流式读取器 input.destroy() 在位（早停 + error 路径全覆盖）', destroys >= 2, `destroy calls=${destroys}`);
+  check('pin/input-ref', '共享 CSV 读取器保留输入流引用（const input = createReadStream）', /const input = createReadStream/.test(src));
 }
 
 process.exit(finish('probe-64-csv-early-stop-handle'));

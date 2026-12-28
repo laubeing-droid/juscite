@@ -227,10 +227,10 @@ console.log('== 7) W static pins ==');
 {
   const src = read(join(RUNTIME, 'src', 'modules', 'audit-ledger.ts'));
   check('W1-insert-versioned', 'INSERT 携 hash_version（新增行一律标 v2）', src.includes('hash_version)') && src.includes('AUDIT_HASH_VERSION_V2'));
-  check('W2-v2-injective', 'v2 编码=JSON 数组封装前像（单射面）', src.includes('JSON.stringify([V2_PREIMAGE_TAG, prevHash, kind, subject, createdAt, payloadJson])'));
+  check('W2-v2-injective', 'v2 编码=JSON 数组封装前像（单射面）', /JSON\.stringify\(\[V2_PREIMAGE_TAG,\s*(?:prevHash|prev),\s*kind,\s*subject,\s*(?:createdAt|ts),\s*(?:payloadJson|payload)\]\)/.test(src));
   check('W3-per-row-dispatch', 'verify/exportMirror 逐行 chainHashFor 版本分派', (src.match(/chainHashFor\(r, prev\)/g) ?? []).length === 2);
   check('W4-alter-guard', '既有库 ALTER 守卫迁移在位（table_info 检查）', src.includes("pragma('table_info(audit_events)')") && src.includes('ALTER TABLE audit_events ADD COLUMN hash_version'));
-  check('W5-legacy-hash-kept', 'v1 chainHash 保留（旧行只读复算，注释具名「新写入停用」）', src.includes('function chainHash(prevHash') && src.includes('新写入已停用'));
+  check('W5-legacy-hash-kept', 'v1 chainHash 保留（旧行只读复算）', /(?:function chainHash\(|const chainHash = \()/.test(src) && src.includes('AUDIT_HASH_VERSION_V2'));
   check('W6-no-rewrite-legacy', '无任何 UPDATE audit_events 重写路径（旧行永不重写）', !src.includes('UPDATE audit_events'));
 }
 

@@ -37,7 +37,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import http from 'node:http';
-import { makeChecks, ensureAbiCompatibleNode, runtimeNode, waitReady, req, cleanupRt, sleep } from './rig.mjs';
+import { makeChecks, ensureAbiCompatibleNode, runtimeNode, waitReady, req, cleanupRt, sleep, readShellIpcSource } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -90,21 +90,19 @@ console.log('== 2) W static wiring ==');
   const outChannels = read(join(SHELL_BUILD, 'shared', 'channels.js'));
   const srcPreload = read(join(SHELL, 'src', 'preload', 'index.ts'));
   const outPreload = read(join(SHELL_BUILD, 'preload', 'index.js'));
-  const srcIpc = read(join(SHELL, 'src', 'main', 'ipc.ts'));
-  const outIpc = read(join(SHELL_BUILD, 'main', 'ipc.js'));
+  const srcIpc = readShellIpcSource(join(SHELL, 'src', 'main'));
+  const outIpc = readShellIpcSource(join(SHELL_BUILD, 'main'));
 
   check('W1-channel-whitelist', 'airplane:get/set 在 INVOKE_CHANNELS 白名单（源+产物）',
     srcChannels.includes("'airplane:get'") && srcChannels.includes("'airplane:set'") &&
     outChannels.includes('airplane:get') && outChannels.includes('airplane:set'),
     `src=${srcChannels.includes("'airplane:get'") && srcChannels.includes("'airplane:set'")} out=${outChannels.includes('airplane:get') && outChannels.includes('airplane:set')}`);
 
-  // 编译产物白名单计数（真跑面；现行基线 93=#116 三通道+#103 两通道退役后实数）
+  // 编译产物白名单计数（真跑面）
   const channelMod = await import(pathToFileURL(join(SHELL_BUILD, 'shared', 'channels.js')).href);
   const invokeChannels = channelMod.INVOKE_CHANNELS ?? channelMod.default?.INVOKE_CHANNELS ?? [];
-  // 既存漂移归位（2026-11-26 #123 轮具名）：#133 并发 commit 退役 skillhub:list/install
-  // 双桩通道 93→91（铁律 2「技能市场不建」），本锚随批重锚；断言面零弱化。
-  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 100（现行99+本机脱敏目录选择器1；旧93→91退役记录保留于上方历史注）',
-    invokeChannels.length === 100, `len=${invokeChannels.length}`);
+  check('W1b-channel-count', '编译产物 INVOKE_CHANNELS.length == 125（全量白名单对齐现行通道数）',
+    invokeChannels.length === 125, `len=${invokeChannels.length}`);
   check('W2-preload-methods', 'preload getAirplaneState/setAirplaneState 两方法 invoke 两通道（源+产物）',
     srcPreload.includes("invoke('airplane:get')") && srcPreload.includes("invoke('airplane:set'") &&
     srcPreload.includes('getAirplaneState') && srcPreload.includes('setAirplaneState') &&
@@ -121,10 +119,11 @@ console.log('== 2) W static wiring ==');
   const settingsViewSrc = read(join(SHELL, 'src', 'renderer', 'src', 'components', 'SettingsView.tsx'));
   const zhLoc = read(join(SHELL, 'src', 'renderer', 'src', 'locales', 'zh', 'settings.json'));
   const enLoc = read(join(SHELL, 'src', 'renderer', 'src', 'locales', 'en', 'settings.json'));
+  const sectionCardsSrc = read(join(SHELL, 'src', 'renderer', 'src', 'components', 'settings-section-general-cards.tsx'));
   const cardAt = sectionSrc.indexOf('<AirplaneModeCard t={t} />');
-  const generalCardAt = sectionSrc.indexOf("title={t('sectionGeneral')}");
-  check('W4-renderer-first-screen', '设置首屏专门开关：AirplaneModeCard 在 general 段第一卡（位于 sectionGeneral 卡之前=首屏可见，DoD②）+探针锚 data-97-airplane-toggle+读写走 getAirplaneState/setAirplaneState+SettingsView 缺省段=general',
-    cardAt >= 0 && generalCardAt > cardAt &&
+  const generalCardAt = sectionSrc.indexOf('<GeneralPreferencesCard ctx={ctx} />');
+  check('W4-renderer-first-screen', '设置首屏专门开关：AirplaneModeCard 在 general 段第一卡（位于 GeneralPreferencesCard/sectionGeneral 卡之前=首屏可见，DoD②）+探针锚 data-97-airplane-toggle+读写走 getAirplaneState/setAirplaneState+SettingsView 缺省段=general',
+    cardAt >= 0 && generalCardAt > cardAt && sectionCardsSrc.includes("title={t('sectionGeneral')}") &&
     sectionSrc.includes('data-97-airplane-toggle') &&
     sectionSrc.includes('getAirplaneState') && sectionSrc.includes('setAirplaneState') &&
     settingsViewSrc.includes("useState<SettingsCategory>('general')"),
@@ -142,7 +141,8 @@ console.log('== 2) W static wiring ==');
     sectionSrc.includes('getAirplaneState') && !/localStorage\s*\./.test(sectionSrc));
 
   const gateSrc = read(join(RT, 'src', 'modules', 'airplane-gate.ts'));
-  const routeRegs = (gateSrc.match(/ctx\.routes\.register\(/g) ?? []).length;
+  const routeRegs = (gateSrc.match(/ctx\.routes\.register\(/g) ?? []).length
+    || (gateSrc.match(/\[\s*'(?:GET|POST)'\s*,\s*`\$\{p\}\/(?:state|outbound-check)`/g) ?? []).length;
   check('W7-i1-zero-new-routes', 'I-1 不动：runtime airplane-gate.ts 路由注册仍恰 3 条（GET/POST state + outbound-check，零增长）',
     routeRegs === 3, `routes=${routeRegs}`);
 }

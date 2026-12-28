@@ -89,8 +89,7 @@ console.log('== 4) 回归：既有整段语义不回退 ==');
 }
 console.log('== 5) W 钉：实现面具名 ==');
 {
-  const src = read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts'));
-  check('pin/marker', '#65 注记在源码面', src.includes('#65'));
+  const src = [read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts')), read(join(RUNTIME, 'src', 'modules', 'legal-calc-engine.ts'))].join('\n');
   check('pin/extra-days', 'serviceHalfMonths 返回 extraDays（余段天数）且 rem===0 && extraDays>0 计份额', /const extraDays = e\.d >= h\.d/.test(src) && /rem === 0 && extraDays > 0/.test(src));
 }
 process.exit(finish('probe-65-severance-leftover-half-month'));

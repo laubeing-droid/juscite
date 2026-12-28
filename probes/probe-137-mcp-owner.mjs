@@ -15,7 +15,7 @@ const original=Module._load;
 let SettingsStore,McpConfigurationOwner,registerIpc,SECRET_MASK;
 try{
  for(const name of ['settings','mcp-configuration','ipc'])buildSync({entryPoints:[join(REPO_ROOT,'shell-source/src/main',name+'.ts')],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:join(root,name+'.cjs'),logLevel:'error'});
- Module._load=function(name,parent,main){return name==='electron'?{app:{getPath:()=>root},ipcMain:{handle:(name,handler)=>handlers.set(name,handler)},safeStorage:{isEncryptionAvailable:()=>false}}:original.call(this,name,parent,main)};
+ Module._load=function(name,parent,main){return name==='electron'?{app:{getPath:()=>root},ipcMain:{handle:(name,handler)=>handlers.set(name,handler),on(){},removeAllListeners(){}},safeStorage:{isEncryptionAvailable:()=>false}}:original.call(this,name,parent,main)};
  ({SettingsStore,SECRET_MASK}=require(join(root,'settings.cjs')));({McpConfigurationOwner}=require(join(root,'mcp-configuration.cjs')));({registerIpc}=require(join(root,'ipc.cjs')));
 }finally{Module._load=original}
 const path=join(root,'private','mcp.json'),owner=new McpConfigurationOwner(path),settings=new SettingsStore(root,()=>{});settings.prepareSecrets();

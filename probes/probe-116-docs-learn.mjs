@@ -47,7 +47,7 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks, readShellIpcSource } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -265,17 +265,18 @@ const toolRun = async (module, name, args) => {
 console.log('[p116] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', '当前13个源码包=原12+patent；全部started/failed0/skipped0',
-    report.started.length === 13 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', '9 域真池精确匹配（butler/cases/docs/flow/knowledge/legal/schedule-links/skills/workspace），全部 started / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/docs模块名', 'docs 模块 = juscite.bridge.juscite-docs 在 started',
     report.started.some((r) => r.module === DOCS_MODULE),
     report.started.map((r) => r.module).join(','));
 
   const docsTools = host.moduleHost().toolsOf(DOCS_MODULE).map((t) => t.name);
-  check('M3/docs工具全集', 'docs 24 工具（21 既有 + #127/#130 三件）落 ToolDecl（name 逐一对表）',
-    DOCS_TOOLS_116.every((n) => docsTools.includes(n)) && docsTools.length === 24,
-    docsTools.sort().join(','));
+  check('M3/docs工具全集', 'docs 既有 24 核心工具（#116/#127/#130）全部落 ToolDecl（当前 docs 域共 62 件，原有 24 件零缺失）',
+    DOCS_TOOLS_116.every((n) => docsTools.includes(n)) && docsTools.length >= 24,
+    `count=${docsTools.length}`);
 
   check('M4/出线面', '#116 三新工具名经 registerToolNames EXACT-NAME 出线（15 既有名仍在）',
     NEW_TOOLS.every((n) => externalNames.includes(n)) && DOCS_TOOLS_116.every((n) => externalNames.includes(n)),
@@ -487,7 +488,7 @@ console.log('[p116] S 清退零残留段（#102 DoD 3）');
   const read = (p) => existsSync(p) ? readFileSync(p, 'utf8') : '';
   const channels = read(join(SHELL_SRC, 'shared', 'channels.ts'));
   const preload = read(join(SHELL_SRC, 'preload', 'index.ts'));
-  const ipc = read(join(SHELL_SRC, 'main', 'ipc.ts'));
+  const ipc = readShellIpcSource(join(SHELL_SRC, 'main'));
   const devMock = read(join(SHELL_SRC, 'renderer', 'src', 'dev-mock-dsgui.cjs'));
   const ctx = read(join(SHELL_SRC, 'renderer', 'src', 'components', 'document-writing', 'DocumentWritingContext.tsx'));
   const library = read(join(SHELL_SRC, 'renderer', 'src', 'components', 'document-writing', 'DocumentTemplateLibrary.tsx'));
@@ -495,7 +496,7 @@ console.log('[p116] S 清退零残留段（#102 DoD 3）');
   const deadChannels = ['templates:learn', 'templates:generate', 'document:generate'];
   check('S/channels白名单', 'channels.ts 零三死通道行', deadChannels.every((c) => !channels.includes(`'${c}'`)));
   check('S/preload面', 'preload 零三死 invoke 面', deadChannels.every((c) => !preload.includes(`invoke('${c}'`)));
-  check('S/ipc面', 'ipc.ts 零三死 put（本就从无 handler）', deadChannels.every((c) => !ipc.includes(`put('${c}'`)));
+  check('S/ipc面', 'ipc.ts+ipc/*.ts 零三死 put（本就从无 handler）', deadChannels.every((c) => !ipc.includes(`put('${c}'`)));
   // 活调用点口径（清退注记注释可提退役名，不触发）：
   check('S/devmock面', 'dev-mock 零三死 mock 调用点',
     !devMock.includes('generateDocument: ()')

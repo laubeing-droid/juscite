@@ -2297,7 +2297,8 @@ section('P02-W07', '导出成品与 PDF 转换（native-export --refresh-toc / r
       '构建产物含 exportNativePdf 与 renderPdfOptions（客户端源入口已构建）');
     assert.ok(bundleRaw.includes('draftSnapshotId') && bundleRaw.includes('baseRevision'),
       '构建产物含同版冻结标注面（draftSnapshotId/baseRevision）');
-    const clientSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'docs-client.js'), 'utf8');
+    const { readDocsClientSource } = await import('./absorb-rig.mjs');
+    const clientSource = readDocsClientSource(repo);
     assert.ok(clientSource.includes('changeToken() !== tokenAtStart'),
       'exportNativePdf 以导出时点标记比对实现同版冻结（导出中改字只标 draft 快照）');
 
@@ -3967,7 +3968,7 @@ section('P02-W55','催告阶段、收费账单编号与原件隔离',async()=>{
     res.writeHead(200,{'content-type':'application/json'})
     res.end(JSON.stringify({ok:true,caseIds:[reducedScope],identity_basis:'local_single_user',principalId:'local'}))
     return true
-  },plugins:['cases','docs','calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc'})
+  },plugins:['cases','docs','legal'],domain:'calc',toolOwner:'juscite.bridge.juscite-legal'})
   const priorPython=process.env.JUSCITE_OFFICE_PYTHON
   const saved=process.env.JUSCITE_SKILL_ROOTS
   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
@@ -4141,7 +4142,7 @@ section('P02-W55','催告阶段、收费账单编号与原件隔离',async()=>{
     const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
     const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
       .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
-    const bundle={plugin:'@juscite/dsh-calc',code:readFileSync(join(rig.repo,'plugins/dsh-engine/calc/client/calc-client.js'),'utf8')}
+    const bundle={plugin:'@juscite/dsh-legal',code:readFileSync(join(rig.repo,'plugins/dsh-engine/legal/client/index.js'),'utf8')}
     const harness=await build({stdin:{resolveDir:join(shell,'src/renderer/src/slots'),contents:`
       import React from 'react'
       import {createRoot} from 'react-dom/client'
@@ -7263,12 +7264,13 @@ section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成
     const assetsHash = readFileSync(join(repo, 'packaging/hashes/assets.sha256'), 'utf8');
     assert.ok(assetsHash.includes('packaging/assets-src/skills/contract-domain-general/references/contract-drafting-method.md'), '资产哈希基线含 caseboard-drafting.md');
     assert.ok(assetsHash.includes('packaging/assets-src/skills/docx_clause_fix/references/counterparty-reply.md'), '资产哈希基线含 counterparty-reply.md');
-    const clientSource = readFileSync(join(docsDir, 'client/docs-client.js'), 'utf8');
+    const { readDocsClientSource, readShellIpcSource } = await import('./absorb-rig.mjs');
+    const clientSource = readDocsClientSource(repo);
     assert.ok(clientSource.includes('renderDraftingRunPanel') && clientSource.includes('renderCounterReplyCard') && clientSource.includes('DraftingRunPanel'), 'docs-client.js 追加两区块导出函数');
     const builtClient = readFileSync(join(docsDir, 'client/index.js'), 'utf8');
     assert.ok(builtClient.startsWith('window.__ModuleLoader__.load(') && builtClient.includes('@juscite/dsh-docs/client'), 'client/index.js 由构建脚本生成单 factory 产物');
     assert.ok(builtClient.includes('renderDraftingRunPanel') && builtClient.includes('renderCounterReplyCard'), '构建产物包含本次追加面板函数');
-    const ipcSource = readFileSync(join(repo, 'shell-source/src/main/ipc.ts'), 'utf8');
+    const ipcSource = readShellIpcSource(repo);
     assert.ok(ipcSource.includes("put('write:inline-completion',") && ipcSource.includes('registerWriteIpc'), 'shell ipc.ts 注册 write:inline-completion 转发通道');
   } finally {
     await rig.close();
@@ -7391,7 +7393,8 @@ section('P02-W51', '要素式模板与模板工具（62 类要素模板库+抽�
   assert.ok(provenance.includes('## P02-W51'), 'PROVENANCE.md 含 P02-W51 节');
   const assetManifest = readFileSync(join(repo, 'packaging/hashes/assets.sha256'), 'utf8');
   assert.ok(assetManifest.includes('packaging/assets-src/skills/legal_document_formatting/templates/element-based/fields.json'), '资产哈希基线含 element-based 模板库');
-  const clientSource = readFileSync(join(docsDir, 'client/docs-client.js'), 'utf8');
+  const { readDocsClientSource } = await import('./absorb-rig.mjs');
+  const clientSource = readDocsClientSource(repo);
   assert.ok(clientSource.includes('renderElementPanel') && clientSource.includes('renderStagingPanel') && clientSource.includes('renderLanguageControl') && clientSource.includes('通用要素表（非官方专用模板）') && clientSource.includes('未确认不写正式文书'), 'docs-client.js 追加要素面板/语言控件函数（不冒称官方模板/未确认不写正式文书）');
   assert.ok(clientSource.includes('BCP47') && clientSource.includes('zh-Hant') && clientSource.includes('人工核对') && clientSource.includes('原值'), 'docs-client.js 输出语言选项/高级 BCP47/人工核对提示');
   const builtClient = readFileSync(join(docsDir, 'client/index.js'), 'utf8');

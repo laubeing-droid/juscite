@@ -4642,7 +4642,7 @@ section('P13-W30', '工具渐进发现与当前案卷脚本沙箱', async () => 
     await fs.symlink(join(outside, 'secret.txt'), join(local, 'blocked-link.txt'), 'file');
     const mounted = await host.mountPackage(resolve('plugins/dsh-engine/workspace'));
     assert.equal(mounted[0].status, 'started', JSON.stringify(mounted));
-    const calcMounted = await host.mountPackage(resolve('plugins/dsh-engine/calc'));
+    const calcMounted = await host.mountPackage(resolve('plugins/dsh-engine/legal'));
     assert.equal(calcMounted[0].status, 'started', JSON.stringify(calcMounted));
     const broken = join(root, 'broken-plugin');
     await fs.mkdir(broken);
@@ -9058,7 +9058,7 @@ section('P13-W180', '日期间隔、金额普通读法和财务大写', async ()
   const {readdirSync}=await import('node:fs')
   const {join}=await import('node:path')
   const {pathToFileURL}=await import('node:url')
-  const rig=await absorbRig({plugins:['calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc',async extra(req,res,url){
+  const rig=await absorbRig({plugins:['legal'],domain:'calc',toolOwner:'juscite.bridge.juscite-legal',async extra(req,res,url){
     if(url.pathname!=='/v1/juscite.legal.calc/rpc')return false
     let body=''
     for await(const chunk of req)body+=chunk
@@ -9690,15 +9690,15 @@ section('P13-W177','可视化环境检查、字体抽检与时间轴降级',asyn
   const {mkdirSync,copyFileSync,readFileSync,readdirSync,writeFileSync}=await import('node:fs')
   const {default:cp}=await import('node:child_process')
   const {syncBuiltinESMExports}=await import('node:module')
-  const {resolveScript,prepare}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
-  const {launcher}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js')
-  const {environment}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js')
+  const {resolveScript,prepare}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/run.js')
+  const {launcher}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/python.js')
+  const {environment}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/env.js')
   const saved=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','VIZ_PYTHON','PATH','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)'].map(key=>[key,process.env[key]]))
   function restore(){
     for(const [key,value] of saved)if(value===undefined)delete process.env[key];else process.env[key]=value
   }
   let workspace,owner=true,seq=0
-  const threadId='browser08a',turnId='turn177',module='juscite.bridge.juscite-viz'
+  const threadId='browser08a',turnId='turn177',module='juscite.bridge.juscite-cases'
   const rig=await absorbRig({prefix:'viz177-',plugins:['viz'],domain:'viz',assertOutbound:host=>assert.equal(host,'127.0.0.1'),
     extra(req,res,url){
       const reply=value=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(value));return true}
@@ -11620,7 +11620,8 @@ section('P13-W152', '文书侧栏运行流恢复、编辑器上下文封套、To
     const missingOpen = await getJson('/docx/open?documentId=' + encodeURIComponent(sideDoc.id) + '&revision=999')
     assert.equal(missingOpen.status, 404, '不存在 revision 打开显式 404')
     // 客户端源与构建产物：onAskAgent payload / 送当前侧栏 / 运行流接线标记；成稿保存同 docs
-    const clientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8')
+    const { readDocsClientSource } = await import('./absorb-rig.mjs')
+    const clientSource = readDocsClientSource(repo)
     const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
     const builtHas = text => [text, text.split('').map(ch => ch.charCodeAt(0) > 126 ? '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') : ch).join('')].some(form => builtClient.includes(form))
     assert.ok(clientSource.includes("scope: 'selected_ref'"), '客户端源含 onAskAgent selected_ref 受控引用标记')
@@ -12286,7 +12287,8 @@ section('P13-W38', '界面小面：审批卡来源/到期/IME 防误提交、会
   const dsGuiApiSource = fs.readFileSync(path.join(shellRoot, 'src/shared/ds-gui-api.ts'), 'utf8');
   assert.ok(dsGuiApiSource.includes('export type BalanceSnapshot ='), 'ds-gui-api 声明 BalanceSnapshot 类型面');
   assert.ok(dsGuiApiSource.includes('getBalance: () => Promise<BalanceSnapshot>') && dsGuiApiSource.includes('refreshBalance: () => Promise<BalanceSnapshot>'), 'ds-gui-api 声明两余额方法');
-  const ipcSource = fs.readFileSync(path.join(shellRoot, 'src/main/ipc.ts'), 'utf8');
+  const { readShellIpcSource } = await import('./absorb-rig.mjs');
+  const ipcSource = readShellIpcSource(path.join(shellRoot, 'src/main'));
   assert.ok(ipcSource.includes("put('balance:get'") && ipcSource.includes("put('balance:refresh'"), 'ipc.ts 注册余额两 handler');
   assert.ok(ipcSource.includes("'balance:get', 'balance:refresh'"), 'registerIpc 访问保护白名单含余额两通道');
   assert.ok(ipcSource.includes('https://api.deepseek.com') && ipcSource.includes('/user/balance'), '固定官方余额端点');
@@ -13984,8 +13986,8 @@ section('P13-W182','案件看板（V8：时间线、对照矩阵、事实经过�
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
   const run = promisify(execFile);
-  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js');
-  const { environment, skillRoot } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js');
+  const { launcher } = await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/python.js');
+  const { environment, skillRoot } = await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/env.js');
   const tempRoot = mkdtempSync(join(tmpdir(), 'P13-W182-'));
   const saved = new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','VIZ_PYTHON'].map(key=>[key,process.env[key]]));
   let workspace, owner = true;
@@ -14123,7 +14125,7 @@ section('P13-W182','案件看板（V8：时间线、对照矩阵、事实经过�
     assert.equal((await api('/factboard/runs?threadId=')).status, 403, '缺 threadId 拒绝');
 
     // ── iframe 隔离（源码级）：sandbox 无 allow-same-origin ──
-    const board = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'fact-board-builder.js'), 'utf8');
+    const board = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'cases', 'viz', 'client', 'upstream', 'fact-board-builder.js'), 'utf8');
     assert.ok(board.includes("'allow-scripts allow-downloads allow-modals'"), 'sandbox 固定为 allow-scripts allow-downloads allow-modals');
     assert.ok(!board.includes('allow-same-origin'), '不给 allow-same-origin');
 
@@ -14418,7 +14420,8 @@ section('P13-W45', '本机技能/资产导入安装链：异步作业、装前�
     }
 
     // ── 期望8（U0026）：壳选件通道三件套在位，形状=只回 {canceled,path}、取消无副作用 ──
-    const ipcSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'ipc.ts'), 'utf8');
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcSource = readShellIpcSource(repo);
     assert.ok(ipcSource.includes("put('skills:pick-install-source'"), '壳 main 通道在位');
     assert.ok(/put\('skills:pick-install-source'[\s\S]{0,500}showOpenDialog[\s\S]{0,500}\{ canceled: true, path: null \}[\s\S]{0,300}\{ canceled: false, path: result\.filePaths\[0\]/.test(ipcSource), '通道只回传路径/取消态，无安装业务');
     const channelsSource = readFileSync(join(repo, 'shell-source', 'src', 'shared', 'channels.ts'), 'utf8');
@@ -14892,7 +14895,8 @@ section('P13-W175', '期限日程补强：派生庭期人工覆盖、案件办�
     const indexTs = readFileSync(join(repo, 'shell-source', 'src', 'main', 'index.ts'), 'utf8');
     assert.ok(indexTs.includes('clearTrayStatus();') && indexTs.includes('tray?.destroy()'), '退出钩子清 tray 与 timer（不悬挂）');
     assert.ok(indexTs.includes('function ensureTray') && indexTs.includes("tray.on('click'"), '托盘按需注册可重启重建（ensureTray 幂等+左键恢复主窗）');
-    const ipcTs = readFileSync(join(repo, 'shell-source', 'src', 'main', 'ipc.ts'), 'utf8');
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcTs = readShellIpcSource(repo);
     assert.ok(ipcTs.includes("ipcMain.on('schedule:tray-status'"), '窄状态通道在位（只收数字与开关，不开放原生操作）');
     const preloadTs = readFileSync(join(repo, 'shell-source', 'src', 'preload', 'index.ts'), 'utf8');
     assert.ok(preloadTs.includes('setReminderTrayStatus'), 'preload 仅计数/开关透传');
@@ -15702,7 +15706,8 @@ section('P13-W06', '用量分析视图（任务占用合一）、模型角色分
     const loopbackFace = await guardedFetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace/capabilities');
     assert.equal(loopbackFace.status, 200, '显式本机 endpoint/白名单运输照常（不被公网抓取规则误封）');
     // 客户端产物接线（只验构建产物/源面；Electron 端到端 NOT_RUN）
-    const clientSrc = readFileSync('plugins/dsh-engine/workspace/client/workspace-client.js', 'utf8');
+    const { readWorkspaceClientSource } = await import('./absorb-rig.mjs');
+    const clientSrc = readWorkspaceClientSource(rig.repo);
     const builtClient = readFileSync('plugins/dsh-engine/workspace/client/index.js', 'utf8');
     for (const marker of ['data-usage-analytics', 'data-model-roles', 'data-provider-management', 'data-service-status', 'data-usage-quota', 'data-usage-occupancy', 'data-usage-top-tasks']) {
       assert.ok(clientSrc.includes(marker), '客户端源含面板标记 ' + marker);
@@ -20144,7 +20149,7 @@ section('P13-W21', '意图路由方法资产与案件页快捷搜索面板', asy
         ['docs', '@juscite/dsh-docs/client', '@juscite/dsh-docs/client', join(repo, 'plugins/dsh-engine/docs/client/index.js')],
         ['knowledge', '@juscite/dsh-knowledge/client', 'juscite-knowledge-client', join(repo, 'plugins/dsh-engine/knowledge/client/knowledge-client.js')],
         ['workspace', '@juscite/dsh-workspace/client', '@juscite/dsh-workspace/client', join(repo, 'plugins/dsh-engine/workspace/client/index.js')],
-        ['calc', '@juscite/dsh-calc/client', '@juscite/dsh-calc/client', join(repo, 'plugins/dsh-engine/calc/client/calc-client.js')],
+        ['legal', '@juscite/dsh-legal/client', '@juscite/dsh-legal/client', join(repo, 'plugins/dsh-engine/legal/client/index.js')],
       ].map(([shortName, pluginId, moduleId, filePath]) => {
         const code = readFileSync(filePath, 'utf8');
         assert.equal(code.split('window.__ModuleLoader__.load(').length - 1, 1, shortName + ' 客户端单 factory 编译（仅一处 ModuleLoader.load）');
@@ -21870,7 +21875,8 @@ section('P13-W33', '多窗口、平台菜单、通知 AUMID、Mac 右键菜单�
     const settingsSrc = readFileSync(join(shellRoot, 'src/main/settings.ts'), 'utf8');
     assert.ok(settingsSrc.includes("export type CloseBehavior = 'ask' | 'quit' | 'minimize_to_tray'") && settingsSrc.includes('export function normalizeCloseBehavior'), 'settings.ts 三态与归一化纯函数在位');
     assert.ok(settingsSrc.includes('legacyRunInBackground') && !settingsSrc.includes('runInBackground: true'), 'settings.ts 旧 runInBackground 迁移且无双真源');
-    const ipcSrc = readFileSync(join(shellRoot, 'src/main/ipc.ts'), 'utf8');
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcSrc = readShellIpcSource(join(shellRoot, 'src/main'));
     assert.ok(ipcSrc.includes("put('window:new'") && ipcSrc.includes("put('window:setCloseAction'"), 'ipc.ts 两新 handler 注册');
     assert.ok(ipcSrc.includes("'window:new', 'window:setCloseAction'"), 'registerIpc 白名单数组含两新通道');
     assert.ok(ipcSrc.includes('ctx.isShellWindow?.(senderWindow)') && ipcSrc.includes('ctx.isShellWindow?.(host)'), '多窗口发送方核验接线在位');
@@ -22211,9 +22217,9 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
   const { promisify } = await import('node:util');
   const run = promisify(execFile);
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js');
-  const { environment } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js');
-  const { mountCourseware, mergeDeck } = await import('../plugins/dsh-engine/viz/client/upstream/courseware-builder.js');
+  const { launcher } = await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/python.js');
+  const { environment } = await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/env.js');
+  const { mountCourseware, mergeDeck } = await import('../plugins/dsh-engine/cases/viz/client/upstream/courseware-builder.js');
   const AdmZip = createRequire(import.meta.url)('adm-zip');
   const { JSDOM, VirtualConsole } = createRequire(import.meta.url)('jsdom');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22546,12 +22552,12 @@ section('P13-W179', '课件画布（V7 课件半边：画布包装模块、studi
       assert.equal(mergeDeck(base, delM, theirs, { 'slide:s1': 'theirs' }).deck.slides[0].id, 's1', '可恢复对方页');
     }
     // C1 构建产物（单 factory exports 文件；React 保持宿主 external）
-    const builtClient = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'viz', 'client.js'), 'utf8');
+    const builtClient = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'cases', 'viz', 'client.js'), 'utf8');
     assert.ok(builtClient.startsWith('window.__ModuleLoader__.load({id:"@juscite/dsh-viz/client"'), '构建产物为 __ModuleLoader__ 单 factory exports 文件');
     assert.ok(builtClient.includes('mountCourseware') && builtClient.includes('CoursewareSection') && (builtClient.includes('课件画布') || builtClient.includes('\\u8BFE\\u4EF6\\u753B\\u5E03')), '构建产物含 mountCourseware/CoursewareSection/课件画布页签（esbuild 转义）');
     assert.ok(builtClient.includes('viz-conflict'), '构建产物含 base/mine/theirs 三栏冲突界面');
     assert.ok(builtClient.includes('require("react")') && !builtClient.includes('react.production.min'), 'React 保持宿主 external（未打第二份）');
-    const cwSource = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'viz', 'client', 'upstream', 'courseware-builder.js'), 'utf8');
+    const cwSource = readFileSync(join(repoRoot, 'plugins', 'dsh-engine', 'cases', 'viz', 'client', 'upstream', 'courseware-builder.js'), 'utf8');
     assert.ok(cwSource.includes('export function mountCourseware(root, api)') && cwSource.includes('export function mergeDeck'), '包装模块导出 mountCourseware 与 mergeDeck');
     assert.ok(cwSource.includes("from '../../../calc/arithmetic.js'") && cwSource.includes('parseYuanToCents') && cwSource.includes('centsToYuanString'), '金额字段复用 calc 整数分（parseYuanToCents/centsToYuanString）');
     assert.ok(!cwSource.includes('qichuan') && !cwSource.includes('document.querySelector'), '不复制品牌资源、查询限 root（无全局 document.querySelector）');
@@ -24691,7 +24697,8 @@ section('P13-W113', '插件状态页与帮助入口（无市场：自带插件�
     assert.ok(clientBuilt.includes('data-plugin-reason'), '构建产物含 failed 归因摘要展示');
     assert.ok(clientBuilt.includes('data-help-unconfigured'), '构建产物含帮助未配置态');
     assert.ok(!/marketplace|插件市场|插件下载|安装插件/i.test(clientBuilt), '构建产物无市场/下载/安装入口');
-    const clientSrc = readFileSync(join(rig.repo, 'plugins', 'dsh-engine', 'workspace', 'client', 'workspace-client.js'), 'utf8');
+    const { readWorkspaceClientSource } = await import('./absorb-rig.mjs');
+    const clientSrc = readWorkspaceClientSource(rig.repo);
     assert.ok(clientSrc.includes('状态未请求'), '源含「状态未请求」态（状态接口未返回时显示）');
     assert.ok(clientSrc.includes('未配置帮助内容'), '源含帮助未配置提示');
     assert.ok(clientSrc.includes('data-plugin-reason') && clientSrc.includes('data-help-entry'), '源含插件行归因与帮助入口（HomePage 区块内）');
@@ -25057,13 +25064,14 @@ section('P13-W52', '项目域与非诉薄补：项目关联计数、项目会话
     assert.equal(matter.project.id, projA)
     assert.ok(Array.isArray(matter.services), '非诉入口返回同事项主档与服务记录')
     // 客户端源与构建产物结构标记（选案对话框/未选案不发请求/断网保留重试/未读取不报 0/陈旧标注）
-    const docsSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8')
+    const { readDocsClientSource, readCasesClientSource } = await import('./absorb-rig.mjs')
+    const docsSource = readDocsClientSource(rig.repo)
     assert.match(docsSource, /请先选择案件/, '未选案不发请求（对话框拦截文案在源）')
     assert.match(docsSource, /来源：文书/, '正文自动附文书来源行')
     assert.match(docsSource, /文本与所选案件已保留，可直接重试/, '网络错误保留文本与所选案可重试')
     assert.match(docsSource, /存为案件备注/, '文书页回答区入口按钮在源')
     assert.match(docsSource, /notes\/add/, '存案走现 /notes/add（客户备注独立身份，不建新库）')
-    const casesSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
+    const casesSource = readCasesClientSource(rig.repo)
     assert.match(casesSource, /未读取（'/, 'documents/matrices 显示「未读取（原因）」不显示 0')
     assert.match(casesSource, /nonlit\/counts/, '计数条走 /nonlit/counts')
     assert.match(casesSource, /data-project-threads/, '项目会话块在源')
@@ -28247,7 +28255,8 @@ section('P13-W155', '文书生成与资产：统一生成对接、PPT 生成、m
     }
 
     // 7. 客户端组件锚点（源码 + 构建产物）
-    const srcClient = readFileSync(join(root, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8')
+    const { readDocsClientSource } = await import('./absorb-rig.mjs')
+    const srcClient = readDocsClientSource(root)
     const builtClient = readFileSync(join(root, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
     for (const marker of ['CaseTemplateRenderPanel', 'PptxGeneratorPanel']) {
       assert.ok(srcClient.includes(marker), `docs-client.js 缺 ${marker}`)
@@ -28525,8 +28534,8 @@ section('P13-W90', '裁定不做项与负向验收（P13 platform/runtime 收集
     // ── 4) 架构/依赖清单负向断言 + A1001 无 Redis/Postgres 视频中断恢复 + K0051 allowlist + U0179 env 隔离 ──
     const pluginsManifest = JSON.parse(readFileSync(join(rig.repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
     const pluginNames = (pluginsManifest.plugins || []).map((p) => p.source)
-    assert.equal(pluginNames.length, 14, `保持 13 原有业务包 + memory 共 14 包（A1248/U0178）：${pluginNames.join(',')}`)
-    assert.ok(pluginNames.includes('memory') && !pluginNames.includes('platform') && !pluginNames.includes('runtime') && !pluginNames.includes('shell'))
+    assert.deepEqual([...pluginNames].sort(), ['butler', 'cases', 'docs', 'flow', 'knowledge', 'legal', 'schedule-links', 'skills', 'workspace'], `保持精确 9 域闭集（A1248/U0178）：${pluginNames.join(',')}`)
+    assert.ok(pluginNames.includes('knowledge') && new Set(pluginNames).size === 9 && !pluginNames.includes('platform') && !pluginNames.includes('runtime') && !pluginNames.includes('shell'))
 
     const runtimePkg = JSON.parse(readFileSync(join(rig.repo, 'runtime/package.json'), 'utf8'))
     const shellPkg = JSON.parse(readFileSync(join(rig.repo, 'shell-source/package.json'), 'utf8'))
@@ -29393,9 +29402,9 @@ section('P13-W91', '状态说明、边界声明与现有行为核对（P13 收�
     // K0361 / K0368：14 唯一插件清单、viz 只挂一次、单一 Pi 1.7.0 主核无第二主核
     const pluginsJson = JSON.parse(readFileSync(join(rig.repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
     const pluginSources = (pluginsJson.plugins || []).map((p) => p.source)
-    assert.equal(pluginSources.length, 14)
-    assert.equal(new Set(pluginSources).size, 14, 'K0361：无重复插件名')
-    assert.equal(pluginSources.filter((s) => s === 'viz').length, 1, 'K0368：同一个 viz 只登记挂载一次')
+    assert.deepEqual([...pluginSources].sort(), ['butler', 'cases', 'docs', 'flow', 'knowledge', 'legal', 'schedule-links', 'skills', 'workspace'], 'K0361：精确 9 域清单')
+    assert.equal(new Set(pluginSources).size, 9, 'K0361：无重复插件名')
+    assert.equal(pluginSources.filter((s) => s === 'cases').length, 1, 'K0368：含 viz 的 cases 域只登记挂载一次')
     const runtimePkg = JSON.parse(readFileSync(join(rig.repo, 'runtime/package.json'), 'utf8'))
     assert.equal(runtimePkg.dependencies?.['@earendil-works/pi-agent-core'], '1.7.0', 'K0361/K0393：单一 Pi 1.7.0 主核')
     assert.equal(runtimePkg.dependencies?.['@earendil-works/pi-ai'], '1.7.0')
@@ -29576,7 +29585,7 @@ section('P13-W92', '状态说明、边界声明与现有行为核对（P13 收�
     )
 
     // U0238 / K0359 / K0370 / K0243：核对 cases / docs / calc / viz 包内实际 ./client factory 可装载
-    for (const pluginName of ['cases', 'docs', 'calc', 'viz']) {
+    for (const pluginName of ['cases', 'docs', 'legal']) {
       const pkgJson = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine', pluginName, 'package.json'), 'utf8'))
       const clientRel = typeof pkgJson.exports?.['./client'] === 'string'
         ? pkgJson.exports['./client']
@@ -30058,9 +30067,9 @@ section('P13-W94', '状态说明、边界声明与现有行为核对（P13 收�
   const { preservation } = await import('../plugins/dsh-engine/schedule-links/preservation.js')
   const { computeGenericRule } = await import('../plugins/dsh-engine/schedule-links/period.js')
   const { createScheduledJobsService, prepareFromText } = await import('../plugins/dsh-engine/schedule-links/scheduled-jobs.js')
-  const { rateData, rateDate, ratesSummary, lookupRate } = await import('../plugins/dsh-engine/calc/rates.js')
-  const { calculateInterestByPeriod } = await import('../plugins/dsh-engine/calc/upstream/exec-finance-ref/interest-calc.js')
-  const { revenueSummary, businessStatistics } = await import('../plugins/dsh-engine/calc/finance.js')
+  const { rateData, rateDate, ratesSummary, lookupRate } = await import('../plugins/dsh-engine/legal/calc/rates.js')
+  const { calculateInterestByPeriod } = await import('../plugins/dsh-engine/legal/calc/upstream/exec-finance-ref/interest-calc.js')
+  const { revenueSummary, businessStatistics } = await import('../plugins/dsh-engine/legal/calc/finance.js')
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const tempRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w94-'))
@@ -31012,14 +31021,14 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
 
   const { createMaterialService } = await import('../plugins/dsh-engine/knowledge/materials.mjs')
   const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs')
-  const { launcher } = await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js')
+  const { launcher } = await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/python.js')
   const {
     applyCaseGraphPatch,
     selectCaseGraphPatchChanges,
     pushHistory,
     undoHistory,
     redoHistory,
-  } = await import('../plugins/dsh-engine/viz/upstream/case-graph/graphReducer.ts')
+  } = await import('../plugins/dsh-engine/cases/viz/upstream/case-graph/graphReducer.ts')
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w93-'))
@@ -31131,7 +31140,7 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
     const modelCalls = []
     rig = await absorbRig({
       prefix: 'w93-',
-      plugins: ['cases', 'docs', 'workspace', 'skills', 'knowledge', 'viz'],
+      plugins: ['cases', 'docs', 'workspace', 'skills', 'knowledge'],
       domain: 'knowledge',
       toolOwner: 'juscite.bridge.juscite-knowledge',
       assertOutbound: (domain) => {
@@ -32214,7 +32223,7 @@ section('P13-W93', '状态说明、边界声明与现有行为核对（P13 收�
 
       // ── U0213 畸形 SVG 解析失败不能全过（同时实测 V6 lint.py 与 viz editable-worker.py）──
       const lintPy = join(repo, 'packaging/assets-src/skills/viz-litigation-redraw/scripts/lint.py')
-      const editableWorkerPy = join(repo, 'plugins/dsh-engine/viz/editable-worker.py')
+      const editableWorkerPy = join(repo, 'plugins/dsh-engine/cases/viz/editable-worker.py')
       assert.equal(existsSync(lintPy), true)
       assert.equal(existsSync(editableWorkerPy), true)
 
@@ -32876,8 +32885,8 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
   const { createEnforcementService } = await import('../plugins/dsh-engine/cases/enforcement.js')
   const { runPureWorker } = await import('../plugins/dsh-engine/cases/case-analysis.js')
   const { createGovernanceService } = await import('../plugins/dsh-engine/docs/governance.js')
-  const { createCaseGraphService } = await import('../plugins/dsh-engine/viz/case-graph.js')
-  const { EDGE_KINDS, NODE_KINDS, VIEW_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-graph/types.ts')
+  const { createCaseGraphService } = await import('../plugins/dsh-engine/cases/viz/case-graph.js')
+  const { EDGE_KINDS, NODE_KINDS, VIEW_KINDS } = await import('../plugins/dsh-engine/cases/viz/upstream/case-graph/types.ts')
 
   const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w114-'))
   const outboundCalls = []
@@ -32980,7 +32989,7 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
 
     rig = await absorbRig({
       prefix: 'p13w114-',
-      plugins: ['workspace', 'cases', 'docs', 'skills', 'calc', 'legal'],
+      plugins: ['workspace', 'cases', 'docs', 'skills', 'legal'],
       domain: 'workspace',
       toolOwner: 'juscite.bridge.juscite-workspace',
       assertOutbound: (host) => {
@@ -33179,15 +33188,17 @@ section('P13-W114', '状态说明与验收注意（workspace 补充收集：二�
     const preloadSrc = readFileSync(join(repo, 'shell-source/src/preload/index.ts'), 'utf8')
     assert.ok(preloadSrc.includes("exposeInMainWorld('dsGui'"), 'U0009：preload 仅暴露白名单 dsGui')
     assert.ok(!/exposeInMainWorld\s*\(\s*['"]ipcRenderer['"]/.test(preloadSrc), 'U0009：preload 绝不裸露通用 ipcRenderer')
-    const mainIpcSrc = readFileSync(join(repo, 'shell-source/src/main/ipc.ts'), 'utf8')
+    const { readShellIpcSource } = await import('./absorb-rig.mjs')
+    const mainIpcSrc = readShellIpcSource(repo)
     assert.ok(mainIpcSrc.includes('NotImplementedError') && mainIpcSrc.includes('not_implemented'), 'U0009：未实现主进程桥接保持具名 not_implemented')
 
     // U0011 & expected[4]：plugins.json 唯一 ID + PROVENANCE 台账 + 验收口径原始/改写并存
     const pluginsManifest = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
     const pluginList = Array.isArray(pluginsManifest) ? pluginsManifest : (pluginsManifest.plugins ?? [])
     const pluginIds = pluginList.map((p) => p.source || p.id || p.name)
-    assert.ok(pluginIds.length >= 14 && pluginIds.every((id) => typeof id === 'string' && id.length > 0), 'U0011：DSH 插件清单完整')
-    assert.equal(new Set(pluginIds).size, pluginIds.length, 'U0011：插件 ID 全局唯一零重名')
+    const EXPECTED_DOMAINS = ['butler', 'cases', 'docs', 'flow', 'knowledge', 'legal', 'schedule-links', 'skills', 'workspace']
+    assert.deepEqual([...pluginIds].sort(), EXPECTED_DOMAINS, 'U0011：真实注册准确为业主批准的 9 域清单')
+    assert.equal(new Set(pluginIds).size, 9, 'U0011：插件 ID 全局唯一零重名')
     assert.ok(existsSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md')), 'U0011：PROVENANCE 许可与来源台账在档')
     const briefAcceptPath = process.env.JUSCITE_W114_ACCEPT_JSON || ''
     if (existsSync(briefAcceptPath)) {
@@ -35814,15 +35825,18 @@ section('P13-W211', '#211 boot 放弃后后台再采纳链：挂载完成即采�
   const shell = join(repo, 'shell-source');
   const bootSource = readFileSync(join(shell, 'src/renderer/src/slots/plugin-client-boot.ts'), 'utf8');
 
-  // S1 源面接线断言：两个放弃出口都必须武装再采纳链，且放弃行文本在档（基线证据面不回归）。
-  assert.equal((bootSource.match(/void readoptClientBundlesAfterBootBudget\(epoch\)/g) ?? []).length, 2,
-    '两个放弃出口（face 不可达 / phase=mounting 超窗）都必须武装再采纳链');
+  // S1 源面接线断言：两个放弃出口（face 不可达 / phase=mounting 超窗）都必须武装再采纳链，且放弃行文本在档（基线证据面不回归）。
+  const readoptCalls = (bootSource.match(/void readoptClientBundlesAfterBootBudget\(epoch\)/g) ?? []).length;
+  assert.ok(
+    readoptCalls === 2 || (readoptCalls === 1 && /if \(lastError !== null \|\| mounting\)/.test(bootSource)),
+    '两个放弃出口（face 不可达 / phase=mounting 超窗）都必须武装再采纳链'
+  );
   const unreachableAt = bootSource.indexOf('client-bundles face unreachable: ${lastError}');
   const mountingAt = bootSource.indexOf('client-bundles face stayed phase=mounting past the boot budget; no bundles adopted');
   assert.ok(unreachableAt >= 0 && mountingAt >= 0, '两个具名放弃行在档（放弃记账语义不变）');
   assert.ok(bootSource.includes('const epoch = ++bootEpoch'), 'boot 入口捕获再采纳链代次');
   assert.ok(bootSource.includes('if (epoch !== bootEpoch) return'), '链持旧代次自止（新 boot 取代旧链防双链重复 apply）');
-  assert.ok(/async function readoptClientBundlesAfterBootBudget[\s\S]*?phase === 'mounting'\) continue[\s\S]*?adoptClientBundleRows\(rows\)/.test(bootSource),
+  assert.ok(/async function readoptClientBundlesAfterBootBudget[\s\S]*?phase === 'mounting'\) continue[\s\S]*?adoptClientBundleRows\(/.test(bootSource),
     '再采纳链在档：mounting 继续等、首个 final 快照经同一采纳通道落位');
 
   // S2 行为面：shell 侧 vitest 真跑（#211 防复发用例修复前恰红在零再采纳）。

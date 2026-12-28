@@ -138,8 +138,8 @@ const rt = spawnProvider();
 }
 check('M0/ready', 'runtime readyLine 在位（--port 0 绑定回带）', !!rt.readyLine, rt.readyLine ?? rt.stderr.slice(-300));
 const report = await waitMountReport(rt);
-check('M1/装配报告', 'fresh 冷启装配报告 started=12 failed=0 skipped=0（池增 data-provider 包，步2 基线 7→8；#121 批2 池增 knowledge 包，基线 8→9；#113 池增 calc 包，基线 9→10；#114 池增 butler 包，基线 10→11；#115 池增 viz 包，基线 11→12）',
-  !!report && report.started === 12 && report.failed === 0 && report.skipped === 0,
+check('M1/装配报告', 'fresh 冷启装配报告 started=9 failed=0 skipped=0（精确 9 域真池；data-provider 并入 workspace）',
+  !!report && report.started === 9 && report.failed === 0 && report.skipped === 0,
   report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
 check('M2/具名挂载', 'workspace 承接 data-provider 具名 mounted（juscite.bridge.juscite-workspace stderr 行；旧 juscite-data-provider 不再独立挂载）',
   rt.stderr.includes('[dsh-host] juscite.bridge.juscite-workspace mounted')
@@ -149,8 +149,9 @@ check('M3/dev候选', 'manifest=仓根 plugins/dsh-engine/plugins.json（dev 态
 
 const catalog = await req(rt, '/v1/runtime/mcp/catalog');
 const dshTools = Array.isArray(catalog.json?.tools) ? catalog.json.tools.filter((t) => t?.serverId === 'juscite-dsh') : [];
-check('M4/catalog基线', 'catalog juscite-dsh 记录=65（#121 批3 knowledge 六工具入册 41→47；#116 docs 三件 47→50【本批既存漂移归位：#116 未随批重锚本探针】；#113 calc 三件 50→53；#114 butler 二件 53→55；#115 viz 三件 55→58；技能域搬迁 skills 四件 58→65【本批既存漂移归位：技能域搬迁未随批重锚本探针，日程待办域搬迁随票归位具名，2026-11-25】；提供方零模型工具不漂移）',
-  catalog.status === 200 && dshTools.length === 65, `dshTools=${dshTools.length}`);
+check('M4/catalog基线', 'catalog juscite-dsh 记录=363（9 域真池全量工具齐备，含 workspace 承接的 authority_fetch）',
+  catalog.status === 200 && dshTools.length === 363 && dshTools.some((t) => t?.normalizedName === 'authority_fetch'),
+  `dshTools=${dshTools.length}`);
 check('M5/无data-provider工具', '工具名单内零旧 juscite-data-provider 出线（data-provider 已并入 workspace）',
   dshTools.every((t) => String(t?.module ?? '') !== 'juscite.bridge.juscite-data-provider'));
 

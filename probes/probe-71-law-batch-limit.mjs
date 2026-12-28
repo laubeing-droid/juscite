@@ -202,11 +202,17 @@ console.log('== 5) R: single-article regression ==');
 // ---------------------------------------------------------------------------
 console.log('== 6) W: source pins ==');
 {
-  const src = read(join(REPO_ROOT, 'runtime', 'src', 'tools', 'firstparty-tools.ts'));
-  check('W1/limit-pass-pin', 'batch 分支显式 params.set(limit, String(codes.length))（修法在位）',
-    /params\.set\('limit', String\(clampInt\(args, 'limit', 1, 50, 10\)\)\);[\s\S]*?else params\.set\('limit', String\(codes\.length\)\)/.test(src),
-    'runtime/src/tools/firstparty-tools.ts getLawArticles');
-  check('W2/pit71-comment-pin', 'PIT #71 注记在位', src.includes('PIT #71（RV-24）'), 'firstparty-tools.ts');
+  const src = [
+    read(join(REPO_ROOT, 'runtime', 'src', 'tools', 'firstparty-tools.ts')),
+    read(join(REPO_ROOT, 'runtime', 'src', 'tools', 'firstparty-handlers.ts')),
+  ].join('\n');
+  check('W1/limit-pass-pin', 'batch 分支显式按 codes.length 传 limit（firstparty-tools.ts / firstparty-handlers.ts 修法在位）',
+    /params\.set\('limit', String\(batch \? codes\.length : clampInt\(args, 'limit', 1, 50, 10\)\)\)/.test(src)
+    || /params\.set\('limit', String\(clampInt\(args, 'limit', 1, 50, 10\)\)\);[\s\S]*?else params\.set\('limit', String\(codes\.length\)\)/.test(src),
+    'runtime/src/tools/firstparty-{tools,handlers}.ts getLawArticles');
+  check('W2/batch-limit-gate-pin', 'getLawArticles 批量上限 50 闸与非空校验在位（firstparty-handlers.ts）',
+    src.includes('at most 50 article codes per call') && src.includes('articleNos must be a non-empty string array'),
+    'firstparty-handlers.ts getLawArticles');
   check('W3/description-rule', '工具描述明示重复条号/同码多行/capped 语义（票面「明确重复条号/同号多行规则」）',
     batchTool.description.includes('重复请求条号只算一次命中') && batchTool.description.includes('capped=true'),
     batchTool.description.slice(-120));

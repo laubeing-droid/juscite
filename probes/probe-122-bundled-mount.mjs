@@ -77,7 +77,7 @@ const POOL_MANIFEST = join(REPO, 'plugins', 'dsh-engine', 'plugins.json');
 const PACKAGED_MANIFEST = join(APP_DIR, 'resources', 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine', 'plugins.json');
 const PACKAGED_SHIMS = join(APP_DIR, 'resources', 'app.asar.unpacked', 'juscite', 'dsh-shims');
 const DEV_SHIMS = join(REPO, 'runtime', 'dsh-shims');
-const TEN = ['juscite-workspace', 'juscite-skills', 'juscite-docs', 'juscite-flow', 'juscite-legal', 'juscite-schedule-links', 'juscite-cases', 'juscite-data-provider', 'juscite-knowledge', 'juscite-calc', 'juscite-butler', 'juscite-viz']; // #122 步6 池增 data-provider（7→8）；#121 批2 池增 knowledge（8→9）；#113 池增 calc（9→10）；【#124 批1a 联动·既存漂移归位 2026-11-25：#114 butler/#115 viz 池增未随批重锚本探针 10→12，改名 TEN→TWELVE 同惯例】
+const NINE = ['juscite-workspace', 'juscite-skills', 'juscite-docs', 'juscite-flow', 'juscite-legal', 'juscite-schedule-links', 'juscite-cases', 'juscite-knowledge', 'juscite-butler']; // Stage 3/5 14→9 收敛：精确 9 域真池（无空壳）
 
 function runtimeRepoRoot() {
   // probes/ -> repo root（与 rig.mjs 同构；不 import rig 的 REPO_ROOT 以免
@@ -133,7 +133,7 @@ async function waitMountReport(rt, ms = 90_000) {
   return null;
 }
 
-/** 首启落位断言组：staged 七目录 + 每 staged 三 junction realpath 解析
+/** 首启落位断言组：staged 目录 + 每 staged 三 junction realpath 解析
  *  （junction 指向 <shimsRoot>/@deepseek-ai/<shim>，断言按解析后整路径对表）。 */
 function stagedDirFacts(dataDir) {
   const stagedRoot = join(dataDir, 'dsh-plugins', 'staged');
@@ -174,23 +174,24 @@ console.log('== Phase A: dev-layout fresh cold start (no env) ==');
   while (!rt.readyLine && !rt.dead && Date.now() - t0 < 30_000) await sleep(150);
   check('A0/ready', 'runtime readyLine 在位（--port 0 绑定回带）', !!rt.readyLine, rt.readyLine ?? rt.stderr.slice(-300));
   const report = await waitMountReport(rt);
-  check('A1/装配报告', 'fresh dataDir 冷启（无 env）stderr 装配报告 started=12 failed=0 skipped=0（不再默认休眠；#113 池增 calc 基线 9→10；#124 归位 #114/#115 池增 10→12）',
-    !!report && report.started === 12 && report.failed === 0 && report.skipped === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
+  check('A1/装配报告', 'fresh dataDir 冷启（无 env）stderr 装配报告 started=9 failed=0 skipped=0（精确 9 域真池）',
+    !!report && report.started === 9 && report.failed === 0 && report.skipped === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
   check('A2/dev候选', 'manifest=仓根 plugins/dsh-engine/plugins.json（dev 态候选命中）', !!report && samePath(report.manifest, POOL_MANIFEST), report?.manifest);
-  const mounted = TEN.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`));
-  check('A3/十包具名', '十二包逐一具名 mounted（juscite.bridge.<id> stderr 行；#124 归位 10→12）', mounted.length === 12, mounted.join(','));
+  const mounted = NINE.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`));
+  check('A3/九域具名', '九域逐一具名 mounted（juscite.bridge.<id> stderr 行，精确 9 域集合）', mounted.length === 9, mounted.join(','));
   const facts = stagedDirFacts(rt.dataDir);
-  check('A4/首启落位', 'staged 目录数=12（mountFromManifest stage() 链自带拷贝落位；#124 归位 10→12）', facts.dirs.length === 12, facts.dirs.join(','));
+  check('A4/首启落位', 'staged 目录数=9（mountFromManifest stage() 链自带拷贝落位）', facts.dirs.length === 9, facts.dirs.join(','));
   const resolved = facts.junctions.filter((j) => j.target && samePath(j.target, join(DEV_SHIMS, '@deepseek-ai', j.shim))).length;
-  check('A5/shim-junction', 'staged 三 junction×12 全部 realpath 解析回仓根 runtime/dsh-shims/@deepseek-ai/*（stage() junction 面；#124 归位 ×10→×12）',
-    facts.junctions.length === 36 && resolved === 36, `${resolved}/36 -> ${DEV_SHIMS}`);
+  check('A5/shim-junction', 'staged 三 junction×9 全部 realpath 解析回仓根 runtime/dsh-shims/@deepseek-ai/*（stage() junction 面）',
+    facts.junctions.length === 27 && resolved === 27, `${resolved}/27 -> ${DEV_SHIMS}`);
   check('A6/storage根', 'storage 根开档：<dataDir>/dsh-plugins/storages（DshStorageDomains 构造面）', existsSync(join(rt.dataDir, 'dsh-plugins', 'storages')));
   if (rt.readyLine) {
     const bundles = await req(rt, '/v1/dsh/client-bundles');
-    check('A7/client-bundles', 'GET /v1/dsh/client-bundles 200 且 bundles=[knowledge]（#121 批6 knowledge client 半在池；#124 归位 0→1）',
-      bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 1
-      && bundles.json.bundles[0]?.plugin === '@juscite/dsh-knowledge',
-      `status=${bundles.status} len=${bundles.json?.bundles?.length}`);
+    const plugins = Array.isArray(bundles.json?.bundles) ? bundles.json.bundles.map((b) => b?.plugin).sort() : [];
+    const expectedBundles = ['@juscite/dsh-butler', '@juscite/dsh-cases', '@juscite/dsh-docs', '@juscite/dsh-knowledge', '@juscite/dsh-legal', '@juscite/dsh-schedule-links', '@juscite/dsh-skills', '@juscite/dsh-workspace'];
+    check('A7/client-bundles', 'GET /v1/dsh/client-bundles 200 且 8 域客户端包齐备（flow 无客户端）',
+      bundles.status === 200 && JSON.stringify(plugins) === JSON.stringify(expectedBundles),
+      `status=${bundles.status} plugins=${plugins.join(',')}`);
   }
   await sleep(1200);
   check('A8/进程存活', '挂载完成后进程存活（坏包才 failed；healthy 池不退场）', !rt.dead);
@@ -221,8 +222,8 @@ console.log('== Phase B: packaged-layout fresh cold start (no env, Electron-as-n
   check('B1/装配报告', '打包布局冷启（无 env）装配报告 started>0 且 started+failed=镜像清单行数 skipped=0（验收①票面口径）',
     !!report && report.started > 0 && packagedRows > 0 && report.started + report.failed === packagedRows && report.skipped === 0,
     report ? `${report.started}/${report.failed}/${report.skipped} rows=${packagedRows}` : rt.stderr.slice(-300));
-  const namedMounted = TEN.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`)).length;
-  const namedFailed = TEN.filter((id) => rt.stderr.includes(`row ${id} failed`)).length;
+  const namedMounted = NINE.filter((id) => rt.stderr.includes(`[dsh-host] juscite.bridge.${id} mounted`)).length;
+  const namedFailed = NINE.filter((id) => rt.stderr.includes(`row ${id} failed`)).length;
   check('B1b/逐包具名', '镜像清单各包逐一具名（mounted 或 row failed stderr 行各归其位，无静默）',
     namedMounted + namedFailed === packagedRows && namedMounted === report?.started && namedFailed === report?.failed,
     `mounted=${namedMounted} failed-named=${namedFailed} rows=${packagedRows}`);
@@ -238,12 +239,11 @@ console.log('== Phase B: packaged-layout fresh cold start (no env, Electron-as-n
     facts.junctions.length === packagedRows * 3 && resolved === packagedRows * 3, `${resolved}/${packagedRows * 3} -> ${PACKAGED_SHIMS}`);
   if (rt.readyLine) {
     const bundles = await req(rt, '/v1/dsh/client-bundles');
-    // 【#122 执行器升级轮 2026-11-25·既存漂移归位：打包镜像 12 行刷新含 knowledge 后，
-    //  knowledge client 半随镜像入打包面（=Phase A dev 态同池同期望）， bundles=[]
-    //  为 8 行旧池时代陈旧锚——改按 knowledge bundle 具名对表，不硬钉空池。】
-    check('B5/client-bundles', '打包形态 GET /v1/dsh/client-bundles 200 且 bundles=[knowledge]（镜像池=仓库池，knowledge client 半随镜像入包）', bundles.status === 200 && Array.isArray(bundles.json?.bundles) && bundles.json.bundles.length === 1
-      && bundles.json.bundles[0]?.plugin === '@juscite/dsh-knowledge',
-      `status=${bundles.status} len=${bundles.json?.bundles?.length}`);
+    const plugins = Array.isArray(bundles.json?.bundles) ? bundles.json.bundles.map((b) => b?.plugin).sort() : [];
+    const expectedBundles = ['@juscite/dsh-butler', '@juscite/dsh-cases', '@juscite/dsh-docs', '@juscite/dsh-knowledge', '@juscite/dsh-legal', '@juscite/dsh-schedule-links', '@juscite/dsh-skills', '@juscite/dsh-workspace'];
+    check('B5/client-bundles', '打包形态 GET /v1/dsh/client-bundles 200 且 8 域客户端包齐备（flow 无客户端）',
+      bundles.status === 200 && JSON.stringify(plugins) === JSON.stringify(expectedBundles),
+      `status=${bundles.status} plugins=${plugins.join(',')}`);
   }
   await sleep(1200);
   check('B6/进程存活', '打包形态挂载后进程存活（U-a/U-b 风险项首验：asar 旁真盘 import+junction 创建）', !rt.dead);
@@ -288,10 +288,8 @@ console.log('== Phase D: plugin-api dispatch over real HTTP (#122 步3 验收②
   const t0 = Date.now();
   while (!rt.readyLine && !rt.dead && Date.now() - t0 < 30_000) await sleep(150);
   const report = await waitMountReport(rt);
-  // 【#122 执行器升级轮 2026-11-25·既存漂移归位：#114/#115 池增 10→12 时本断言
-  //  未随批重锚（同探针 A1 已锚 12），HEAD 实跑 12/0/0 对 ===10 具名红——归位。】
-  check('D0/前置', 'dev 冷启 12/0/0（分派段前置：十二包 G2 路由在柜台表；#114/#115 池增漏锚归位）',
-    !!report && report.started === 12 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-200));
+  check('D0/前置', 'dev 冷启 9/0/0（分派段前置：精确 9 域 G2 路由在柜台表）',
+    !!report && report.started === 9 && report.failed === 0, report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-200));
 
   const API = '/v1/dsh/plugin-api';
   // D1: docs /state GET——真实 HTTP 命中 G2 柜台 exact 路由（转插件 fetch，

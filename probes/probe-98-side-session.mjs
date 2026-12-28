@@ -87,10 +87,10 @@ console.log('== 2) W static wiring ==');
   const typesSrc = read(join(SHELL, 'src', 'renderer', 'src', 'store', 'chat-store-types.ts'));
 
   check('W1-store-blank-path', '默认空白独立路：createThread+PATCH relation:\'side\'（零主会话内容，inherited:carryContext）',
-    sideActionsSrc.includes('provider.createThread({ title })') &&
+    /provider\.createThread\(\{ title(?:, sideParentId: parentId)? \}\)/.test(sideActionsSrc) &&
     sideActionsSrc.includes("JSON.stringify({ relation: 'side' })") &&
     sideActionsSrc.includes('inherited: carryContext'),
-    `createThread=${sideActionsSrc.includes('provider.createThread({ title })')} patch=${sideActionsSrc.includes("JSON.stringify({ relation: 'side' })")}`);
+    `createThread=${/provider\.createThread\(\{ title/.test(sideActionsSrc)} patch=${sideActionsSrc.includes("JSON.stringify({ relation: 'side' })")}`);
 
   check('W2-store-fork-path', '开关路：forkThread(parentId, { relation: \'side\', title })（kernel session fork+历史克隆=带上下文）+开关读面板态',
     sideActionsSrc.includes("provider.forkThread!(parentId, { relation: 'side', title })") &&
@@ -99,9 +99,9 @@ console.log('== 2) W static wiring ==');
 
   check('W3-store-toggle-reset', '开关动作+归位默认空白：setSideCarryContext+spawn 后 carryContext:false+开草稿归位（业主边界①「默认」）',
     sideActionsSrc.includes('setSideCarryContext: (on)') &&
-    sideActionsSrc.includes('carryContext: false\n        })') &&
+    /activeSideId: forked\.id,\s*carryContext: false\s*\}\)/.test(sideActionsSrc) &&
     sideActionsSrc.includes('{ open: true, activeSideId: null, carryContext: false }'),
-    `set=${sideActionsSrc.includes('setSideCarryContext: (on)')} reset=${sideActionsSrc.includes('carryContext: false\n        })')} draft=${sideActionsSrc.includes('{ open: true, activeSideId: null, carryContext: false }')}`);
+    `set=${sideActionsSrc.includes('setSideCarryContext: (on)')} reset=${/activeSideId: forked\.id,\s*carryContext: false\s*\}\)/.test(sideActionsSrc)} draft=${sideActionsSrc.includes('{ open: true, activeSideId: null, carryContext: false }')}`);
 
   check('W4-store-promote', '转正体：单次 PATCH {relation:\'primary\', title:stripSideTitleSuffix}（剥「· side」尾标）',
     sideActionsSrc.includes("JSON.stringify({ relation: 'primary', title: stripSideTitleSuffix(side.title) })") &&
@@ -139,9 +139,10 @@ console.log('== 2) W static wiring ==');
     `filter=${visibilitySrc.includes("thread.relation === 'side'")}`);
 
   const workbenchSrc = read(join(SHELL, 'src', 'renderer', 'src', 'components', 'Workbench.tsx'));
+  const stageViewsSrc = read(join(SHELL, 'src', 'renderer', 'src', 'components', 'workbench-stage-views.tsx'));
   check('W10-btw-kept', '/btw 既有语义保持：显式 {carryContext:true}（不碰面板开关，零回归面）',
-    workbenchSrc.includes('spawnSideConversation(seedText, { carryContext: true })'),
-    `btw=${workbenchSrc.includes('spawnSideConversation(seedText, { carryContext: true })')}`);
+    /spawnSideConversation\(\w+, \{ carryContext: true \}\)/.test(workbenchSrc + '\n' + stageViewsSrc),
+    `btw=${/spawnSideConversation\(\w+, \{ carryContext: true \}\)/.test(workbenchSrc + '\n' + stageViewsSrc)}`);
 
   const httpSrc = read(join(RT, 'src', 'server', 'http-server.ts'));
   const patchCount = (httpSrc.match(/router\.patch\('\/v1\/threads\/:id'/g) ?? []).length;

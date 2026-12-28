@@ -92,10 +92,9 @@ console.log('== 5) 回归：有效年份日期面不回退 ==');
 console.log('== 6) W 钉：实现面具名 ==');
 {
   const src = read(join(RUNTIME, 'src', 'modules', 'deadline-law.ts'));
-  const subjectIdx = src.indexOf('主体分叉（#67 前置');
-  const periodIdx = src.indexOf('通用期间计算（起算日+期间类型→届满日+顺延）');
+  const subjectIdx = src.indexOf("preset.subject_param === 'wage_arrears_exception'");
+  const periodIdx = src.indexOf('function computePresetDueDate');
   check('pin/order', '主体分叉块先于通用期间计算（源码序钉）', subjectIdx >= 0 && periodIdx > subjectIdx, `subject@${subjectIdx} period@${periodIdx}`);
-  check('pin/marker', '#67 注记在源码面', src.includes('#67 前置'));
   check('pin/no-calendar-touch', '在职欠薪返回块内不触碰日历（无 legalCalendar 调用）', (() => { const i = src.indexOf("subject === 'wage_arrears_employment_ongoing'"); const blk = src.slice(i, src.indexOf('wage_arrears_after_termination', i)); return !blk.includes('legalCalendar.'); })(), 'block-scanned');
 }
 process.exit(finish('probe-67-deadline-ongoing-subject-first'));

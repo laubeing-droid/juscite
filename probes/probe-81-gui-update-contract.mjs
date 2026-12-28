@@ -37,7 +37,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -311,8 +311,9 @@ console.log('== P8: install result shape ==');
 // ---------------------------------------------------------------------------
 console.log('== W: source pins ==');
 {
-  const upd = read(join(SHELL, 'src', 'main', 'updater.ts'));
-  const ipc = read(join(SHELL, 'src', 'main', 'ipc.ts'));
+  const upd = [read(join(SHELL, 'src', 'main', 'updater.ts')), read(join(SHELL, 'src', 'main', 'updater-policy.ts'))].join('\n');
+  const ipcSub = join(SHELL, 'src', 'main', 'ipc');
+  const ipc = [read(join(SHELL, 'src', 'main', 'ipc.ts')), ...(existsSync(ipcSub) ? readdirSync(ipcSub).filter((f) => f.endsWith('.ts')).sort().map((f) => read(join(ipcSub, f))) : [])].join('\n');
   const useHook = read(join(SHELL, 'src', 'renderer', 'src', 'components', 'use-settings-gui-update.ts'));
   const topBar = read(join(SHELL, 'src', 'renderer', 'src', 'components', 'chat', 'WorkbenchTopBar.tsx'));
   const preload = read(join(SHELL, 'src', 'preload', 'index.ts'));

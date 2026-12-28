@@ -238,7 +238,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一�
     const {toolPolicyFace}=await import('../runtime/dist/server/tool-allowlist.js')
     const {EventBus}=await import('../runtime/dist/server/events.js')
     const {ApprovalGate}=await import('../runtime/dist/server/approval-gate.js')
-    const {resolveScript,changedFiles}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
+    const {resolveScript,changedFiles}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/run.js')
     const reply=(res,value)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(value));return true}
     const frames=[]
     rig=await absorbRig({plugins:['viz'],domain:'viz',assertOutbound:host=>assert.equal(host,'127.0.0.1'),
@@ -519,7 +519,7 @@ section('P11-W53','逐次批准的开发命令、独立浏览器与 NLV 唯一�
     }finally{for(const close of cleanup)await close()}
     const selected='viz-legal-chart-master'
     const api=(path,body)=>rig.api('/viz-run/'+path,body)
-    for(const skill of (await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js')).skills){
+    for(const skill of (await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/env.js')).skills){
       if(skill!=='viz-legal-courseware-master')assert.ok(existsSync(resolveScript(skill).file))
     }
     const post=b=>rig.request('/viz-run/start',{threadId,skill:selected,confirmed:true,args:[],...b})
@@ -3611,7 +3611,8 @@ section('P11-W51', 'shell 授权与窗口：授权变更 OS 级确认／盘根�
     assert.equal(await cancelCoordinator.request(), false, '用户取消→false 不关闭')
 
     /* ── 9. A0690 verify-only 基线 + 授权三通道/嗅探接线在位（静态源核对） ── */
-    const ipcSource = readFileSync(join(rig.repo, 'shell-source/src/main/ipc.ts'), 'utf8')
+    const { readShellIpcSource } = await import('./absorb-rig.mjs')
+    const ipcSource = readShellIpcSource(rig.repo)
     assert.ok(ipcSource.includes("if (!Notification.isSupported()) return false;"), 'A0690 能力门控现样（不支持环境 shown=false 路径）')
     assert.equal((ipcSource.match(/new Notification\(/g) || []).length, 1, '无第二通知构造（不新增通知服务）')
     assert.ok(ipcSource.includes('function showTurnComplete'), 'showTurnComplete 保持现样')
@@ -5731,7 +5732,8 @@ section('P11-W90', '裁定不做项与负向验收（P11 收集包）', async ()
     assert.throws(() => wsFiles.readBinary('合成未知.xyzunknown'), /binary_preview_type_not_allowed/)
 
     // 验证壳 ipc.ts 单次打开契约（defaultEditorId='system'，五类文件各单次调 shell.openPath，无 Swing/COM/UNO Launcher 或 7 日临时池）
-    const ipcSrc = readFileSync(join(shellRoot, 'src/main/ipc.ts'), 'utf8')
+    const { readShellIpcSource } = await import('./absorb-rig.mjs')
+    const ipcSrc = readShellIpcSource(join(shellRoot, 'src/main'))
     assert.ok(!/javax\.swing|ActiveXObject|7\s*\*\s*86400|xjustiz/i.test(ipcSrc), 'A0918 无多平台 Launcher 框架或德国 BEA/XJustiz 分支')
     assert.match(ipcSrc, /id:\s*'system'/, 'A0918 默认系统打开器为 system')
     const openSingleViaSystem = async (target) => {
@@ -6215,9 +6217,13 @@ section('P11-W202', 'workspace:hint-root 两形 payload 兼容（裸字符串走
       return { ok: true, body: JSON.stringify({ busy: false, running: 0, queued: 0 }) };
     },
   };
+  const compiledCache = new Map();
   const compile = (name) => {
+    const norm = name.replace(/\\/g, '/');
+    if (compiledCache.has(norm)) return compiledCache.get(norm);
     const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
     const mod = { exports: {} };
+    compiledCache.set(norm, mod.exports);
     const dep = (key) => key === 'electron' ? electron
       : key.startsWith('node:') ? shell(key)
       : key.endsWith('channels.js') ? table
@@ -6225,8 +6231,11 @@ section('P11-W202', 'workspace:hint-root 两形 payload 兼容（裸字符串走
       : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
       : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
       : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+      : (key.startsWith('./ipc/') || key === './types.js' || key === '../files.js' || key === './files.js' || key === './files-guard.js' || key === '../files-guard.js' || key === './main-utils.js' || key === '../main-utils.js' || key === './settings-secrets.js' || key === '../settings-secrets.js')
+        ? compile(join(dirname(name), key.replace(/\.js$/, '')))
       : {};
     new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+    compiledCache.set(norm, mod.exports);
     return mod.exports;
   };
   let table;
@@ -6341,19 +6350,26 @@ section('P11-W203', '工作区文件通道 overrideRoot 准入闸（盘根/home/
       dialog: { showMessageBox: async () => ({ response: 0 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true, filePath: null }) },
       shell: { trashItem: async () => {} },
     };
+    const compiledCache = new Map();
     const compile = (name) => {
+      const norm = name.replace(/\\/g, '/');
+      if (compiledCache.has(norm)) return compiledCache.get(norm);
       const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
       const mod = { exports: {} };
+      compiledCache.set(norm, mod.exports);
       const dep = (key) => key === 'electron' ? electron
         : key.startsWith('node:') ? shell(key)
         : key.endsWith('channels.js') ? table
         : key.endsWith('local-path-hint.js') ? hintMod
-        : key.endsWith('files.js') ? filesMod
+        : (key === './files.js' || key === '../files.js') ? filesMod
         : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
         : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
         : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+        : (key.startsWith('./ipc/') || key === './types.js' || key === './files-guard.js' || key === '../files-guard.js' || key === './main-utils.js' || key === '../main-utils.js' || key === './settings-secrets.js' || key === '../settings-secrets.js')
+          ? compile(join(dirname(name), key.replace(/\.js$/, '')))
         : {};
       new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+      compiledCache.set(norm, mod.exports);
       return mod.exports;
     };
     let table;
@@ -6463,19 +6479,26 @@ section('P11-W204', '工作区目录列表 junction 判型（链接目录条目 
       dialog: { showMessageBox: async () => ({ response: 0 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true, filePath: null }) },
       shell: { trashItem: async () => {} },
     };
+    const compiledCache = new Map();
     const compile = (name) => {
+      const norm = name.replace(/\\/g, '/');
+      if (compiledCache.has(norm)) return compiledCache.get(norm);
       const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
       const mod = { exports: {} };
+      compiledCache.set(norm, mod.exports);
       const dep = (key) => key === 'electron' ? electron
         : key.startsWith('node:') ? shell(key)
         : key.endsWith('channels.js') ? table
         : key.endsWith('local-path-hint.js') ? hintMod
-        : key.endsWith('files.js') ? filesMod
+        : (key === './files.js' || key === '../files.js') ? filesMod
         : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
         : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
         : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+        : (key.startsWith('./ipc/') || key === './types.js' || key === './files-guard.js' || key === '../files-guard.js' || key === './main-utils.js' || key === '../main-utils.js' || key === './settings-secrets.js' || key === '../settings-secrets.js')
+          ? compile(join(dirname(name), key.replace(/\.js$/, '')))
         : {};
       new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+      compiledCache.set(norm, mod.exports);
       return mod.exports;
     };
     let table;
@@ -6645,19 +6668,26 @@ section('P11-W205', '工作区文件通道失败回执用户语言文案（越�
       dialog: { showMessageBox: async () => ({ response: 0 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true, filePath: null }) },
       shell: { trashItem: async () => {} },
     };
+    const compiledCache = new Map();
     const compile = (name) => {
+      const norm = name.replace(/\\/g, '/');
+      if (compiledCache.has(norm)) return compiledCache.get(norm);
       const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
       const mod = { exports: {} };
+      compiledCache.set(norm, mod.exports);
       const dep = (key) => key === 'electron' ? electron
         : key.startsWith('node:') ? shell(key)
         : key.endsWith('channels.js') ? table
         : key.endsWith('local-path-hint.js') ? hintMod
-        : key.endsWith('files.js') ? filesMod
+        : (key === './files.js' || key === '../files.js') ? filesMod
         : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
         : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
         : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+        : (key.startsWith('./ipc/') || key === './types.js' || key === './files-guard.js' || key === '../files-guard.js' || key === './main-utils.js' || key === '../main-utils.js' || key === './settings-secrets.js' || key === '../settings-secrets.js')
+          ? compile(join(dirname(name), key.replace(/\.js$/, '')))
         : {};
       new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+      compiledCache.set(norm, mod.exports);
       return mod.exports;
     };
     let table;
@@ -6728,12 +6758,13 @@ section('P11-W205', '工作区文件通道失败回执用户语言文案（越�
     const sharedSrc = readSrc(['shared', 'workspace-file.ts']);
     assert.equal((sharedSrc.match(/\{ ok: false; message: string; userMessage\?: string \}/g) ?? []).length, 13,
       'S1 all 13 shared failure branches carry userMessage?');
-    const ipcSrc = readSrc(['main', 'ipc.ts']);
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcSrc = readShellIpcSource(join(repo, 'shell-source', 'src', 'main'));
     assert.ok(ipcSrc.includes('const userMessage = userFacingWorkspaceError(error) ?? undefined;'), 'S2 wsFail maps via userFacingWorkspaceError');
     const previewSrc = readSrc(['renderer', 'src', 'components', 'WorkspaceFilePreviewPanel.tsx']);
     assert.ok(previewSrc.includes('result?.userMessage ?? result?.message ?? binaryResult?.userMessage ?? binaryResult?.message'), 'S3 preview panel prefers userMessage');
     const treeSrc = readSrc(['renderer', 'src', 'components', 'WorkspaceFileTreePanel.tsx']);
-    assert.ok(treeSrc.includes('setError(result.userMessage ?? result.message)'), 'S4 tree panel prefers userMessage');
+    assert.ok(/setError\((?:res|result)\.userMessage \?\? (?:res|result)\.message\)/.test(treeSrc), 'S4 tree panel prefers userMessage');
 
     console.log('P11-W205 workspace failure receipts user-language copy ALL PASS');
   } finally {

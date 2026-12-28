@@ -1584,7 +1584,7 @@ with zipfile.ZipFile(root/'bomb.ofd','w',zipfile.ZIP_DEFLATED) as out:
     await call('bank/writeoff/confirm',{...payment,expectedRevision:99},409)
     const crash=spawnSync(process.execPath,['--input-type=module','-e',`
       import {DatabaseSync} from 'node:sqlite'
-      import {mountFinanceFace} from '${pathToFileURL(join(rig.repo,'plugins/dsh-engine/calc/finance.js')).href}'
+      import {mountFinanceFace} from '${pathToFileURL(join(rig.repo,'plugins/dsh-engine/legal/calc/finance.js')).href}'
       const db=new DatabaseSync(process.argv[1]),actions=new Map(),caseId=process.argv[2]
       db.function('stop_test',()=>process.exit(76))
       db.exec('CREATE TEMP TRIGGER cut BEFORE INSERT ON bank_entries BEGIN SELECT stop_test(); END')

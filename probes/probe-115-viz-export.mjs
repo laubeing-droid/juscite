@@ -47,7 +47,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks } from './rig.mjs';
 import { sceneFromSvg } from '../plugins/dsh-engine/cases/viz/scene.js';
 
 ensureAbiCompatibleNode();
@@ -193,10 +193,10 @@ function vsdxEntry(buf, name) {
 console.log('[p115] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  const manifestCount = JSON.parse(readFileSync(POOL_MANIFEST, 'utf8')).plugins.length;
-  check('M1/清单装配', '源码包清单全部 started / failed=0 / skipped=0',
-    report.started.length === manifestCount && new Set(report.started.map(r=>r.module)).size===manifestCount && report.failed.length === 0 && report.skipped.length === 0,
-    JSON.stringify({ expected: manifestCount, started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
+  check('M1/清单装配', '9 域真池精确匹配（butler/cases/docs/flow/knowledge/legal/schedule-links/skills/workspace），全部 started / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
+    JSON.stringify({ expected: EXPECTED_MODULES, started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/viz模块名', 'viz 合并入 cases 模块 = juscite.bridge.juscite-cases 在 started',
     report.started.some((r) => r.module === VIZ_MODULE),
     report.started.map((r) => r.module).join(','));

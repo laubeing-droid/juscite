@@ -72,7 +72,8 @@ process.on('exit', () => { try { rmSync(SHELL_BUILD, { recursive: true, force: t
 // ---------------------------------------------------------------------------
 console.log('== 2) W static shape pins (electron channels) ==');
 {
-  const srcIpc = read(join(SHELL, 'src', 'main', 'ipc.ts'));
+  const ipcSubDir = join(SHELL, 'src', 'main', 'ipc');
+  const srcIpc = [read(join(SHELL, 'src', 'main', 'ipc.ts')), ...(existsSync(ipcSubDir) ? readdirSync(ipcSubDir).filter((f) => f.endsWith('.ts')).sort().map((f) => read(join(ipcSubDir, f))) : [])].join('\n');
   const sharedSrc = read(join(SHELL, 'src', 'shared', 'workspace-file.ts'));
   // read-workspace-image：契约 {ok,path,dataUrl,mimeType,size}（size=字节长，非 {width,height}）
   check('W1-image-receipt', 'file:read-workspace-image 回执改 {ok,path,dataUrl,mimeType,size:字节长}（原 size={width,height} 对象破契约）',

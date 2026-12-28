@@ -1325,16 +1325,18 @@ section('P03-W13', '工作面保存闭环与版本治理（停顿保存/外部�
 
     /* ---------- 1) 客户端 5 秒停顿保存：真实 scheduleIdleSave 函数行为 + 构建产物标记 ---------- */
     step('1 停手 5 秒触发一次保存；输入重置计时；409 保本地字提示；keepAlive 不销毁');
-    const clientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
+    const { readDocsClientSource } = await import('./absorb-rig.mjs');
+    const clientSource = readDocsClientSource(repo);
     const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
-    const fnText = clientSource.slice(clientSource.indexOf('function scheduleIdleSave'), clientSource.indexOf('// P03-W13（A0178/A0535）'));
+    const editorSec = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/sections/docx-editor.js'), 'utf8');
+    const fnText = editorSec.slice(editorSec.indexOf('export function scheduleIdleSave'), editorSec.indexOf('export function recoveryPane')).replace(/^export\s+/, '');
     const scheduleIdleSave = new Function(`${fnText}; return scheduleIdleSave;`)();
     let dirty = false, busy = false, saves = 0;
     const handle = scheduleIdleSave({ isDirty: () => dirty, isBusy: () => busy, save: async () => { saves += 1; }, idleMs: 80, onError: () => {} });
     dirty = true; handle.reset(); await sleep(200);
     assert.equal(saves, 1, '停满 idle（5s 生产值，测试 80ms）应触发恰一次保存');
     saves = 0; dirty = true; handle.reset(); await sleep(40); handle.reset(); await sleep(40);
-    assert.equal(saves, 0, '输入重置计时（wraft idle debounce）：未停满不保存');
+    assert.equal(saves, 0, '输入重置计时（idle debounce）：未停满不保存');
     await sleep(160);
     assert.equal(saves, 1, '重置后停满仍保存一次');
     saves = 0; dirty = false; handle.reset(); await sleep(200);
@@ -1346,8 +1348,8 @@ section('P03-W13', '工作面保存闭环与版本治理（停顿保存/外部�
     const failing = scheduleIdleSave({ isDirty: () => true, isBusy: () => false, save: async () => { throw new Error('文书已有新版本（409）'); }, idleMs: 60, onError: e => idleErrors.push(e) });
     failing.reset(); await sleep(220); failing.cancel();
     assert.ok(idleErrors.some(e => e.message.includes('409')), '保存 409 经 onError 上升为提示；本地 dirty/文字不受影响（dirtyRef 只在成功保存路径改写）');
-    assert.ok(clientSource.includes('dirtyRef.current = changeSequence.current !== sequence'), '保存期间新字在 export 后保持 dirty（既有序列守卫未被本包破坏）');
-    assert.ok(clientSource.includes('if (idleSave.current) idleSave.current.reset()') && clientSource.includes('scheduleIdleSave({ isDirty'), 'changed() 重置 5 秒计时器且 useEffect 装配同一 dirty/operation 条件');
+    assert.ok(/dirtyRef\.current = (?:\w+\.)?changeSequence\.current !== (?:sequence|seq)/.test(clientSource), '保存期间新字在 export 后保持 dirty（既有序列守卫未被本包破坏）');
+    assert.ok(/if \((?:\w+\.)?idleSave\.current\) (?:\w+\.)?idleSave\.current\.reset\(\)/.test(clientSource) && clientSource.includes('scheduleIdleSave({ isDirty'), 'changed() 重置 5 秒计时器且 useEffect 装配同一 dirty/operation 条件');
     assert.ok(builtClient.includes('jd-recovery') && builtClient.includes('scheduleIdleSave'), '构建产物含停顿保存与恢复面板（客户端一次构建）');
     assert.ok(clientSource.includes("keepAlive: true, category: 'documents'"), '切页 keepAlive 不销毁编辑器（既有 slot 注册保留）');
     assert.ok(clientSource.includes("api('external-edit/status?documentId='"), 'recoveryPane 数据面接 external-edit/status 路由');
@@ -4077,10 +4079,11 @@ section('P03-W10', 'redline 卡交互、红线应用复核、条款沉淀、让�
 
     // ===== U0298/A0144 卡片行为（源静态断言：两态标签/编辑分键/反馈未保存） =====
     step('7 redline 卡交互行为标记');
-    const clientSource = readFileSync(join(clientDir, 'docs-client.js'), 'utf8');
+    const { readDocsClientSource } = await import('./absorb-rig.mjs');
+    const clientSource = readDocsClientSource(repo);
     for (const marker of ['已应用待审阅', '已接受（原生）', 'data-card-apply-redline', 'data-card-regen', 'data-card-save-clause',
       'data-card-feedback-dislike', 'data-card-note', 'data-proposal-edit', 'data-feedback-unsaved', 'data-clause-append-playbook',
-      '重生成不覆盖律师编辑', '反馈未保存', '不自动拒绝']) {
+      '其他卡的律师编辑不受影响', '反馈未保存', '不自动拒绝']) {
       assert.ok(clientSource.includes(marker), '客户端源应含本包卡片标记：' + marker);
     }
     const builtClient = readFileSync(join(clientDir, 'index.js'), 'utf8');
@@ -4658,11 +4661,12 @@ section('P03-W06', '文档内 AI 会话与智能动作（每文书持久侧栏�
     } finally { memDb.close(); }
 
     // ===== 6. 意图 chips 与快捷动作面板（A1246/A1279 纯函数 + 构建产物）=====
-    const docsClientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
-    const startMarker = docsClientSource.indexOf('  const INTENT_STRONG_EDIT =');
-    const endMarker = docsClientSource.indexOf('  // P03-W06：docs 独占宿主会话与三段式面板', startMarker);
-    assert.ok(startMarker > 0 && endMarker > startMarker, 'docs-client.js 内含纯函数意图分类块');
-    const intentModule = new Function(docsClientSource.slice(startMarker, endMarker) + '\nreturn { classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS };')();
+    const docsClientSource = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/sections/doc-ai-panel.js'), 'utf8');
+    const startMarker = docsClientSource.indexOf('const INTENT_STRONG_EDIT =');
+    const endMarker = docsClientSource.indexOf('function useDocRevisionStream', startMarker);
+    assert.ok(startMarker >= 0 && endMarker > startMarker, 'doc-ai-panel.js 内含纯函数意图分类块');
+    const intentCode = docsClientSource.slice(startMarker, endMarker).replace(/^export\s+/gm, '');
+    const intentModule = new Function(intentCode + '\nreturn { classifyIntent, intentChips, intentChipRequest, INTENT_ACTION_TOOLS };')();
     assert.equal(intentModule.classifyIntent('redline the termination clause').action, 'edit', '英文强动词 redline → edit');
     assert.equal(intentModule.classifyIntent('take me to the indemnity clause').action, 'navigate', '英文导航动词 → navigate');
     const enComment = intentModule.classifyIntent('comment on governing law: check jurisdiction');

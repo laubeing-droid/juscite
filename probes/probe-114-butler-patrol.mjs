@@ -132,7 +132,7 @@ function spawnButler() {
     '1.2.156.3005.6-1099000000000020210202000000001,合成合同条例,合成令第2号,合成制定机关,20210202,20210802,,03,1099000000000020210202000000001,03',
   ].join('\n'), 'utf8');
   const manifestPath = join(tmpdir(), `juscite-114-manifest-${process.pid}.json`);
-  const sources = ['workspace', 'skills', 'docs', 'flow', 'legal', 'schedule-links', 'cases', 'data-provider', 'knowledge', 'calc'];
+  const sources = ['workspace', 'skills', 'docs', 'flow', 'legal', 'schedule-links', 'cases', 'knowledge'];
   writeFileSync(manifestPath, JSON.stringify({
     version: 1,
     plugins: [
@@ -233,12 +233,12 @@ const rt = spawnButler();
 }
 check('M0/ready', 'runtime readyLine 在位（--port 0 绑定回带）', !!rt.readyLine, rt.readyLine ?? rt.stderr.slice(-300));
 const report = await waitMountReport(rt);
-check('M1/装配报告', 'fresh 冷启装配报告 started=11 failed=0 skipped=0（#114 池增 butler 包，基线 10→11）',
-  !!report && report.started === 11 && report.failed === 0 && report.skipped === 0,
+check('M1/装配报告', 'fresh 冷启装配报告 started=9 failed=0 skipped=0（9 域真池完整挂载）',
+  !!report && report.started === 9 && report.failed === 0 && report.skipped === 0,
   report ? `${report.started}/${report.failed}/${report.skipped}` : rt.stderr.slice(-300));
 check('M2/具名挂载', 'butler 包具名 mounted（juscite.bridge.juscite-butler stderr 行）',
   rt.stderr.includes('[dsh-host] juscite.bridge.juscite-butler mounted'));
-check('M3/探针清单', 'manifest=探针自有清单（11 行绝对源路径；butler 行 config 种子；probe-122 E 段同款 env 通道）',
+check('M3/探针清单', 'manifest=探针自有清单（9 行绝对源路径；butler 行 config 种子；probe-122 E 段同款 env 通道）',
   !!report && normalize(report.manifest).toLowerCase() === normalize(rt.manifestPath).toLowerCase(), report?.manifest);
 
 const butlerState = await req(rt, `${BUTLER}/state`);

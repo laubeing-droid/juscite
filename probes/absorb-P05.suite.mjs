@@ -5011,7 +5011,7 @@ section('P05-W63','美国法源规范键、版本、原件和人工抓源预算'
     const items=[{key:'cfr-40:261.4'},{key:'usc-15:78j'}]
     assert.equal((await fetchKey({items,budget:1})).body.code,'authority_budget_exhausted')
     assert.equal(hits.length,before+1)
-    const owner='juscite.bridge.juscite-data-provider'
+    const owner='juscite.bridge.juscite-workspace'
     const invoke=async()=>rig.tool('authority_fetch',{key:'cfr-40:261.99',caseId,locate:true},owner)
     const candidate=await invoke()
     assert.equal(candidate.results[0].locator.status,'candidate',JSON.stringify(candidate).slice(0,480))
@@ -10997,7 +10997,8 @@ section('P05-W90', '状态说明、边界声明与现有行为核对（P05 收�
 
     const pluginsManifest = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
     const pluginNames = (pluginsManifest.plugins ?? []).map((p) => p.source ?? p.name ?? p)
-    assert.equal(pluginNames.length, 14, 'U0127 DSH-REAL-01 精确 14 包闭集（13 原业务包 + memory），不搬 266 chunk 壳')
+    assert.deepEqual([...pluginNames].sort(), ['butler', 'cases', 'docs', 'flow', 'knowledge', 'legal', 'schedule-links', 'skills', 'workspace'], 'U0127 DSH-REAL-01 精确 9 域闭集，不搬 266 chunk 壳')
+    assert.equal(new Set(pluginNames).size, 9, 'U0127 插件 ID 唯一')
     const ghostRes = await savedFetch(`${rig.base}/v1/dsh/plugin-api/api/juscite-nonexistent-plugin/status`)
     assert.equal(ghostRes.status, 404, 'U0127 不存在/已关闭的源插件返回 404，不留空 handler 入口')
     const liveCaseRead = await rig.request(`/workbench/case?id=${encodeURIComponent(caseId)}`, undefined, 'cases')

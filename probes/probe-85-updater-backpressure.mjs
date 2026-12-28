@@ -300,10 +300,10 @@ console.log('== T3: stream error breaks a parked drain wait ==');
 // ---------------------------------------------------------------------------
 console.log('== W: source pins ==');
 {
-  const src = read(join(SHELL, 'src', 'main', 'updater.ts'));
-  check('W1-drain-wait', '源码钉：write()===false → once(\'drain\') 等待', /if \(!stream!\.write\(Buffer\.from\(value\)\)\)/.test(src) && src.includes("stream!.once('drain', resolve)"), 'drain park present');
+  const src = [read(join(SHELL, 'src', 'main', 'updater.ts')), read(join(SHELL, 'src', 'main', 'updater-policy.ts'))].join('\n');
+  check('W1-drain-wait', '源码钉：write()===false → once(\'drain\') 等待', /if \(!stream!?\.write\(Buffer\.from\(value\)\)\)/.test(src) && /stream!?\.once\('drain', resolve\)/.test(src), 'drain park present');
   check('W2-race-exits', '源码钉：drain 等待与 streamFailure+abortFailure 竞速（取消/错误均能打破）',
-    /Promise\.race\(\[\s*\n?\s*new Promise<void>\(\(resolve\) => stream!\.once\('drain'/.test(src) && src.includes('abortFailure') && src.includes('streamFailure'),
+    /Promise\.race\(\[\s*\n?\s*new Promise<void>\(\(resolve\) => stream!?\.once\('drain'/.test(src) && src.includes('abortFailure') && src.includes('streamFailure'),
     'race(drain, streamFailure, abortFailure)');
   check('W3-abort-listener', '源码钉：downloadController.signal abort 监听（abortFailure 源）',
     src.includes("addEventListener('abort'"), "signal.addEventListener('abort')");

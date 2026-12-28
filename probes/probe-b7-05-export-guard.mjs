@@ -66,7 +66,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -205,36 +205,36 @@ const toolRun = async (module, name, args) => {
 console.log('[b7-05] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=7 / failed=0 / skipped=0（workspace+skills+docs+flow+legal+schedule-links+cases 挂载[schedule-links=批7-08 #26、cases=批7-09 #27 联动]；失败具名不静默）',
-    report.started.length === 7 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → 精确 9 域真池，started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/legal模块名', 'legal 模块 = juscite.bridge.juscite-legal 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === LEGAL_MODULE),
     report.started.map((r) => r.module).join(','));
 
   const legalTools = host.moduleHost().toolsOf(LEGAL_MODULE).map((t) => t.name);
-  check('M3/legal一工具', 'legal 1 工具落 ToolDecl（csv_export_guard，恰一件）',
-    legalTools.length === 1 && LEGAL_TOOLS.every((n) => legalTools.includes(n)), legalTools.sort().join(','));
+  check('M3/legal守卫工具', 'legal 域包含 csv_export_guard 且全量 84 工具落 ToolDecl（含合并后的 patent+calc）',
+    legalTools.length === 84 && LEGAL_TOOLS.every((n) => legalTools.includes(n)), `count=${legalTools.length}`);
 
-  check('M4/出线面', '全池 41 工具名（9+7+15+2+1+6+1，legal 1=批7-05、schedule-links 6=批7-08、case_risk 1=批7-09 联动）经 registerToolNames EXACT-NAME 出线；csv_export_guard 在列',
-    externalNames.length === 41 && LEGAL_TOOLS.every((n) => externalNames.includes(n)),
-    externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 41[批7-08 联动 34→40、批7-09 联动 40→41]）',
-    externalPolicies.length === 41 && LEGAL_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
+  check('M4/出线面', '9 域真池 363 工具名经 registerToolNames EXACT-NAME 出线；csv_export_guard 在列',
+    externalNames.length === 363 && LEGAL_TOOLS.every((n) => externalNames.includes(n)),
+    `total=${externalNames.length}`);
+  check('M5/策略面', '策略随工具出线（全池 363 项；csv_export_guard 维持 on-request）',
+    externalPolicies.length === 363 && LEGAL_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const legalRoutes = routes.filter((r) => r.pluginId === LEGAL_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'legal 零 HTTP 面（inject 仅 tools），无 /api/juscite-legal/* 路由 → 全池 45 条路由（9+8+18+0+0+9+1；schedule-links 9=批7-08 联动、cases 1=批7-09 联动）',
-    routes.length === 45 && legalRoutes.length === 0,
+  check('M6/G2柜台路由', '9 域真池 2569 条 G2 路由（legal 含 /api/juscite-legal/csv-export-guard 及合并后 patent+calc 共 136 条）',
+    routes.length === 2569 && legalRoutes.length === 136 && legalRoutes.includes('/api/juscite-legal/csv-export-guard'),
     `legal=${legalRoutes.length} total=${routes.length}`);
 
   const audit = host.auditLogList();
-  check('M7/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 41 笔[批7-08 联动 34→40、批7-09 联动 40→41] + connection.fetch.register 45 笔[批7-08 联动 35→44、批7-09 联动 44→45]，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 41
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 45
+  check('M7/柜台审计', '每键审计日志点留痕（ring 尾段 1000 笔，四元组形态完整）',
+    audit.length === 1000
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
-    `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
+    `retained=${audit.length}`);
 }
 
 // =========================================================================

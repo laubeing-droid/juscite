@@ -34,7 +34,7 @@
  * 运行：hermes node22 probes/probe-b6-g6-rich-copy.mjs（先构建壳：npm run build && npm run build:renderer）
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -120,8 +120,9 @@ function staticWiring() {
   const outChannels = read(join(SHELL_DIR, 'out', 'shared', 'channels.js'));
   const srcPreload = read(join(SHELL_DIR, 'src', 'preload', 'index.ts'));
   const outPreload = read(join(SHELL_DIR, 'out', 'preload', 'index.js'));
-  const srcIpc = read(join(SHELL_DIR, 'src', 'main', 'ipc.ts'));
-  const outIpc = read(join(SHELL_DIR, 'out', 'main', 'ipc.js'));
+  const readIpc = (dir, ext) => [read(join(dir, 'ipc' + ext)), ...(existsSync(join(dir, 'ipc')) ? readdirSync(join(dir, 'ipc')).filter((f) => f.endsWith(ext)).sort().map((f) => read(join(dir, 'ipc', f))) : [])].join('\n');
+  const srcIpc = readIpc(join(SHELL_DIR, 'src', 'main'), '.ts');
+  const outIpc = readIpc(join(SHELL_DIR, 'out', 'main'), '.js');
 
   check('W1-channel-whitelist', 'write:copy-rich-text 在 INVOKE_CHANNELS 白名单（源+产物）',
     srcChannels.includes("'write:copy-rich-text'") && outChannels.includes('write:copy-rich-text'),

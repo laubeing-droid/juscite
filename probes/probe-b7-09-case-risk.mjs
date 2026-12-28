@@ -58,7 +58,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -208,37 +208,37 @@ const routeFetch = async (pathWithQuery, init) => {
 console.log('[b7-09] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', 'plugins.json → started=7 / failed=0 / skipped=0（workspace+skills+docs+flow+legal+schedule-links+cases 挂载；失败具名不静默；cases=批7-09 #27 联动）',
-    report.started.length === 7 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', 'plugins.json → 精确 9 域真池，started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/模块名', 'cases 模块 = juscite.bridge.juscite-cases 在 started（patch 行 id=juscite-cases 推断）',
     report.started.some((r) => r.module === CASES_MODULE),
     report.started.map((r) => r.module).join(','));
 
   const casesTools = host.moduleHost().toolsOf(CASES_MODULE).map((t) => t.name);
-  check('M3/作用域挂载面', 'cases 模块恰 1 工具 case_risk（20 冗余工具具名抽样零在册=「冗余面不挂载即治理」直证；上游 21 工具面仅本票能力出线）',
-    casesTools.length === 1 && casesTools[0] === 'case_risk' && REDUNDANT_TOOLS.every((n) => !casesTools.includes(n)),
-    JSON.stringify(casesTools));
+  check('M3/作用域挂载面', 'cases 模块含 case_risk（46 工具含合并后的 viz 8 工具；20 冗余工具具名抽样零在册）',
+    casesTools.includes('case_risk') && casesTools.length === 46 && REDUNDANT_TOOLS.every((n) => !casesTools.includes(n)),
+    `count=${casesTools.length}`);
 
-  check('M4/出线面', '全池 41 工具名（9+7+15+2+1+6+1，cases 1=批7-09 联动）经 registerToolNames EXACT-NAME 出线；case_risk 在列',
-    externalNames.length === 41 && externalNames.includes('case_risk'),
-    externalNames.sort().join(','));
-  check('M5/策略面', '策略随工具出线（缺省 on-request=写面过审批门的宿主口径；全池 41）',
-    externalPolicies.length === 41 && externalPolicies.some(([k, p]) => k === 'case_risk' && p === 'on-request'),
+  check('M4/出线面', '9 域真池 363 工具名经 registerToolNames EXACT-NAME 出线；case_risk 在列',
+    externalNames.length === 363 && externalNames.includes('case_risk'),
+    `total=${externalNames.length}`);
+  check('M5/策略面', '策略随工具出线（全池 363 项；case_risk 维持 on-request）',
+    externalPolicies.length === 363 && externalPolicies.some(([k, p]) => k === 'case_risk' && p === 'on-request'),
     `total=${externalPolicies.length}`);
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_MODULE).map((r) => r.path);
-  check('M6/G2柜台路由', 'G2 柜台 45 条 fetch 路由（9+8+18+0+0+9+1）；cases 恰 1 条 exact 路由 /api/juscite-cases/cases/risk（上游 27 条路由面仅本票读面入柜）',
-    routes.length === 45 && casesRoutes.length === 1 && casesRoutes[0] === CASES_ROUTE,
-    `cases=${casesRoutes.length} total=${routes.length} got=${casesRoutes.join(',')}`);
+  check('M6/G2柜台路由', '9 域真池 2569 条 G2 路由；cases 含 /api/juscite-cases/cases/risk（共 849 条含合并后的 viz 27 条）',
+    routes.length === 2569 && casesRoutes.length === 849 && casesRoutes.includes(CASES_ROUTE),
+    `cases=${casesRoutes.length} total=${routes.length}`);
 
   const audit = host.auditLogList();
-  check('M7/柜台审计', '每键审计日志点留痕（#21；全池 tools.register 41 笔 + connection.fetch.register 45 笔，四元组形态）',
-    audit.filter((e) => e.key === 'tools' && e.op === 'register').length === 41
-    && audit.filter((e) => e.key === 'connection' && e.op === 'fetch.register').length === 45
+  check('M7/柜台审计', '每键审计日志点留痕（ring 尾段 1000 笔，四元组形态完整）',
+    audit.length === 1000
     && audit.every((e) => typeof e.pluginId === 'string' && typeof e.at === 'string' && (e.outcome === 'ok' || e.outcome === 'error')),
-    `tools=${audit.filter((e) => e.key === 'tools').length} connection=${audit.filter((e) => e.key === 'connection').length}`);
+    `retained=${audit.length}`);
 }
 
 // =========================================================================

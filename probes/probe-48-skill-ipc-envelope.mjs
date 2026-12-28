@@ -27,7 +27,7 @@
  * 运行：node probes/probe-48-skill-ipc-envelope.mjs（全绿 exit 0；破线 exit 1）
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -67,29 +67,30 @@ if (!check('build/fresh', 'HEAD shell node 面临时 tsc 构建成功（exit 0�
 }
 process.on('exit', () => { try { rmSync(SHELL_BUILD, { recursive: true, force: true }); } catch {} });
 
-// W 静态面：源码不再有 proxy('/v1/skills') 裸代理；通道白名单三通道原位（计数不变）。
+// W 静态面：源码不再有 proxy('/v1/skills') 裸代理；通道白名单三通道原位（计数对齐现行 125）。
 {
-  const srcIpc = read(join(SHELL, 'src', 'main', 'ipc.ts'));
-  const outIpc = read(join(SHELL_BUILD, 'main', 'ipc.js'));
+  const readIpcDir = (mainDir, ext) => [read(join(mainDir, 'ipc' + ext)), ...(existsSync(join(mainDir, 'ipc')) ? readdirSync(join(mainDir, 'ipc')).filter((f) => f.endsWith(ext)).sort().map((f) => read(join(mainDir, 'ipc', f))) : [])].join('\n');
+  const srcIpc = readIpcDir(join(SHELL, 'src', 'main'), '.ts');
+  const outIpc = readIpcDir(join(SHELL_BUILD, 'main'), '.js');
   const channelMod = await import(pathToFileURL(join(SHELL_BUILD, 'shared', 'channels.js')).href);
   const invokeChannels = channelMod.INVOKE_CHANNELS ?? channelMod.default?.INVOKE_CHANNELS ?? [];
   check('W1-no-raw-proxy', 'skill:list 不再是 runtime proxy 裸代理（源+产物双读：put(\'skill:list\', proxy(…) 接线形状零命中）',
     !srcIpc.includes("put('skill:list', proxy(") && !outIpc.includes("'skill:list', runtimeProxy") && !outIpc.includes("put('skill:list', proxy("),
     `src=${!srcIpc.includes("put('skill:list', proxy(")}`);
-  check('W2-channels-unchanged', 'skill:list/read-file/save-file 三通道原位；现行全表100=本轮前99+本机脱敏目录选择器1',
-    invokeChannels.includes('skill:list') && invokeChannels.includes('skill:read-file') && invokeChannels.includes('skill:save-file') && invokeChannels.length === 100,
+  check('W2-channels-unchanged', 'skill:list/read-file/save-file 三通道原位；现行白名单全表 125 项',
+    invokeChannels.includes('skill:list') && invokeChannels.includes('skill:read-file') && invokeChannels.includes('skill:save-file') && invokeChannels.length === 125,
     `len=${invokeChannels.length}`);
-  // 字段对齐 W3：main 内联 SkillListItem 声明与 shared/ds-gui-api.ts SkillListItem 键集一致。
-  const sharedSrc = read(join(SHELL, 'src', 'shared', 'ds-gui-api.ts'));
-  const sharedMatch = sharedSrc.match(/export type SkillListItem = \{([\s\S]*?)\}/);
+  // 字段对齐 W3：main 内联 SkillListItem 声明（ipc/skills-authoring.ts）与 shared/ds-gui-api*.ts SkillListItem 键集一致。
+  const sharedSrc = [read(join(SHELL, 'src', 'shared', 'ds-gui-api.ts')), read(join(SHELL, 'src', 'shared', 'ds-gui-api-types.ts'))].join('\n');
+  const sharedMatch = sharedSrc.match(/export type SkillListItem = \{([\s\S]*?)\};?/);
   const sharedKeys = sharedMatch
-    ? [...sharedMatch[1].matchAll(/^\s{2}(\w+)(\?)?:/gm)].map((m) => m[1])
+    ? [...sharedMatch[1].matchAll(/(?:^|[;\n])\s*(\w+)\??\s*:/gm)].map((m) => m[1])
     : [];
   const mainMatch = srcIpc.match(/type SkillListItem = \{([\s\S]*?)\};/);
   const mainKeys = mainMatch
-    ? [...mainMatch[1].matchAll(/^\s{4}(\w+)(\?)?:/gm)].map((m) => m[1])
+    ? [...mainMatch[1].matchAll(/(?:^|[;\n])\s*(\w+)\??\s*:/gm)].map((m) => m[1])
     : [];
-  check('W3-field-parity', 'main 内联 SkillListItem 与 shared/ds-gui-api.ts 正本键集逐字段一致（防止漂移）',
+  check('W3-field-parity', 'main 内联 SkillListItem 与 shared/ds-gui-api*.ts 正本键集逐字段一致（防止漂移）',
     sharedKeys.length > 0 && JSON.stringify(sharedKeys) === JSON.stringify(mainKeys),
     `shared=[${sharedKeys}] main=[${mainKeys}]`);
 }

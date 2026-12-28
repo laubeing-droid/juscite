@@ -29,7 +29,7 @@ const manifestPath = join(root, 'active-plugins.json');
 const privateVault = join(root, 'attachments', 'synthetic-private-vault'), rulesFile = join(privateVault, 'rules.json');
 writeFileSync(manifestPath, JSON.stringify({ version: 1, plugins: [
   { source: join(repo, 'plugins/dsh-engine/workspace'), config: { documentReview: { vaultDir: privateVault, rulesFile } } },
-  { source: join(repo, 'plugins/dsh-engine/viz') },
+  { source: join(repo, 'plugins/dsh-engine/cases') },
   { source: join(repo, 'plugins/dsh-engine/skills'), config: { customRoot: join(root, 'row-custom-root'), trashRoot: join(root, 'row-trash-root') } },
   { source: join(repo, 'plugins/dsh-engine/knowledge'), config: { dataDir: customData, dbPath: customDb,
     llm: { apiKey: syntheticSecret, baseUrl: 'http://127.0.0.1:1', model: 'synthetic', protocol: 'openai' } } },

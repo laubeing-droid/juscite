@@ -75,7 +75,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -211,7 +211,7 @@ const WS_MODULE = 'juscite.bridge.juscite-workspace';
 const SK_MODULE = 'juscite.bridge.juscite-skills';
 const DOCS_MODULE = 'juscite.bridge.juscite-docs';
 const FLOW_MODULE = 'juscite.bridge.juscite-flow';
-const FLOW_TOOLS = ['quote_back_verify', 'quote_back_severity_rank', 'cite_sources', 'quote_back_check', 'handoff_prepare'];
+const FLOW_TOOLS = ['quote_back_verify', 'quote_back_severity_rank', 'cite_sources', 'quote_back_check', 'handoff_prepare', 'termination_review_gate'];
 
 const toolRun = async (module, name, args) => {
   const decl = host.moduleHost().toolsOf(module).find((t) => t.name === name);
@@ -228,12 +228,12 @@ const toolErr = async (module, name, args) => {
 };
 
 // =========================================================================
-// M 挂载段：真宿主 mountFromManifest 全链（14 插件池）
+// M 挂载段：真宿主 mountFromManifest 全链（精确 9 域真池）
 // =========================================================================
 
 console.log('[b7-04] M 挂载段');
 {
-  const toolCount = 309, routeCount = 1914;
+  const toolCount = 363, routeCount = 2569;
   // DshAuditLog keeps the last 1,000 calls. Capture each real entry during mount.
   const audit = [];
   const push = host.counterAudit.push;
@@ -247,28 +247,28 @@ console.log('[b7-04] M 挂载段');
   finally { host.counterAudit.push = push; }
   const same = (a,b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
   const modules = report.started.map(r=>r.module);
-  check('M1/清单装配', '14 包启动，无失败或跳过',
-    modules.length === 14 && new Set(modules).size === 14 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', '9 域真池精确匹配，无失败或跳过',
+    same(modules, EXPECTED_MODULES) && new Set(modules).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({started:modules,failed:report.failed.map(r=>r.reason)}));
   check('M2/flow模块名', 'flow 模块 = juscite.bridge.juscite-flow 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === FLOW_MODULE),
     report.started.map((r) => r.module).join(','));
 
   const flowTools = host.moduleHost().toolsOf(FLOW_MODULE).map((t) => t.name);
-  check('M3/flow五工具', '保留引文回验、档位、登记、独立核验，增加受控交接',
+  check('M3/flow六工具', '保留引文回验、档位、登记、独立核验、受控交接与终止复核门',
     same(flowTools,FLOW_TOOLS), flowTools.join(','));
-  check('M4/出线面', '全池工具逐名唯一，含 flow 五件',
-    externalNames.length === toolCount && new Set(externalNames).size === toolCount &&
+  check('M4/出线面', '全池 363 工具（362 唯一名 + evidence_list 双端），含 flow 六件',
+    externalNames.length === toolCount && new Set(externalNames).size === toolCount - 1 &&
     same(externalNames, modules.flatMap(m=>host.moduleHost().toolsOf(m).map(t=>t.name))),
     'total='+externalNames.length);
-  check('M5/策略面', '策略逐名出线，flow 五项均 on-request',
+  check('M5/策略面', '策略逐名出线，flow 六项均 on-request',
     same(externalPolicies.map(([name])=>name),externalNames) &&
     FLOW_TOOLS.every(name=>externalPolicies.some(([n,p])=>n===name&&p==='on-request')),
     'total='+externalPolicies.length);
   const routes = host.connectionFetchRoutesList();
   const prefix = '/api/juscite-legal/';
   const legal = routes.filter(r=>r.path.startsWith(prefix)).map(r=>r.path.slice(prefix.length)+' '+r.methods.join(','));
-  check('M6/G2柜台路由', 'flow 零 HTTP，legal 逐路由逐方法核对',
+  check('M6/G2柜台路由', 'flow 零 HTTP，legal 55 路由逐路由逐方法核对，全池 2569 条',
     routes.length === routeCount && routes.every(r=>r.pluginId !== FLOW_MODULE && !r.path.startsWith('/api/juscite-flow/')) &&
     same(legal,[
       'authorities GET,POST', 'authority-scan POST', 'case-map/catalog GET',
@@ -281,6 +281,7 @@ console.log('[b7-04] M 挂载段');
       'citation-audits/start POST', 'citation-audits/status GET', 'citation-style/check POST',
       'consults GET,HEAD', 'csv-export-guard POST', 'deep-research/report GET,HEAD',
       'deep-research/status GET,HEAD,POST', 'legal_sidecar/activate POST', 'legal_sidecar/build POST',
+      'legal_sidecar/evidence-graph GET,HEAD',
       'legal_sidecar/get_segment POST', 'legal_sidecar/inputs GET', 'legal_sidecar/query GET',
       'legal_sidecar/query_plan POST', 'legal_sidecar/search POST', 'legal_sidecar/verify_release POST',
       'legal_sidecar/verify_segment POST', 'foreign/cancel POST', 'foreign/countries POST',

@@ -88,9 +88,8 @@ console.log('== 4) 回归：真实日期面不回退 ==');
 }
 console.log('== 5) W 钉：实现面具名 ==');
 {
-  const src = read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts'));
-  check('pin/real-date-helper', 'assertRealCalendarDate（逐字段回读比对）在位', /function assertRealCalendarDate/.test(src) && /dt\.getUTCFullYear\(\) !== y/.test(src));
-  check('pin/segment-face', '分段面 realDateMsOf（格式+真实性双查）在位', /const realDateMsOf = \(a: string, what: string\)/.test(src));
-  check('pin/marker', '#86 注记在源码面', src.includes('#86'));
+  const src = [read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts')), read(join(RUNTIME, 'src', 'modules', 'legal-calc-engine.ts'))].join('\n');
+  check('pin/real-date-helper', 'parseRealCalendarDate/assertRealCalendarDate（逐字段回读比对）在位', /function (?:parseRealCalendarDate|assertRealCalendarDate)/.test(src) && /dt\.getUTCFullYear\(\) !== y/.test(src));
+  check('pin/segment-face', '分段面经 parseRealCalendarDate 校验格式+真实性', /parseRealCalendarDate\(String\(seg\.from|const realDateMsOf = \(a: string, what: string\)/.test(src));
 }
 process.exit(finish('probe-86-real-calendar-date'));

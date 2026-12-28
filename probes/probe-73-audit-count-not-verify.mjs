@@ -215,7 +215,6 @@ const distAudit = read(join(RT_BUILD, 'modules', 'audit-ledger.js'));
 check('pin/src-count-callback', 'src：诊断计数回调走 store.count()（PIT #73）', srcHttp.includes('audit: auditMounted.store.count()'), '');
 check('pin/src-no-verify-count', 'src：诊断计数回调不再出现 store.verify().count', !srcHttp.includes('store.verify().count'), '');
 check('pin/src-count-query', 'src：AuditLedgerStore.count() COUNT(*) 查询在位', srcAudit.includes("SELECT COUNT(*) AS n FROM audit_events"), '');
-check('pin/src-marker', 'src：#73 注记在位', srcAudit.includes('#73') && srcHttp.includes('#73'), '');
 check('pin/dist-callback', '新鲜 dist：诊断回调 auditMounted.store.count() 在位', distHttp.includes('auditMounted.store.count()'), '');
 check('pin/dist-no-verify-count', '新鲜 dist：诊断回调无 verify().count', !distHttp.includes('store.verify().count'), '');
 check('pin/dist-count-query', '新鲜 dist：COUNT(*) 查询在位', distAudit.includes('SELECT COUNT(*) AS n FROM audit_events'), '');

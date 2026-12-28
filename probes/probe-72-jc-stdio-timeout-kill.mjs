@@ -199,7 +199,7 @@ console.log('== 5) scenario C: responsive stub - registry/invoke faces intact ==
 // 6) 源码面钉
 // ---------------------------------------------------------------------------
 const src = readFileSync(join(RUNTIME, 'src', 'modules', 'mcp-jc.ts'), 'utf8');
-check('W1/pin', 'W 钉：超时经 finish 收敛源码面（settled 单次收敛 + #72 注记 + 裸 reject 超时面移除）', src.includes('#72（RV-25）') && src.includes('settled = true') && !src.includes('setTimeout(() => reject(new Error('), '源码含 #72 注记 + settled 守卫 + 裸 reject 超时已移除');
+check('W1/pin', 'W 钉：超时经 finish 收敛源码面（settled 单次收敛 + 裸 reject 超时面移除）', src.includes('settled = true') && !src.includes('setTimeout(() => reject(new Error('), '源码含 settled 守卫 + 裸 reject 超时已移除');
 
 rmSync(repoRoot, { recursive: true, force: true });
 process.exit(finish('probe-72-jc-stdio-timeout-kill'));

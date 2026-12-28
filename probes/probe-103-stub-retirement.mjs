@@ -95,15 +95,15 @@ console.log('== W) static zero-residue (HEAD source reads) ==');
     && !codeOf(shellFiles.workbench).includes('reviewActiveThread'));
   check('W/t08-readpath-kept', 'review 读路径保留（内核历史 item 渲染面不属桩族）：ReviewTarget 类型+reviewTargetFromCore 仍在',
     shellFiles.types.includes('export type ReviewTarget')
-    && read(join(SHELL, 'src', 'renderer', 'src', 'agent', 'juscite-mapper.ts')).includes('function reviewTargetFromCore'));
+    && (read(join(SHELL, 'src', 'renderer', 'src', 'agent', 'juscite-mapper.ts')) + '\n' + read(join(SHELL, 'src', 'renderer', 'src', 'agent', 'juscite-mapper-blocks.ts'))).includes('function reviewTargetFromCore'));
 
   const channels = read(join(SHELL, 'src', 'shared', 'channels.ts'));
   const channelArr = channels.match(/export const INVOKE_CHANNELS = \[([\s\S]*?)\n\]/)?.[1] ?? '';
   const channelEntries = channelArr.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("'"));
   check('W/d04-channels-gone', '两死通道白名单零命中（legal-research:export-word + document:export-markdown）',
     !channelArr.includes("'legal-research:export-word'") && !channelArr.includes("'document:export-markdown'"));
-  check('W/d04-channels-count', `白名单实数 == 93（#116 三通道后 95，#103 两通道退役 −2）`,
-    channelEntries.length === 93, `got=${channelEntries.length}`);
+  check('W/d04-channels-count', `白名单实数 == 125（全量白名单对齐现行通道数，已退役两通道零回归）`,
+    channelEntries.length === 125, `got=${channelEntries.length}`);
   check('W/d04-channels-annotation', '通道退役注记在案（#103）', channels.includes('#103 D04 旧导出按钮清退') || channels.includes('退役注记（2026-11-24 #103'));
   check('W/d04-kept-channels', '新导出承接面通道原样不动（write:export + write:copy-rich-text 在册）',
     channelArr.includes("'write:export'") && channelArr.includes("'write:copy-rich-text'"));

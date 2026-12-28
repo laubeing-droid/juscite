@@ -66,7 +66,7 @@ process.on('exit', () => {
 async function waitMount(rt, ms = 300_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    if (/dsh plugins: 14 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
+    if (/dsh plugins: 9 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
     if (rt.dead) return false;
     if (/dsh plugins: \d+ started, [1-9]\d* failed/.test(rt.stderr)) return false;
     await sleep(150);
@@ -106,7 +106,7 @@ console.log('== default-face spawn (real tree) ==');
     if (Number.isFinite(bound?.port) && bound.port > 0) rt.base = `http://127.0.0.1:${bound.port}`;
   } catch { /* readyLine 非 JSON 时保持请求端口 base */ }
   const mounted = await waitMount(rt);
-  if (!check('PRE-2/mount', 'DSH 插件池 14/0/0', mounted, rt.stderr.slice(-240))) {
+  if (!check('PRE-2/mount', 'DSH 插件池 9/0/0（精确 9 域真池）', mounted, rt.stderr.slice(-240))) {
     process.exit(finish('probe-b4-d2-skills'));
   }
 
@@ -249,7 +249,7 @@ console.log('== disabled-face spawn (JUSCITE_SKILLS=off) ==');
     if (Number.isFinite(bound2?.port) && bound2.port > 0) rt2.base = `http://127.0.0.1:${bound2.port}`;
   } catch { /* readyLine 非 JSON 时保持请求端口 base */ }
   const mounted2 = ready2 ? await waitMount(rt2) : false;
-  if (check('off/PRE', '关面 spawn 就绪 + 池 14/0/0（JUSCITE_SKILLS=off 只关技能面，不关插件）', Boolean(ready2) && mounted2, rt2.stderr.slice(-200))) {
+  if (check('off/PRE', '关面 spawn 就绪 + 池 9/0/0（JUSCITE_SKILLS=off 只关技能面，不关插件）', Boolean(ready2) && mounted2, rt2.stderr.slice(-200))) {
     const offList = await authFetch(rt2, `${API}/list`);
     const offListBody = await offList.json();
     check('off/list-degraded', '关面列表降级形状逐字段（enabled:false/roots:[]/skills:[]/validationErrors:[]/lastActivations:[]——原 DEGRADED_LIST 含 lastActivations 契约字段）',

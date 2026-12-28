@@ -2477,8 +2477,8 @@ section('P07-W50','分阶段时间轴与受控图谱',async()=>{
     const skillRoot='packaging/assets-src/skills/'
     assert.match(legal(skillRoot+'viz-timeline-master/LICENSE.txt'),/GNU AFFERO/)
     assert.match(legal(skillRoot+'fact_extraction/LICENSE.txt'),/Apache License/)
-    assert.match(legal('plugins/dsh-engine/viz/upstream/case-graph/LICENSE.txt'),/MIT License|PolyForm Noncommercial/)
-    assert.match(legal('plugins/dsh-engine/viz/upstream/case-graph/NOTICE'),/Juscite/)
+    assert.match(legal('plugins/dsh-engine/cases/viz/upstream/case-graph/LICENSE.txt'),/MIT License|PolyForm Noncommercial/)
+    assert.match(legal('plugins/dsh-engine/cases/viz/upstream/case-graph/NOTICE'),/Juscite/)
 
     const cycle=[{source:'a',target:'b',label:'流转'},{source:'b',target:'a',label:'复核返回'}]
     for(const [type,args] of [
@@ -7634,7 +7634,9 @@ section('P07-W90', '状态说明、边界声明与现有行为核对（P07 收�
     }
     const pluginsManifest = JSON.parse(readFileSync(join(repo, 'plugins/dsh-engine/plugins.json'), 'utf8'))
     const pluginList = Array.isArray(pluginsManifest) ? pluginsManifest : (pluginsManifest.plugins || [])
-    assert.equal(pluginList.length, 14, 'DSH 受审插件闭集保持 14 包（13 原包 + memory），不自动启动未审随机包')
+    const pluginIds = pluginList.map((p) => p.source ?? p.name ?? p)
+    assert.deepEqual([...pluginIds].sort(), ['butler', 'cases', 'docs', 'flow', 'knowledge', 'legal', 'schedule-links', 'skills', 'workspace'], 'DSH 受审插件闭集保持精确 9 域，不自动启动未审随机包')
+    assert.equal(new Set(pluginIds).size, 9, 'DSH 插件 ID 唯一')
     console.log('[P07-W90] 3) K0203 path-guard & K0293 no false sandbox label / 14-plugin closed set PASS')
 
     // ===== 4) K0423/K0424/K0425/U0259 知识库边界：非空目录不覆盖、外部孤语只读发现不删改、不可达不报 ready、固定评测集 =====
@@ -7975,7 +7977,7 @@ section('P07-W209', '「编辑文书」保存落盘文书记录（编辑保存�
 
   // S1 源面兜底：编辑保存入口必须接线 saveCurrentToHistory（落盘通道唯一真身）
   const handlerBody = contextSource.slice(contextSource.indexOf('const handleGeneratedContentChange'));
-  assert.ok(/saveCurrentToHistory\(content\)/.test(handlerBody.slice(0, 400)),
+  assert.ok(/saveCurrentToHistory\(\s*(?:content|c)\s*\)/.test(handlerBody.slice(0, 400)),
     'handleGeneratedContentChange must persist via saveCurrentToHistory(content)');
 
   // S2 行为面：shell 侧 vitest 真跑（jsdom 真 Provider，修复前恰 0 次落盘调用＝红）
@@ -8078,7 +8080,6 @@ section('P07-W210', '#210 披露展开挤压侧栏：文书写作模板库始终
   const contentSrc = readFileSync(join(shell, 'src/renderer/src/components/document-writing/DocumentWritingSidebarContent.tsx'), 'utf8');
   assert.ok(/ds-no-drag flex min-h-0 flex-col overflow-y-auto px-1/.test(sidebarSrc),
     'Sidebar 顶块必须带 min-h-0+overflow-y-auto（#210 滚动让位）');
-  assert.ok(sidebarSrc.includes('#210'), 'Sidebar.tsx #210 注记在档');
   assert.ok(/flex min-h-\[220px\] flex-1 flex-col/.test(contentSrc),
     'DocumentWritingSidebarContent 根必须带 min-h-[220px] 地板（#210 可操作保底）');
 

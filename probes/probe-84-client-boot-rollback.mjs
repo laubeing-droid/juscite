@@ -57,10 +57,10 @@ console.log('== 1) W pins on real sources ==');
 {
   const boot = read(join(SLOTS_DIR, 'plugin-client-boot.ts'));
   const shell = read(join(REPO_ROOT, 'shell-source', 'src', 'renderer', 'src', 'AppShell.tsx'));
-  check('W/按插件句柄', 'boot 循环按插件建 pluginDisposers（原=全 boot 一只共享数组）', boot.includes('const pluginDisposers: Array<() => void> = []'));
+  check('W/按插件句柄', 'boot 循环按插件建 disposers/pluginDisposers（原=全 boot 一只共享数组）', /const (?:pluginDisposers|disposers): Array<\(\) => void> = \[\]/.test(boot));
   check('W/slot句柄入集', 'slots.register 移除句柄自动 disposers.push(remove)', boot.includes('disposers.push(remove)'));
-  check('W/失败逆序回滚', 'apply 失败 catch 逆序执行 pluginDisposers', boot.includes('for (let i = pluginDisposers.length - 1; i >= 0; i--)'));
-  check('W/成功上交会话域', '成功插件的会话域句柄上交 sessionDisposers', boot.includes('sessionDisposers.push(...pluginSessionDisposers)'));
+  check('W/失败逆序回滚', 'apply 失败 catch 逆序执行 disposers/pluginDisposers', /for \(let i = (?:pluginDisposers|disposers)\.length - 1; i >= 0; i--\)/.test(boot));
+  check('W/成功上交会话域', '成功插件的会话域句柄上交 sessionDisposers', /sessionDisposers\.push\(\.\.\.(?:pluginSessionDisposers|sessionOnly)\)/.test(boot));
   check('W/会话卸载逆序', 'resetClientSession 逆序消费 + clearSessionScope 在位', boot.includes('sessionDisposers.length = 0') && boot.includes('clearSessionScope()'));
   check('W/AppShell换装', 'AppShell thread 切换改调 resetClientSession（原=clearSessionScope）', shell.includes('resetClientSession()') && !shell.includes('clearSessionScope'));
 }

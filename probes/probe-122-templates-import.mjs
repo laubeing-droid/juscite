@@ -36,7 +36,7 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { makeChecks } from './rig.mjs';
+import { makeChecks, readShellIpcSource } from './rig.mjs';
 
 const HERE = normalize(import.meta.dirname ?? fileURLToPath(new URL('.', import.meta.url)));
 const REPO = normalize(join(HERE, '..'));
@@ -204,11 +204,11 @@ console.log('== Phase W: shell re-wiring static assertions ==');
   // B0-R1b 渲染端重编（#165 S5 批尾）口径翻转：①R1 壳本地 JSON 库退路清退——
   // docs 不可达=具名错误（fail-closed），不再「退回壳本地库」；②R3 壟本地 DOCX
   // 侧车（templates:save-source / templateSources）退役——原件上传链保留走 docs。
-  const ipc = existsSync(IPC_TS) ? readFileSync(IPC_TS, 'utf8') : '';
-  check('W1/list改道', 'ipc.ts templates:list 改道 listDocsLibrary（B0-R1b：壳本地退路清退，零「退回壳本地库」回落）',
-    ipc.includes("put('templates:list', async () =>") && ipc.includes('listDocsLibrary')
+  const ipc = readShellIpcSource(join(REPO, 'shell-source', 'src', 'main'));
+  check('W1/list改道', 'ipc.ts+ipc/*.ts templates:list 改道 listDocsLibrary（B0-R1b：壳本地退路清退，零「退回壳本地库」回落）',
+    (ipc.includes("put('templates:list', () => listDocsLibrary") || ipc.includes("put('templates:list', async () =>")) && ipc.includes('listDocsLibrary')
     && !ipc.includes('退回壳本地库'));
-  check('W2/save-delete改道', 'ipc.ts templates:save/delete 改道 saveDocsTemplate/deleteDocsTemplate（B0-R1b R3：save-source 侧车退役零残留）',
+  check('W2/save-delete改道', 'ipc.ts+ipc/*.ts templates:save/delete 改道 saveDocsTemplate/deleteDocsTemplate（B0-R1b R3：save-source 侧车退役零残留）',
     ipc.includes('saveDocsTemplate') && ipc.includes('deleteDocsTemplate')
     && !ipc.includes("put('templates:save-source'"));
   const index = existsSync(INDEX_TS) ? readFileSync(INDEX_TS, 'utf8') : '';
@@ -216,11 +216,11 @@ console.log('== Phase W: shell re-wiring static assertions ==');
     index.includes('template-import-122.json') && index.includes('importTemplatesOnce'));
   const ctx = existsSync(CONTEXT_TSX) ? readFileSync(CONTEXT_TSX, 'utf8') : '';
   check('W4/渲染端归并', 'DocumentWritingContext docsBacked 归并（docs 全库优先，内置常量降级回退）',
-    ctx.includes('docsBacked') && ctx.includes('normalizedBuiltInTemplates, ...userTemplates'));
+    ctx.includes('docsBacked') && (ctx.includes('normalizedBuiltIn, ...userTemplates') || ctx.includes('normalizedBuiltInTemplates, ...userTemplates')));
   const preload = existsSync(PRELOAD_TS) ? readFileSync(PRELOAD_TS, 'utf8') : '';
   // #116 D08 清退落树（2026-11-24）断言翻转：三死面（templates:learn /
   // templates:generate / document:generate）在 preload/channels/ipc 零残留。
-  check('W5/死按钮清退', '#116 清退零残留：preload 零三死面 invoke、channels 白名单零三行、ipc.ts 零对应 put',
+  check('W5/死按钮清退', '#116 清退零残留：preload 零三死面 invoke、channels 白名单零三行、ipc.ts+ipc/*.ts 零对应 put',
     !preload.includes("invoke('templates:learn'")
     && !preload.includes("invoke('templates:generate'")
     && !preload.includes("invoke('document:generate'")

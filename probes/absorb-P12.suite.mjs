@@ -289,8 +289,14 @@ section('P12-W01', '本机技能库生命周期：检视/授权门/覆盖原子/
     ok('预期7 卸载恢复+重启持久');
 
     // ---- D008 插件面 + 壳 handler 静态在位 + 负向断言（C002/K0068/A0943）----
-    const ipcSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'ipc.ts'), 'utf8');
-    assert.match(ipcSource, /put\('skill:import'[\s\S]*showOpenDialog[\s\S]*技能包[\s\S]*技能目录[\s\S]*showMessageBox[\s\S]*cancelled: true/, '壳 skill:import 薄 handler 在位（对话框/同名确认/取消不改盘）');
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcSource = readShellIpcSource(repo);
+    assert.ok(
+      ipcSource.includes("put('skill:import'")
+      && ipcSource.includes('showOpenDialog') && ipcSource.includes('技能包') && ipcSource.includes('技能目录')
+      && ipcSource.includes('showMessageBox') && ipcSource.includes('cancelled: true'),
+      '壳 skill:import 薄 handler 在位（对话框/同名确认/取消不改盘）'
+    );
     const dirInstallDup = await skillsRequest('/install', { path: dirAlpha });
     assert.equal(dirInstallDup.status, 400, '同名目录重复导入被现面具名拒（不覆原件）');
     const dirInstallOverwrite = await skillsRequest('/install', { path: dirAlpha, overwrite: true });
@@ -2322,14 +2328,14 @@ section('P12-W24','viz 四模板、场景检索与逐字比对',async()=>{
     assert.match(JSON.stringify(viaTool),/unicode_codepoint/)
     console.log('N24 codepoints and unchanged line mode PASS')
     const {existsSync}=await import('node:fs')
-    const {skillRoot}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/env.js')
+    const {skillRoot}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/env.js')
     assert.ok(existsSync(skillRoot('viz-legal-courseware-master')),'P13-W179 已随包安装 viz-legal-courseware-master')
     assert.throws(()=>skillRoot('viz-uninstalled-skill-check'),/viz_skill_denied/)
     const savedSkillRoots=process.env.JUSCITE_SKILL_ROOTS
     process.env.JUSCITE_SKILL_ROOTS=join(cwd,'empty-skills')
     try{assert.throws(()=>skillRoot('viz-legal-courseware-master'),/viz_skill_not_installed/)}
     finally{if(savedSkillRoots===undefined)delete process.env.JUSCITE_SKILL_ROOTS;else process.env.JUSCITE_SKILL_ROOTS=savedSkillRoots}
-    const {findPython}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/python.js')
+    const {findPython}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/python.js')
     mkdirSync(join(cwd,'app.asar'))
     await assert.rejects(findPython(join(cwd,'skills'),cwd,new AbortController().signal),/viz_python_missing/)
     const verify=(name,test)=>py(`import json, runpy
@@ -2660,7 +2666,7 @@ section('P12-W86','按当前案件隔离已确认的起草格式及版本',async
       try {
         const {data,own} = JSON.parse(process.env.DRAFT_CHECK)
         process.env.JUSCITE_DATA_DIR = data
-        const [report] = await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/memory'))
+        const [report] = await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/knowledge'))
         assert.equal(report.status,'started',JSON.stringify(report))
         const page = await rig.api('/records?taskType=documentGenerate&scope=user')
         assert.deepEqual(page.memories,[own])
@@ -12112,7 +12118,7 @@ section('P12-W90', '裁定不做项与负向验收（学习迭代不复活；展
     // ===== 2) M003 手动草稿与 MEM-01 确认闸：未经律师确认的提案在技能目录与记忆库均零落盘；手动可取消保记录；编辑后陈旧拒绝覆盖 =====
     const { createDistillDraftsService } = await import('../plugins/dsh-engine/skills/distill-drafts.js')
     const { queueStaleCheck } = await import('../plugins/dsh-engine/skills/assets.js')
-    const { createLegalExperience } = await import('../plugins/dsh-engine/memory/legal-experience.js')
+    const { createLegalExperience } = await import('../plugins/dsh-engine/knowledge/memory/legal-experience.js')
 
     const validCandidate = {
       schemaVersion: 2,

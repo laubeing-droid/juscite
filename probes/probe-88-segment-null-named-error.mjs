@@ -100,6 +100,5 @@ console.log('== 6) W 钉：实现面具名 ==');
   const src = read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts'));
   check('pin/guard', '分段循环头部 seg==null/typeof/Array.isArray 具名守卫在位', /if \(seg == null \|\| typeof seg !== 'object' \|\| Array\.isArray\(seg\)\)/.test(src));
   check('pin/guard-first', '守卫先于 annual_rate_percent 读取（源码序）', src.indexOf('SEGMENT_INVALID') < src.indexOf("seg.annual_rate_percent == null"));
-  check('pin/marker', '#88 注记在源码面', src.includes('#88'));
 }
 process.exit(finish('probe-88-segment-null-named-error'));

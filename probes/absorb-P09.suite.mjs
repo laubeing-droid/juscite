@@ -5,8 +5,8 @@ import { section } from './absorb-suite.mjs';
 section('P09-W04','案件图 · 提案、版本与五视图',async()=>{
   const {default:assert}=await import('node:assert/strict')
   const {absorbRig}=await import('./absorb-rig.mjs')
-  const {createCaseGraphService}=await import('../plugins/dsh-engine/viz/case-graph.js')
-  const {NODE_KINDS,EDGE_KINDS,VIEW_KINDS}=await import('../plugins/dsh-engine/viz/upstream/case-graph/types.ts')
+  const {createCaseGraphService}=await import('../plugins/dsh-engine/cases/viz/case-graph.js')
+  const {NODE_KINDS,EDGE_KINDS,VIEW_KINDS}=await import('../plugins/dsh-engine/cases/viz/upstream/case-graph/types.ts')
   const {join}=await import('node:path')
   const {readFileSync,existsSync,readdirSync}=await import('node:fs')
   const {createRequire}=await import('node:module')
@@ -107,7 +107,7 @@ section('P09-W04','案件图 · 提案、版本与五视图',async()=>{
       return {body:await response.text(),ok:response.ok}
     })
     const harness=await build({stdin:{resolveDir:shell,contents:"import React from 'react';import * as dom from 'react-dom';import * as jsx from 'react/jsx-runtime';import {createRoot} from 'react-dom/client';window.jusciteRuntimeRequest=window.graphTransport;window.__ModuleLoader__={load:({factory})=>factory(id=>({react:React,'react-dom':dom,'react/jsx-runtime':jsx})[id]).apply({effect:fn=>fn(),slots:{register:(d,page)=>{if(d.id==='case-visualization')createRoot(document.getElementById('root')).render(React.createElement(page,{navigationTarget:{caseId:'case-v04'}}))}}})}"},bundle:true,platform:'browser',write:false})
-    const client=readFileSync(join(rig.repo,'plugins/dsh-engine/viz/client.js'),'utf8')
+    const client=readFileSync(join(rig.repo,'plugins/dsh-engine/cases/viz/client.js'),'utf8')
     assert.equal(client.split('window.__ModuleLoader__.load(').length,2)
     await page.setContent('<div id="root" style="height:850px"></div>')
     await page.addScriptTag({content:harness.outputFiles[0].text})
@@ -205,7 +205,7 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
   const {readFileSync,existsSync,readdirSync,writeFileSync}=await import('node:fs')
   const {createRequire}=await import('node:module')
   const {spawnSync}=await import('node:child_process')
-  const {geocode}=await import('../plugins/dsh-engine/viz/geo.js')
+  const {geocode}=await import('../plugins/dsh-engine/cases/viz/geo.js')
   let rig,browser,allowed=true
   const prior=process.env.JUSCITE_VIZ_DIR
   delete process.env.JUSCITE_VIZ_DIR
@@ -342,7 +342,7 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
     {windowsHide:true,encoding:'utf8',cwd:rig.root})
     assert.equal(verifyMore.status,0,verifyMore.stderr)
     console.log(verifyMore.stdout)
-    const {execute,prepare}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
+    const {execute,prepare}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/run.js')
     const plan=prepare({skill:'viz-legal-chart-master',args:['--check']},rig.root,crypto.randomUUID())
     const record={started:Date.now(),stdoutTail:'',stderrTail:''}
     await execute({...plan,timeout:0.001},record,new AbortController())
@@ -440,7 +440,7 @@ section('P09-W50','图表目录、Mermaid 与地理标注',async()=>{
     await page.route(rig.base+'/chart-probe',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}))
     await page.goto(rig.base+'/chart-probe')
     await page.addScriptTag({content:harness.outputFiles[0].text})
-    await page.addScriptTag({content:readFileSync(join(rig.repo,'plugins/dsh-engine/viz/client.js'),'utf8')})
+    await page.addScriptTag({content:readFileSync(join(rig.repo,'plugins/dsh-engine/cases/viz/client.js'),'utf8')})
     const ui=page.locator('.jv-directory'),button=name=>ui.getByRole('button',{name,exact:true})
     const click=async name=>button(name).click()
     await click('Mermaid 图')
@@ -699,7 +699,7 @@ section('P09-W01','时间轴工作台 · 三形态与交付确认',async()=>{
     const stopped=await rig.api('/viz-run/cancel',{threadId,runId})
     assert.equal(stopped.status,'cancelled')
     assert.deepEqual((await status(runId)).files,[])
-    const {prepare,execute}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
+    const {prepare,execute}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/run.js')
     const timeout=prepare({skill:'viz-timeline-master',args:['workbench']},rig.root,crypto.randomUUID())
     const timed={started:Date.now(),stdoutTail:'',stderrTail:''}
     await execute({...timeout,timeout:0.001},timed,new AbortController())
@@ -1003,7 +1003,7 @@ section('P09-W52','时间轴落档、分页、五列索引与五格式',async()=
     assert.deepEqual(stopped.files,[])
     assert.equal(stopped.cleanupError,undefined)
     assert.deepEqual(await bytes(job.runId,'timeline.svg'),before)
-    const {prepare,execute}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/run.js')
+    const {prepare,execute}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/run.js')
     const timed=prepare({skill:'viz-timeline-master',args:['workbench']},rig.root,crypto.randomUUID())
     const rec={started:Date.now(),stdoutTail:'',stderrTail:''}
     writeFileSync(join(timed.cwd,'input.json'),JSON.stringify(request))
@@ -1205,7 +1205,7 @@ section('P09-W03','重绘图族与母版交付',async()=>{
     assert.equal(full.result.partial,false)
 
     const examples=join(skills,skill,'examples')
-    const {checkMap}=await import('../plugins/dsh-engine/viz/upstream/litigation-charts/semantic.js')
+    const {checkMap}=await import('../plugins/dsh-engine/cases/viz/upstream/litigation-charts/semantic.js')
     const layouts=new Set()
     for(const name of readdirSync(examples).filter(n=>n.endsWith('.json'))){
       const m=JSON.parse(readFileSync(join(examples,name),'utf8'))
@@ -2022,14 +2022,15 @@ print('JSONRESULT:' + json.dumps({'ok2': ok2, 'partial': partial, 'merged': merg
     assert.ok(!dEdit.isError && dEdit.status === 'applied', 'DOCX docx_edit 原路径仍可用（写原 Word 修订）');
     // ════ ⑥ 客户端构建产物：分派/选区冻结/PPTX 方法入口/呈报简表插槽（构建后 exports 文件实读）════
     const docsClientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
-    const vizClientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/viz/client.js'), 'utf8');
-    for (const [name, built, id] of [['docs', docsClientBuilt, '@juscite/dsh-docs/client'], ['viz', vizClientBuilt, '@juscite/dsh-viz/client']]) {
+    const vizClientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/cases/viz/client.js'), 'utf8');
+    for (const [name, built, id] of [['docs', docsClientBuilt, '@juscite/dsh-docs/client'], ['viz', vizClientBuilt, '@juscite/dsh-cases/viz-client']]) {
       assert.ok(built.startsWith('window.__ModuleLoader__.load('), name + ' 客户端产物为单 factory 构建物');
       assert.equal(built.split('window.__ModuleLoader__.load(').length, 2, name + ' 只注册一个 factory');
       assert.ok(built.includes(id), name + ' 产物模块 id 正确');
     }
-    const docsClientSrc0 = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
-    const vizClientSrc0 = readFileSync(join(repo, 'plugins/dsh-engine/viz/client-source.js'), 'utf8');
+    const { readDocsClientSource } = await import('./absorb-rig.mjs');
+    const docsClientSrc0 = readDocsClientSource(repo);
+    const vizClientSrc0 = readFileSync(join(repo, 'plugins/dsh-engine/cases/viz/client-source.js'), 'utf8');
     assert.ok(docsClientBuilt.includes('PPTX_METHOD_GUIDE') && docsClientBuilt.includes('sldIdLst') && docsClientSrc0.includes("button('PPTX 方法'"), 'docs 产物含 PPTX 方法入口与真实页序要义');
     assert.ok(docsClientBuilt.includes('data-frozen-selection') && docsClientBuilt.includes('data-readonly-fallback') && docsClientSrc0.includes('冻结选区并发送'), 'docs 产物含选区冻结入口与只读回退提示');
     assert.ok(docsClientBuilt.includes('expectedFormat') && docsClientBuilt.includes('fileType'), 'docs 产物保存带 expectedFormat、打开带 fileType');
@@ -2084,7 +2085,7 @@ print('JSONRESULT:' + json.dumps({'ok2': ok2, 'partial': partial, 'merged': merg
     assert.ok(attachment.text.includes('"sheet":"明细"') && attachment.text.includes('"range":"A1:B2"') && attachment.text.includes('sourceRevision') && attachment.text.includes('r2'), '选区冻结随聊天附件携带 locator 与源 revision');
     assert.ok(docsPlugin.PPTX_METHOD_GUIDE.includes('open-kimi-ppt') && docsPlugin.PPTX_METHOD_GUIDE.includes('sldIdLst') && docsPlugin.PPTX_METHOD_GUIDE.includes('不人为'), 'PPTX 方法入口内容可取（本机流程+真实页序+不刷检查）');
     // 静态接线：编辑方式只对 Word 显示修订模式；PPTX 方法/选区面板已在 DocsPage 渲染（源入口）
-    const docsClientSrc = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/docs-client.js'), 'utf8');
+    const docsClientSrc = readDocsClientSource(repo);
     assert.ok(docsClientSrc.includes("button('PPTX 方法'") && docsClientSrc.includes("button('冻结选区并发送'"), 'DocsPage 工具栏有 PPTX 方法/冻结选区入口');
     assert.ok(docsClientSrc.includes("'xlsx', 'pptx'") || docsClientSrc.includes('accept: \'.doc,.docx,.xlsx,.pptx\''), '上传入口接受 xlsx/pptx');
     // viz 产物 slot 注册保持原 key（不新增第二编辑器/第二加载器）
@@ -2201,7 +2202,7 @@ print('JSONRESULT:' + json.dumps({'ok2': ok2, 'partial': partial, 'merged': merg
   }
 
   function vizClientSrcContains() {
-    const src = readFileSync(join(repo, 'plugins/dsh-engine/viz/client-source.js'), 'utf8');
+    const src = readFileSync(join(repo, 'plugins/dsh-engine/cases/viz/client-source.js'), 'utf8');
     return src.includes("'呈报简表'") && src.includes("nlvTab==='brief'") && src.includes('BriefSection') && src.includes('遗漏清单') && src.includes('完整 JSON');
   }
 });
@@ -2550,7 +2551,7 @@ section('P09-W06', '案件关系边、整案全景与语料库品牌', async () 
   const { promisify } = await import('node:util');
   const execute = promisify(execFile);
   const { createRelationsService, normalizePair, CONTACT_RELATION_TYPES, nodeIds } = await import('../plugins/dsh-engine/cases/relations.js');
-  const { listLedger, summarizeLedger, counterpartyGraph, iterLedger, FINANCE_BOUNDARY } = await import('../plugins/dsh-engine/calc/finance.js');
+  const { listLedger, summarizeLedger, counterpartyGraph, iterLedger, FINANCE_BOUNDARY } = await import('../plugins/dsh-engine/legal/calc/finance.js');
   const { generateAiIcon } = await import('../plugins/dsh-engine/knowledge/branding.mjs');
   const { readLegalSidecarEvidenceGraph } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
 
@@ -3571,10 +3572,10 @@ print('XLSX-ROW-OK')
     assert.equal(trialInput.scattered, false)
 
     // ════ ⑤ 真实 viz 客户端产物：对抗主图页签→选底稿→生成→阶段状态/预览/下载/失败格式标红 ════
-    const vizBuilt = readFileSync(join(WT, 'plugins/dsh-engine/viz/client.js'), 'utf8')
+    const vizBuilt = readFileSync(join(WT, 'plugins/dsh-engine/cases/viz/client.js'), 'utf8')
     assert.equal(vizBuilt.split('window.__ModuleLoader__.load(').length, 2, 'viz 客户端构建产物单 factory')
     assert.ok(vizBuilt.includes('ConfrontationSection') && vizBuilt.includes('trialSpec') && vizBuilt.includes('VIZ_RESULT'), 'viz 构建产物含对抗主图/阶段结果解析')
-    const vizSrc = readFileSync(join(WT, 'plugins/dsh-engine/viz/client-source.js'), 'utf8')
+    const vizSrc = readFileSync(join(WT, 'plugins/dsh-engine/cases/viz/client-source.js'), 'utf8')
     assert.ok(vizSrc.includes("'对抗主图'") && vizSrc.includes("nlvTab==='confrontation'") && vizSrc.includes('facts/claims?caseId=') && vizSrc.includes("'data-trial-format'"), 'viz 源入口含按钮/底稿选择/逐格式状态')
     const casesSrc = readFileSync(join(WT, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
     assert.ok(casesSrc.includes('data-three-markers') && casesSrc.includes('data-decisive-count') && casesSrc.includes('/facts/claims?caseId=') && casesSrc.includes('来源引用'), 'cases 源入口含三标列/决定性计数/来源引用且走 facts/claims')
@@ -4269,7 +4270,7 @@ section('P09-W90', '裁定不做项与负向验收', async () => {
     // ===== 1) check_entry：host.mountPackage / reportsList 挂载报告 notes 面核验 =====
     const reports = rig.host.reportsList()
     assert.ok(reports.every((r) => r.status !== 'failed'), 'viz 插件挂载不得有 failed 项')
-    const vizReports = reports.filter((r) => String(r.plugin || r.module).includes('viz'))
+    const vizReports = reports.filter((r) => String(r.plugin || r.module).includes('cases'))
     assert.ok(vizReports.length >= 1, 'host.reportsList() 须含 viz started 报告')
     for (const r of vizReports) {
       assert.equal(r.status, 'started')
@@ -4589,7 +4590,7 @@ section('P09-W90', '裁定不做项与负向验收', async () => {
     const openBeforeRun = await rig.api('/charts', { threadId: 'thr-fmt-only', action: 'open', kind: 'catalog' })
     assert.equal(openBeforeRun.result, null, '仅格式校验通过（validate）不得冒充图表已生成完成')
 
-    const { NODE_KINDS } = await import('../plugins/dsh-engine/viz/upstream/case-graph/types.ts')
+    const { NODE_KINDS } = await import('../plugins/dsh-engine/cases/viz/upstream/case-graph/types.ts')
     const wsInit = (await rig.api('/case-graph/get', { caseId })).workspace
     await rig.api('/case-graph/save', {
       caseId,

@@ -160,9 +160,10 @@ section('P08-W01', '用户级定时任务 cron（真实 Pi 回合＋同 links.db
     assert.equal(built.split('window.__ModuleLoader__.load').length - 1, 1, '仅一个 classic factory');
 
     // ⑬ 壳侧：schedule:status / schedule:task:run 薄转发 + 死通道零残留（rg 检查 createScheduleTaskFromText 调用面）
-    const ipcTs = readFileSync(new URL('../shell-source/src/main/ipc.ts', import.meta.url), 'utf8');
-    assert.ok(ipcTs.includes("put('schedule:status'"), 'ipc.ts 有 schedule:status 薄转发');
-    assert.ok(ipcTs.includes("put('schedule:task:run'"), 'ipc.ts 有 schedule:task:run 薄转发');
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcTs = readShellIpcSource(new URL('../shell-source/src/main', import.meta.url).pathname);
+    assert.ok(ipcTs.includes("put('schedule:status'"), 'ipc.ts+ipc/*.ts 有 schedule:status 薄转发');
+    assert.ok(ipcTs.includes("put('schedule:task:run'"), 'ipc.ts+ipc/*.ts 有 schedule:task:run 薄转发');
     assert.ok(ipcTs.includes('/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/get'), 'schedule:status 转发固定合同 get 路由');
     assert.ok(ipcTs.includes('/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/run'), 'schedule:task:run 转发固定合同 run 路由');
     const channelsTs = readFileSync(new URL('../shell-source/src/shared/channels.ts', import.meta.url), 'utf8');
@@ -458,7 +459,8 @@ section('P08-W02', '期限与提醒中心：CRUD/投递双通道账/摘要收敛
     assert.ok(casesBuilt.includes('case-schedule-entry'), 'cases 本案日程按钮进产物');
     assert.ok(casesBuilt.includes('"hearing-calendar"') && casesBuilt.includes('"butler-deadlines"'), '双 fallback 导航（hearing-calendar→butler-deadlines）进产物');
     assert.ok(!casesBuilt.includes("slots.register({ name: 'sidebar.pages', key: 'case-schedule'"), '无新增 sidebar key（本案日程按钮不注册新入口）');
-    const ipcTs = readFileSync(new URL('../shell-source/src/main/ipc.ts', import.meta.url), 'utf8');
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcTs = readShellIpcSource(new URL('../shell-source/src/main', import.meta.url).pathname);
     assert.ok(ipcTs.includes("proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/reminders/viewed')"), '壳 click 回执经现有 proxy helper 走 /reminders/viewed');
     assert.ok(ipcTs.includes("typeof p.eventId === 'string'"), '壳仅对带 eventId 的通知挂 click 监听（测试通知不携带 eventId 不增账）');
     assert.ok(ipcTs.includes("notification.once('click'"), 'showTurnComplete 挂 once(click)');
@@ -807,7 +809,7 @@ section('P08-W05','律师费、诉讼费、工时、费率表和受限计算工�
     .map(toolName=>({toolName,toolId:'juscite-dsh/'+toolName,serverId:'juscite-dsh',transport:'plugin',
       policy:toolName==='calc_pure_disabled'?'never':'on-request',inputSchema:{type:'object',properties:{amount_yuan:{type:'string',description:'试算金额'}}}}))
   try {
-    rig=await absorbRig({plugins:['calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc',
+    rig=await absorbRig({plugins:['legal'],domain:'calc',toolOwner:'juscite.bridge.juscite-legal',
       async extra(req,res,url,current){
         const send=(v,status=200)=>{sendJson(res,status,v);return true}
         const body=async()=>{const chunks=[];for await(const c of req)chunks.push(c);return JSON.parse(Buffer.concat(chunks))}
@@ -829,7 +831,7 @@ section('P08-W05','律师费、诉讼费、工时、费率表和受限计算工�
           calls.push(call)
 
           const name=call.toolId.slice('juscite-dsh/'.length)
-          const module=call.toolId===toolId?owner:'juscite.bridge.juscite-calc'
+          const module=call.toolId===toolId?owner:'juscite.bridge.juscite-legal'
           const decl=current().moduleHost().toolsOf(module).find(t=>t.name===name)
           const pending=askToolApproval(gate,rig.store,bus,'on-request',
             {tool:name,toolPolicy:'on-request',threadId:call.threadId,turnId:call.turnId,callId:call.callId,args:call.arguments})
@@ -1405,7 +1407,7 @@ section('P08-W51','执行分段、财务四层、债权、工时与凭证',async
 
  delete process.env.JUSCITE_CALC_DB
  try{
-   rig=await absorbRig({prefix:'bill51-',plugins:['cases','docs','calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc',
+   rig=await absorbRig({prefix:'bill51-',plugins:['cases','docs','legal'],domain:'calc',toolOwner:'juscite.bridge.juscite-legal',
     assertOutbound:()=>{throw Error('no external access')},extra:async(req,res,url)=>{
       if(alternate&&url.pathname.endsWith('/juscite-cases/access/preview')){res.end(JSON.stringify({principalId:'colleague',caseIds:[caseId]}));return true}
       if(alternate&&url.pathname.endsWith('/juscite-workspace/team/prefs')){res.end(JSON.stringify({organizationId:'local',principalId:'colleague'}));return true}
@@ -2152,7 +2154,7 @@ section('P08-W90', '裁定不做项与负向验收（P08 收集包）', async ()
 
   const userWs = mkdtempSync(join(tmpdir(), 'p08-w90-ws-'))
   const rig = await absorbRig({
-    plugins: ['workspace', 'cases', 'schedule-links', 'butler', 'data-provider', 'calc', 'patent'],
+    plugins: ['workspace', 'cases', 'schedule-links', 'butler', 'legal'],
     domain: 'cases',
   })
   const candidateRepo = rig.repo

@@ -45,7 +45,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode } from './rig.mjs';
+import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode, EXPECTED_MODULES } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -176,8 +176,9 @@ const call = async (method, pathWithQuery, body) => {
 let mounted = false;
 try {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  mounted = check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（文书域搬迁：docs 包扩容 shelf 面后全池照常装配）',
-    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
+  mounted = check('mount/pool', '真池 plugins.json → 精确 9 域真池 started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
 
   const routes = host.connectionFetchRoutesList();
@@ -187,9 +188,9 @@ try {
     docsRoutes.length === 644 && shelfRoutes.length === 22 && SHELF_ROUTES.every((p) => shelfRoutes.includes(p)),
     JSON.stringify({ total: docsRoutes.length, shelf: shelfRoutes }));
   const poolTotal = routes.length;
-  check('mount/pool-total', '全池 14 包 G2 路由总量 2568',
-    poolTotal === 2568, `total=${poolTotal}`);
-  check('mount/no-tools-growth', '14 包插件池注册工具总量 363 / 唯一名 362（shelf 路由面自身零新工具）',
+  check('mount/pool-total', '全池 9 域 G2 路由总量 2569（含 viz/client-bundle 懒加载路由）',
+    poolTotal === 2569, `total=${poolTotal}`);
+  check('mount/no-tools-growth', '9 域插件池注册工具总量 363 / 唯一名 362（shelf 路由面自身零新工具）',
     externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((n) => n === 'evidence_list').length === 2, `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));

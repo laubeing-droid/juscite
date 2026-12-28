@@ -45,7 +45,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode } from './rig.mjs';
+import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode, EXPECTED_MODULES } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -174,19 +174,21 @@ const call = async (method, pathWithQuery, body) => {
 
 try {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（#124 批1b：cases 包承接面扩容后全池照常装配）',
-    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
+  check('mount/pool', '真池 plugins.json → 精确 9 域真池 started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }
 {
   const routes = host.connectionFetchRoutesList();
-  const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', 'cases 包 G2 exact 路由 822 条唯一且原 39 条承接面逐一在册',
-    casesRoutes.length === 822 && new Set(casesRoutes).size === 822 && REG_ROUTES.every((p) => casesRoutes.includes(p)),
-    JSON.stringify({ count: casesRoutes.length, unique: new Set(casesRoutes).size }));
-  check('mount/no-tools-growth', '14 包插件池注册工具总量 363 / 唯一名 362（承接面自身零新模型工具）',
+  const casesPluginRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
+  const casesRoutes = casesPluginRoutes.filter((p) => p.startsWith('/api/juscite-cases/'));
+  check('mount/cases-routes', 'cases 包 G2 exact 路由 849 条（822 条 /api/juscite-cases/* + 27 条合并后的 /api/juscite-viz/*），原 39 条承接面逐一在册',
+    casesPluginRoutes.length === 849 && casesRoutes.length === 822 && new Set(casesPluginRoutes).size === 849 && REG_ROUTES.every((p) => casesRoutes.includes(p)),
+    JSON.stringify({ pluginTotal: casesPluginRoutes.length, casesPrefix: casesRoutes.length, unique: new Set(casesPluginRoutes).size }));
+  check('mount/no-tools-growth', '9 域插件池注册工具总量 363 / 唯一名 362（承接面自身零新模型工具）',
     externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((n) => n === 'evidence_list').length === 2, `total=${externalNames.length}`);
 }
 

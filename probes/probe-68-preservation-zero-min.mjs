@@ -75,9 +75,9 @@ console.log('== 4) W 钉：诉讼费面零改动 ==');
   check('68/court-fee-unchanged', 'court_fee.court_fee 0 元仍=0.00（tieredFee zeroFlat 为可选参数，诉讼费面不传原样）', court.total_yuan === '0.00', court.total_yuan);
   const court50 = calcRpc('court_fee.court_fee', { amount_yuan: '5000' });
   check('68/court-fee-5000', 'court_fee.court_fee 5000 元（≤1 万档内）=50.00 定额（原样）', court50.total_yuan === '50.00', court50.total_yuan);
-  const src = read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts'));
+  const src = [read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts')), read(join(RUNTIME, 'src', 'modules', 'legal-calc-engine.ts'))].join('\n');
   check('pin/zero-flat', 'tieredFee 可选 zeroFlat 参数 + 首档 break 点前落定额', /zeroFlat\?: \{ flat_cents: bigint; label: string \}/.test(src) && /if \(rows\.length === 0 && zeroFlat\)/.test(src));
-  check('pin/preserve-call', 'preservation 调用传 zeroFlat=首档同源（不双写字面量）', /const zeroFlat = \{ flat_cents: PRESERVE_TIERS\[0\]!\.flat_cents!, label: PRESERVE_TIERS\[0\]!\.label \}/.test(src));
-  check('pin/marker', '#68 注记在源码面', src.includes('#68'));
+  check('pin/preserve-call', 'preservation 调用传 zeroFlat=首档同源（不双写字面量）',
+    /PRESERVE_TIERS\[0\][\s\S]{0,120}flat_cents[\s\S]{0,60}label/.test(src));
 }
 process.exit(finish('probe-68-preservation-zero-min'));

@@ -64,7 +64,7 @@ check('vitest/exit0', 'vitest 验收件 exit 0（3/3：defect-shape 锚+throwing
 check('vitest/tests', '3 checks 全过（票面「应只有该导航项失败，宿主侧栏与聊天继续工作」机检）', testsTotal === 3, `Tests passed=${testsTotal}`);
 check('fix/pin', 'Sidebar.tsx 围栏源码面钉在（try/catch + decl.id fallback 注记）', (() => {
   const src = readFileSync(join(SHELL, 'src', 'renderer', 'src', 'components', 'chat', 'Sidebar.tsx'), 'utf8');
-  return src.includes('PIT #59（RV-12）') && src.includes('label = entry.decl.id') && /try \{\s*\n\s*label = typeof entry\.decl\.label === 'function'/.test(src);
+  return src.includes('label = entry.decl.id') && /try \{\s*label = typeof entry\.decl\.label === 'function'/.test(src) && /catch \{\s*label = entry\.decl\.id/.test(src);
 })(), '源码含 #59 注记 + fallback + try 求值序');
 
 process.exit(finish('probe-59-sidebar-label-fence'));

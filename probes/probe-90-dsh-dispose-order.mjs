@@ -74,7 +74,7 @@ console.log('== 2) W pins on host.ts ==');
   const src = read(join(RUNTIME, 'src', 'host', 'dsh', 'host.ts'));
   check('W/键序反转', 'disposeAll 对 shimDisposers 键序 [..keys].reverse() 迭代（跨插件逆序）',
     src.includes('[...this.shimDisposers.keys()].reverse()'));
-  check('W/列表内倒序在位', '插件内部注册逆序（i-- 循环）原样', /shimIds[\s\S]{0,200}i = list\.length - 1; i >= 0; i--/.test(src));
+  check('W/列表内倒序在位', '插件内部注册逆序（i-- 循环）原样', /\[\.\.\.this\.shimDisposers\.keys\(\)\]\.reverse\(\)[\s\S]{0,200}i = list\.length - 1; i >= 0; i--/.test(src));
 }
 
 // ---------------------------------------------------------------------------

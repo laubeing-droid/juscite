@@ -640,7 +640,8 @@ section('P14-W64', '定时任务文本建单入口（claw:task:create-from-text�
     assert.equal(restarted.job?.nextRunAt, dueAt, 'nextRunAt survives the restart');
 
     // ── 通道接线静态断言：ipc.ts 薄转发在位、channels.ts 通道已声明 ──
-    const ipcSource = readFileSync(join(rig.repo, 'shell-source/src/main/ipc.ts'), 'utf8');
+    const { readShellIpcSource } = await import('./absorb-rig.mjs');
+    const ipcSource = readShellIpcSource(rig.repo);
     assert.ok(ipcSource.includes("put('claw:task:create-from-text', (payload) => proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/jobs/prepare-from-text')(payload))"), 'ipc.ts registers the thin proxy for the dead channel');
     const channelsSource = readFileSync(join(rig.repo, 'shell-source/src/shared/channels.ts'), 'utf8');
     assert.ok(channelsSource.includes("'claw:task:create-from-text'"), 'channel stays declared in INVOKE_CHANNELS');

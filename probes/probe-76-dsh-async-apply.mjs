@@ -87,7 +87,7 @@ console.log('== 2) W pins on host.ts / registry.ts ==');
   check('W/startSync零残留', 'host.ts 零 startSync 调用（原生模块 startSync 调用面不受影响）', !hostSrc.includes('.startSync('));
   check('W/registry原样', "registry.startSync 的 Promise 拒收面原样（module_bad_decl 语义不动，非 DSH 面零回退）",
     registrySrc.includes('returned a promise from apply - startSync only supports synchronous modules'));
-  check('W/registry-await', 'registry.start 逐模块 await mod.apply 在位（收束的机制面）', /async start\(config[\s\S]*?await mod\.apply\(ctx, value/.test(registrySrc));
+  check('W/registry-await', 'registry.start 逐模块 await mod.apply 在位（收束的机制面）', /async start\(config[\s\S]*?await mod\.apply\((?:ctx|this\.buildContext\(id\)), value/.test(registrySrc));
 }
 
 // ---------------------------------------------------------------------------

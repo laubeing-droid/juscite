@@ -36,18 +36,24 @@ section('P10-W06', '本机服务面加固：IPC 发送方核验、HTTP 安全头
     const rawRequest = (port, bytes, timeoutMs = 45000) => new Promise((resolvePromise) => {
       const chunks = [];
       let settled = false;
+      let writeErr = null;
       const sock = net.connect(port, '127.0.0.1', () => { sock.write(bytes); });
       const finish = (note) => {
         if (settled) return;
         settled = true;
         clearTimeout(guard);
+        if (chunks.length === 0 && writeErr) chunks.push(Buffer.from('\0ERR:' + writeErr));
         sock.destroy();
         resolvePromise({ text: Buffer.concat(chunks).toString('latin1'), note });
       };
       const guard = setTimeout(() => finish('timeout'), timeoutMs);
       sock.on('data', (d) => chunks.push(d));
       sock.on('close', () => finish('closed'));
-      sock.on('error', (e) => { chunks.push(Buffer.from('\0ERR:' + e.code)); finish('error'); });
+      sock.on('error', (e) => {
+        writeErr = e.code || String(e);
+        if (e.code === 'EPIPE' || e.code === 'ECONNRESET') return;
+        finish('error');
+      });
     });
 
     // ---- A. sendJson 安全三头（A0663/G036）----
@@ -1730,7 +1736,8 @@ section('P10-W04', '案件隔离分析链：材料快照、无记忆无工具回
     const httpSource = readFileSync(join(repo, 'runtime', 'src', 'server', 'http-server.ts'), 'utf8');
     assert.ok(httpSource.includes('body?.memoryPolicy !== undefined ? { memoryPolicy: body.memoryPolicy }'),
       'http-server start-turn 未透传 memoryPolicy（源级核对）');
-    const turnManagerSource = readFileSync(join(repo, 'runtime', 'src', 'delegate', 'turn-manager.ts'), 'utf8');
+    const turnManagerSource = readFileSync(join(repo, 'runtime', 'src', 'delegate', 'turn-manager.ts'), 'utf8')
+      + '\n' + readFileSync(join(repo, 'runtime', 'src', 'delegate', 'turn-validation.ts'), 'utf8');
     assert.ok(turnManagerSource.includes("params.memoryPolicy !== undefined && params.memoryPolicy !== 'none'"), '回合门缺 memoryPolicy 校验');
     assert.ok((turnManagerSource.match(/memoryPolicy: (?:params|userItem)\.memoryPolicy/g) || []).length >= 3, 'memoryPolicy 透传/持久化/重放点不足');
 
@@ -2261,9 +2268,10 @@ section('P10-W07', '凭据、日志与出站痕迹：SettingsStore 明文回退�
     const runtimeBridge = readFileSync(join(repo, 'runtime', 'src', 'server', 'keychain-bridge.ts'), 'utf8');
     assert.ok(runtimeBridge.includes('has(name: string): Promise<boolean>'), 'R 桥 face 缺 has');
     assert.ok(runtimeBridge.includes("call('has', KEYCHAIN_KEY_PREFIX + name)"), 'R 桥 has 未转发');
-    const contextSource = readFileSync(join(repo, 'runtime', 'src', 'host', 'dsh', 'context.ts'), 'utf8');
+    const contextSource = readFileSync(join(repo, 'runtime', 'src', 'host', 'dsh', 'context.ts'), 'utf8')
+      + '\n' + readFileSync(join(repo, 'runtime', 'src', 'host', 'dsh', 'context-services.ts'), 'utf8');
     assert.ok(contextSource.includes('await bridge.has(key)'), 'DSH holder 未透传 has');
-    assert.ok(contextSource.includes('`plugins.${this.pluginId}.${name}`'), 'DSH holder 命名空间标记缺失');
+    assert.ok(/`plugins\.\$\{(?:this|b)\.pluginId\}\.\$\{name\}`/.test(contextSource), 'DSH holder 命名空间标记缺失');
     const mcpSource = readFileSync(join(repo, 'runtime', 'src', 'modules', 'mcp-center.ts'), 'utf8');
     assert.ok(mcpSource.includes('!(await secrets.has(pluginSecretKey(def.id, field.key)))'), 'readiness/install 存在性检查未改 has');
     assert.ok(mcpSource.includes('await keychain.has(pluginSecretKey(def.id, f.key))'), '插件视图存在性未改 has');
@@ -2560,7 +2568,8 @@ section('P10-W07', '凭据、日志与出站痕迹：SettingsStore 明文回退�
     const bearerRedacted = redactSecretText('Authorization: Bearer ' + KEY);
     assert.ok(!bearerRedacted.includes(KEY), '错误面凭据未脱敏（K0282）');
     assert.ok(bearerRedacted.includes('<redacted>'), '错误面凭据未脱敏标记（K0282）');
-    const updaterSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'updater.ts'), 'utf8');
+    const updaterSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'updater.ts'), 'utf8')
+      + '\n' + readFileSync(join(repo, 'shell-source', 'src', 'main', 'updater-policy.ts'), 'utf8');
     assert.ok(updaterSource.includes('/latest.json'), '更新面缺 latest.json（K0541）');
     assert.ok(!updaterSource.includes('userHash') && !updaterSource.includes('companyHash'), '更新请求出现遥测哈希（K0541）');
     // 供应商实际留存 = UNKNOWN：界/文案零「绝对零留存」宣称
@@ -4753,7 +4762,7 @@ section('P10-W206', 'intake document-text 单件文档车道：base64 4/3 膨胀
   const maxExtractBytes = Number(declared[1]) * 1024 * 1024;
   assert.equal(maxExtractBytes, 20 * 1024 * 1024, '解析层宣告门槛不再是 20MiB（#206 口径失配，需同步车道）');
   assert.ok(
-    intakeDocSource.includes('Math.ceil(MAX_EXTRACT_BYTES/3)*4'),
+    /Math\.ceil\(MAX_EXTRACT_BYTES\s*\/\s*3\)\s*\*\s*4/.test(intakeDocSource),
     'intake-document.js 入口 base64 接纳式（Math.ceil(MAX_EXTRACT_BYTES/3)*4）不在位'
   );
   const base64Accept = Math.ceil(maxExtractBytes / 3) * 4;

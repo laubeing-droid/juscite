@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureAbiCompatibleNode, makeChecks } from './rig.mjs';
+import { ensureAbiCompatibleNode, EXPECTED_MODULES, makeChecks } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -125,8 +125,9 @@ const toolErr = async (module, name, args) => {
 console.log('[p113] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', '当前14个源码包含 patent、memory；全部started/failed0/skipped0',
-    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', '9 域真池精确匹配（butler/cases/docs/flow/knowledge/legal/schedule-links/skills/workspace），全部 started / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/calc模块名', 'calc 能力归并至 juscite.bridge.juscite-legal 在 started',
     report.started.some((r) => r.module === CALC_MODULE),
@@ -135,15 +136,15 @@ console.log('[p113] M 挂载段');
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name).filter((n) => CALC_TOOLS.includes(n));
   check('M3/calc七工具', '#126/#144 原五工具及取号、催告，恰七件归属 juscite-legal',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 7, calcTools.sort().join(','));
-  check('M4/出线面', 'calc 七工具名称唯一，14 包共 363 个工具（P10-W04：workspace 9 只读闭集工具入池 +9；P02-W15：review_memo_status +1；P05-W50：legal_snapshot_import/regulatory_watch_run +2；P02-W51：template_preview/template_confirm +2；P06-W01：docs 矩阵抽取 matrix_extract_run/matrix_extract_status +2；P06-W02：docs 审查矩阵 matrix_review_create/matrix_review_read +2；P06-W52：docs 电子表格 generate_excel +1；P13-W153：docs 任务级模型偏好 review_model_preference +1；P06-W51：docs 矩阵内容层 cite_table_cells +1；P06-W03：docs 矩阵生成/聊天 read_table_cells +1；P02-W58：无新模型工具；P10-W08：docs 脱敏副本预览/应用与 PDF 大纲 +3；P06-W06：docs 抽取 extract_run_start/extract_run_status +2 及本轮收官全池合计 363）',
+  check('M4/出线面', 'calc 七工具名称唯一，9 域真池共 363 个工具（362 唯一名 + workspace/docs 双端登记 evidence_list；合并后能力零丢失）',
     [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action', 'intake_plan_step','browser_act','browser_status','viz_run','viz_status','agent_current_case_retrieval','wiki_group','knowledge_source_retry','research_status','knowledge_research_start','knowledge_research_status','knowledge_research_cancel','knowledge_research_resume','interview_definitions','interview_start','interview_answer','interview_action','interview_back','interview_suggest','evidence_workbench_read','evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert','workspace_browser_open','workspace_browser_snapshot','workspace_browser_read','workspace_browser_act','workspace_image_read','workspace_image_list','workspace_image_generate','workspace_image_chroma_key','investigation_start','investigation_continue','investigation_cancel','investigation_source','review_memo_status','legal_snapshot_import','regulatory_watch_run','template_preview','template_confirm','matrix_extract_run','matrix_extract_status','matrix_review_create','matrix_review_read','generate_excel','review_model_preference','cite_table_cells','read_table_cells','docx_redact_preview','docx_redact_apply','pdf_outline','extract_run_start','extract_run_status'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 363 && new Set(externalNames).size === 362 && externalNames.filter((name) => name === 'evidence_list').length === 2,
     `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 2568 个入口（含 P10-W02、P10-W04、P02-W15、P05-W50、P01-W04、P02-W04、P03-W06、P02-W51、P07-W02、P13-W152、P13-W154、P06-W01、P06-W02、P06-W52、P13-W153、P06-W51、P06-W03、P02-W58、P10-W08、P06-W06 及全池收官合计 2568），calc 69 条（含原 15 条、财务 25 条、报价 3 条及后续收付款/税票/提成扩容）逐项核对',
-    host.connectionFetchRoutesList().length === 2568 &&
+  check('M6/计算HTTP面', '9 域真池 2569 个入口（含 viz/client-bundle 懒加载路由），calc 69 条（含原 15 条、财务 25 条、报价 3 条及后续收付款/税票/提成扩容）逐项核对',
+    host.connectionFetchRoutesList().length === 2569 &&
     [["docx/redact-preview","POST"],["docx/redact-apply","POST"],["annotations/outline-ingest","POST"],["matrix/runs","GET,HEAD,POST"],["matrix/runs/item","GET,HEAD"],["matrix/runs/cancel","POST"],["matrix/steps/retry","POST"],["ai/preferences","GET,HEAD,POST"],["matrix/uploads/original","GET,HEAD"],["matrix/uploads/preview","POST"],["matrix/reviews","GET,HEAD,POST"],["matrix/reviews/item","GET,HEAD"],["matrix/reviews/update","POST"],["matrix/reviews/delete","POST"],["matrix/columns/import-workflow","POST"],["xlsx/generate","POST"],["matrix/columns/draft-prompt","GET,HEAD,POST"],["matrix/reviews/export","POST"],["matrix/reviews/generate","POST"],["matrix/reviews/generate/stop","POST"],["matrix/cells/clear","POST"],["matrix/cells/regenerate","POST"],["matrix/chats","GET,HEAD,POST"],["matrix/chats/messages","GET,HEAD"],["research-export-word","POST"],["report-templates","GET,HEAD"],["report-templates/export","POST"],["case-review/draft","POST"],["extracts/fieldsets","GET,HEAD,POST"],["extracts/runs","GET,HEAD,POST"],["extracts/runs/item","GET,HEAD"],["extracts/runs/clone","POST"],["extracts/runs/cancel","POST"],["extracts/runs/resume","POST"],["extracts/cells/review","POST"],["extracts/cells/manual","POST"],["extracts/cells/retry","POST"]].every(([path,methods])=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path)
       return routes.length===1 && routes[0].methods.join(',')===methods

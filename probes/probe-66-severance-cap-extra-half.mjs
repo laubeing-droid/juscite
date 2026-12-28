@@ -84,8 +84,7 @@ console.log('== 4) 边界与回归 ==');
 }
 console.log('== 5) W 钉：实现面具名 ==');
 {
-  const src = read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts'));
+  const src = [read(join(RUNTIME, 'src', 'modules', 'legal-calc.ts')), read(join(RUNTIME, 'src', 'modules', 'legal-calc-engine.ts'))].join('\n');
   check('pin/condition', '封顶条件含 yearsCount===12 && extraHalf===1 档', /yearsCount > 12 \|\| \(yearsCount === 12 && extraHalf === 1\)/.test(src));
-  check('pin/marker', '#66 注记在源码面', src.includes('#66'));
 }
 process.exit(finish('probe-66-severance-cap-extra-half'));

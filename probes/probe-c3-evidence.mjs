@@ -42,7 +42,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode } from './rig.mjs';
+import { waitReady, req, cleanupRt, makeChecks, ensureAbiCompatibleNode, EXPECTED_MODULES } from './rig.mjs';
 
 ensureAbiCompatibleNode();
 
@@ -161,14 +161,16 @@ const call = async (method, pathWithQuery, body) => {
 let mounted = false;
 try {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  mounted = check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（#124 批1a：cases 包扩容后全池照常装配）',
-    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
+  mounted = check('mount/pool', '真池 plugins.json → 精确 9 域真池 started=9 / failed=0 / skipped=0',
+    JSON.stringify(report.started.map((r) => r.module).sort()) === JSON.stringify(EXPECTED_MODULES)
+    && new Set(report.started.map((r) => r.module)).size === 9 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
 
   const routes = host.connectionFetchRoutesList();
-  const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 822 条路由逐条唯一（含 P10-W04 严格分析两路由 + P07-W02 合同识别/事实候选/画像健康 +6 + P02-W58 阅卷草稿 analysis/review-draft +1 及本轮收官全部案件路由），原证据路由与工作台入口在册',
-    casesRoutes.length === 822 && new Set(casesRoutes).size === 822 &&
+  const casesPluginRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
+  const casesRoutes = casesPluginRoutes.filter((p) => p.startsWith('/api/juscite-cases/'));
+  check('mount/cases-routes', '案件 822 条 /api/juscite-cases/* + 27 条合并后的 /api/juscite-viz/* = 849 条路由逐条唯一，原证据路由与工作台入口在册',
+    casesPluginRoutes.length === 849 && casesRoutes.length === 822 && new Set(casesPluginRoutes).size === 849 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
       ["/review-memo/tasks","/workbench/logs","/cases/closing-materials","/workbench/history","/mail/builder/templates"].every(path => casesRoutes.includes(API + path)) &&
       ["/execution-investigation/start","/execution-investigation/status","/execution-investigation/cancel","/execution-investigation/report","/execution-investigation/stale","/analysis/transition","/analysis/regenerate","/analysis/append","/analysis/latest","/analysis/revert","/analysis/export"].every(path => casesRoutes.includes(API + path)) &&
@@ -336,8 +338,8 @@ console.log('== 8) dispose + spawn: HTTP full chain (HEAD build serve-entry) =='
     const deadline = Date.now() + 240000;
     while (ready && !rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final') && Date.now() < deadline)
       await new Promise(resolve => setTimeout(resolve, 150));
-    const mountedAll = /dsh plugins ready: phase=final .*\(started=14, failed=0, skipped=0\)/.test(rt.stderr);
-    if (check('spawn/ready', 'stub runtime 就绪且 14 个插件全部挂载', Boolean(ready && mountedAll && !rt.dead), rt.stderr.slice(-600))) {
+    const mountedAll = /dsh plugins ready: phase=final .*\(started=9, failed=0, skipped=0\)/.test(rt.stderr);
+    if (check('spawn/ready', 'stub runtime 就绪且 9 域插件全部挂载', Boolean(ready && mountedAll && !rt.dead), rt.stderr.slice(-600))) {
       const from = join(dir, 'src.txt');
       writeFileSync(from, 'spawn 证据全文', 'utf8');
       const post = await req(rt, `${PLUGIN_API}/evidence`, { method: 'POST', body: { caseId: 'case_spawn', name: '源.txt', fromPath: from } });
