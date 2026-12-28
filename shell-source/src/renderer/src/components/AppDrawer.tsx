@@ -109,7 +109,7 @@ export function AppDrawer({ open, entries, onClose, onOpenPluginPage }: { open: 
   ]
 
   return (
-    <div className="ds-no-drag absolute inset-y-0 left-0 z-40 flex w-[32rem] max-w-[calc(100vw-48px)] flex-col border-r border-ds-border bg-ds-sidebar shadow-[0_4px_6px_-1px_rgb(0_0_0/10%),0_2px_4px_-2px_rgb(0_0_0/10%)]" role="dialog" aria-label={t('railApps')} data-u6-app-drawer="true" onKeyDown={onKeyDown}>
+    <div className="ds-no-drag absolute inset-y-0 left-[48px] z-40 flex w-[32rem] max-w-[calc(100vw-96px)] flex-col border-r border-ds-border bg-ds-sidebar shadow-[0_4px_6px_-1px_rgb(0_0_0/10%),0_2px_4px_-2px_rgb(0_0_0/10%)]" role="dialog" aria-label={t('railApps')} data-u6-app-drawer="true" onKeyDown={onKeyDown}>
       <div className="flex items-center gap-2 border-b border-ds-border-muted px-3 py-2.5">
         <Search className="h-4 w-4 shrink-0 text-ds-faint" strokeWidth={1.8} />
         <input ref={inputRef} value={query} onChange={(e) => { setQuery(e.target.value); setActiveIndex(0) }} placeholder={t('appDrawerSearch')} aria-label={t('appDrawerSearch')} className="h-9 min-w-0 flex-1 bg-transparent text-[14px] text-ds-ink outline-none placeholder:text-ds-faint" />
