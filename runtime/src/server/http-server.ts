@@ -132,7 +132,7 @@ async function dispatchAuthorized(ctx: RuntimeContext, router: Router, req: Inco
     if (!isAuthorized(ctx, req.headers)) { sendJson(res, 401, { code: 'unauthorized', message: 'bearer token required' }); return; }
     const resolved = router.resolve(req.method ?? 'GET', url.pathname);
     if (resolved === null) { sendJson(res, 404, { code: 'not_found', message: `未注册的请求：${req.method ?? 'GET'} ${url.pathname}` }); return; }
-    if (resolved === 'method_mismatch') { sendJson(res, 400, { code: 'validation_error', message: 'method not allowed for this route' }); return; }
+    if (resolved === 'method_mismatch') { sendJson(res, 405, { code: 'method_not_allowed', message: 'method not allowed for this route' }); return; }
     const contentType = String(req.headers['content-type'] ?? '');
     const narrowPolicy = narrowBodyPolicy(ctx, req.method ?? 'GET', url.pathname);
     let body: unknown;

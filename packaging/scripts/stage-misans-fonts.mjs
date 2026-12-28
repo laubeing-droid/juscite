@@ -22,7 +22,8 @@ for (const asset of lock.assets) {
     const archive = join(cache, asset.archive);
     if (!existsSync(archive)) download(asset.source, archive);
     if (sha(archive) !== asset.archiveSha256) throw new Error('font_archive_changed: ' + asset.archive);
-    run('C:/Program Files/7-Zip/7z.exe', ['e', archive, '-r', asset.file, '-o' + target, '-y']);
+    const sevenZip = process.env.JUSCITE_7Z || (existsSync('C:/Program Files/7-Zip/7z.exe') ? 'C:/Program Files/7-Zip/7z.exe' : '7z');
+    run(sevenZip, ['e', archive, '-r', asset.file, '-o' + target, '-y']);
   }
   if (sha(file) !== asset.sha256) throw new Error('font_bytes_changed: ' + asset.file);
 }

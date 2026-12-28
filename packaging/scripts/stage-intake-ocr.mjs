@@ -12,7 +12,7 @@ const cache=resolve(process.argv[2]||join(repo,'probes/out/ocr142-assets'))
 const target=resolve(process.argv[3]||join(repo,'packaging/assets-src/office-runtime/tesseract'))
 const python=join(dirname(target),'python','python.exe'),site=join(dirname(python),'Lib','site-packages')
 if(!existsSync(python)||!existsSync(site))throw Error('OCR target has no adjacent Office Python: '+python)
-const sevenZip='C:/Program Files/7-Zip/7z.exe'
+const sevenZip=process.env.JUSCITE_7Z||(existsSync('C:/Program Files/7-Zip/7z.exe')?'C:/Program Files/7-Zip/7z.exe':'7z')
 const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex')
 function run(command,args){const result=spawnSync(command,args,{windowsHide:true,encoding:'utf8'});if(result.error)throw result.error;if(result.status!==0)throw Error(command+' exited '+result.status+': '+result.stderr)}
 const wheels=lock.wheels.map(wheel=>{

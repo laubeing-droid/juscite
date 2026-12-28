@@ -12,7 +12,6 @@ const GUIDE_DISMISS_KEY = 'juscite:onboarding-guide'
 const GUIDE_ROWS = [
   { id: 'model', title: '接入模型', capability: 'model', hint: '模型接入在本机应用「设置」内（左侧活动栏 → 设置）；未接入时本地文档读写照常。' },
   { id: 'ocr', title: '本机 OCR', capability: 'ocr', target: 'case-intake', action: '去录入建档' },
-  { id: 'editor', title: '文书编辑器', capability: 'editor', target: 'docs-writing', action: '去文书起草' },
 ]
 const onboardingRequest = (tail, body) => apiRequest('/v1/juscite.onboarding.checklist' + tail, body, '引导清单操作未完成')
 const composerRequest = (path, body) => homeRequest('juscite-workspace/' + path, body)

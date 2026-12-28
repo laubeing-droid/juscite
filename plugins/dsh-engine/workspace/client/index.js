@@ -14241,8 +14241,7 @@ function MaterialReaderPanel(props = {}) {
 var GUIDE_DISMISS_KEY = "juscite:onboarding-guide";
 var GUIDE_ROWS = [
   { id: "model", title: "\u63A5\u5165\u6A21\u578B", capability: "model", hint: "\u6A21\u578B\u63A5\u5165\u5728\u672C\u673A\u5E94\u7528\u300C\u8BBE\u7F6E\u300D\u5185\uFF08\u5DE6\u4FA7\u6D3B\u52A8\u680F \u2192 \u8BBE\u7F6E\uFF09\uFF1B\u672A\u63A5\u5165\u65F6\u672C\u5730\u6587\u6863\u8BFB\u5199\u7167\u5E38\u3002" },
-  { id: "ocr", title: "\u672C\u673A OCR", capability: "ocr", target: "case-intake", action: "\u53BB\u5F55\u5165\u5EFA\u6863" },
-  { id: "editor", title: "\u6587\u4E66\u7F16\u8F91\u5668", capability: "editor", target: "docs-writing", action: "\u53BB\u6587\u4E66\u8D77\u8349" }
+  { id: "ocr", title: "\u672C\u673A OCR", capability: "ocr", target: "case-intake", action: "\u53BB\u5F55\u5165\u5EFA\u6863" }
 ];
 var onboardingRequest = (tail, body) => apiRequest("/v1/juscite.onboarding.checklist" + tail, body, "\u5F15\u5BFC\u6E05\u5355\u64CD\u4F5C\u672A\u5B8C\u6210");
 var composerRequest = (path, body) => homeRequest("juscite-workspace/" + path, body);

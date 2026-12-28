@@ -22,7 +22,8 @@ if (!existsSync(join(donor, 'node.exe')) || !existsSync(join(donor, 'LICENSE')))
   if (!existsSync(archive)) run('curl.exe', ['--retry', '3', '--retry-all-errors', '--fail', '--silent', '--show-error', '--max-time', '120', '--output', archive, lock.source]);
   if (sha(archive) !== lock.archiveSha256) throw new Error('node_runtime_archive_mismatch');
   const extracted = join(cache, 'extracted');
-  run('C:/Program Files/7-Zip/7z.exe', ['x', archive, name + '/node.exe', name + '/LICENSE', '-o' + extracted, '-y']);
+  const sevenZip = process.env.JUSCITE_7Z || (existsSync('C:/Program Files/7-Zip/7z.exe') ? 'C:/Program Files/7-Zip/7z.exe' : '7z');
+  run(sevenZip, ['x', archive, name + '/node.exe', name + '/LICENSE', '-o' + extracted, '-y']);
   mkdirSync(donor, { recursive: true });
   for (const file of ['node.exe', 'LICENSE']) copyFileSync(join(extracted, name, file), join(donor, file));
 }

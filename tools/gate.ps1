@@ -53,7 +53,7 @@ $asarSrcDist = Join-Path $repoRoot 'packaging\out\asar-src\juscite\dist'
 $asarSrc     = Join-Path $repoRoot 'packaging\out\asar-src'
 $repackDir   = Join-Path $repoRoot 'packaging\repack'
 $ebCli       = Join-Path $wsRoot '.tools\node_modules\electron-builder\cli.js'
-$sevenZip    = 'C:\Program Files\7-Zip\7z.exe'
+$sevenZip    = if ($env:JUSCITE_7Z) { $env:JUSCITE_7Z } elseif (Get-Command 7z -ErrorAction SilentlyContinue) { (Get-Command 7z).Source } else { 'C:\Program Files\7-Zip\7z.exe' }
 $verifyPs1   = Join-Path $toolRoot 'verify.ps1'
 $artifacts   = @('Juscite-Setup-0.9.0-x64.exe', 'Juscite-0.9.0-win-x64.zip')
 

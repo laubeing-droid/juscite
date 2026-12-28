@@ -47,9 +47,10 @@ export function createConfigOwners(appRoot: string, runtimeDataDir: string) {
     bundledPath: app.isPackaged ? join(appRoot, 'juscite', 'plugins', 'dsh-engine', 'plugins.json') : join(appRoot, '..', 'plugins', 'dsh-engine', 'plugins.json'),
     overridePath: process.env.JUSCITE_PLUGINS_MANIFEST
   });
+  const nodeBin = process.platform === 'win32' ? 'node.exe' : 'node';
   const privateNodeExecutable = app.isPackaged
-    ? join(process.resourcesPath, 'node-runtime', 'node.exe')
-    : join(appRoot, '..', 'vendor', 'node-runtime', 'node.exe');
+    ? join(process.resourcesPath, 'node-runtime', nodeBin)
+    : join(appRoot, '..', 'vendor', 'node-runtime', nodeBin);
   const anonymizerConfiguration = new AnonymizerConfigurationOwner({
     manifest: pluginConfiguration,
     dataDir: runtimeDataDir,
@@ -242,10 +243,11 @@ export function schedulePostBootRuntimeChecks(deps: {
     }).catch((error) => {
       deps.logs.append({ category: 'runtime', message: `data-plane check failed: ${error instanceof Error ? error.message : String(error)}` });
     });
+    const retryDelaysMs = [2_000, 4_000, 8_000, 12_000, 15_000, 19_000];
     const runImport = (attempt: number): void => {
       void deps.importTemplatesOnce(deps.runtime, deps.templates, (message) => deps.logs.append({ category: 'templates', message })).then((report) => {
         if (!report.ran) {
-          if (attempt === 0) setTimeout(() => runImport(1), 4_000);
+          if (attempt < retryDelaysMs.length) setTimeout(() => runImport(attempt + 1), retryDelaysMs[attempt]);
           else deps.logs.append({ category: 'templates', message: '模板导入未执行（docs 库不可达；下次启动重试）' });
           return;
         }
