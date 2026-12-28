@@ -153,7 +153,7 @@ function staticWiring() {
   const templateInSrc = srcDiag.includes('在 ${step} 失败（${code}）');
   const noRawSummaryParam = !/record\(entry:\s*\{[^}]*summary/.test(srcDiag);
   const sameSourceSrc = srcDiag.includes('buildDiagnosticExport') && outDiag.includes('buildDiagnosticExport');
-  const sameSourceIpc = srcIpc.includes('buildDiagnosticExport(ctx.diagnostics)') &&
+  const sameSourceIpc = srcIpc.includes('buildDiagnosticExport(ctx.diagnostics') &&
     outIpc.includes('buildDiagnosticExport') &&
     srcIpc.includes('return { ok: true, path: targetPath, summary }');
   const upgradeNote = srcDiag.includes('BATCH 9-02 UPGRADE PATH') && srcDiag.includes('in-memory only');

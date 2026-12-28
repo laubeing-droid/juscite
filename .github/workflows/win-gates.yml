@@ -212,27 +212,31 @@ jobs:
           Write-Host ("NSIS installer: {0} ({1:N0} B / {2:N1} MiB)" -f $setup, $setupBytes, ($setupBytes / 1MB))
           $dir = Join-Path $env:RUNNER_TEMP 'juscite-installed'
           if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force $dir }
-          function Install-Silent {
-            $p = Start-Process -FilePath $setup -ArgumentList "/S /D=$dir" -PassThru -Wait
-            return $p.ExitCode
-          }
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          $code = Install-Silent
           $exe = Join-Path $dir 'Juscite.exe'
+          $i1 = Invoke-InstallerStep 'nsis silent install' $setup "/S /D=$dir" 900
           $payload = @($exe, (Join-Path $dir 'resources\app.asar'), (Join-Path $dir 'Uninstall Juscite.exe'))
           $missing = @($payload | Where-Object { -not (Test-Path -LiteralPath $_) })
-          Add-CiResult 'nsis silent install' $(if ($code -eq 0 -and $missing.Count -eq 0) { 'PASS' } else { 'FAIL' }) $sw.Elapsed.TotalSeconds "exit=$code missing=$($missing -join ',')"
+          Add-CiResult 'nsis silent install' $(if (-not $i1.TimedOut -and $i1.ExitCode -eq 0 -and $missing.Count -eq 0) { 'PASS' } else { 'FAIL' }) $i1.Seconds "exit=$($i1.ExitCode) timeout=$($i1.TimedOut) missing=$($missing -join ',') active=$($i1.Active)"
           if (-not (Test-Path -LiteralPath $exe)) { Skip-Gate 'nsis installed cold-start' 'install produced no exe'; Skip-Gate 'nsis overwrite-upgrade + cold-start' 'install produced no exe'; Skip-Gate 'nsis silent uninstall' 'install produced no exe'; exit 0 }
           $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-1')
           Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
+          # Ensure no stray Juscite/child process holds file locks before overwrite-upgrade.
+          & taskkill.exe /IM Juscite.exe /T /F 2>&1 | Out-Null
+          Start-Sleep -Seconds 3
           # Same-version overwrite install over an existing install (true N-1 -> N upgrade is NOT_RUN: no previous release installer exists).
-          $code2 = Install-Silent
-          $r2 = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-2')
-          Add-CiResult 'nsis overwrite-upgrade + cold-start' $(if ($code2 -eq 0 -and $r2.Ok) { 'PASS' } else { 'FAIL' }) 0 "install_exit=$code2 alive=$($r2.Alive) owner=$($r2.Owner) appdataLeak=$($r2.AppdataLeak.Count)"
+          $i2 = Invoke-InstallerStep 'nsis overwrite-upgrade' $setup "/S /D=$dir" 900
+          if ($i2.TimedOut) {
+            Add-CiResult 'nsis overwrite-upgrade + cold-start' 'FAIL' $i2.Seconds "install_timeout active=$($i2.Active)"
+          } else {
+            $r2 = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-2')
+            Add-CiResult 'nsis overwrite-upgrade + cold-start' $(if ($i2.ExitCode -eq 0 -and $r2.Ok) { 'PASS' } else { 'FAIL' }) $i2.Seconds "install_exit=$($i2.ExitCode) alive=$($r2.Alive) owner=$($r2.Owner) appdataLeak=$($r2.AppdataLeak.Count)"
+          }
           Skip-Gate 'nsis true N-1 to N upgrade' 'no previous released installer available to install first'
-          $u = Start-Process -FilePath (Join-Path $dir 'Uninstall Juscite.exe') -ArgumentList '/S' -PassThru -Wait
+          & taskkill.exe /IM Juscite.exe /T /F 2>&1 | Out-Null
+          Start-Sleep -Seconds 3
+          $u = Invoke-InstallerStep 'nsis silent uninstall' (Join-Path $dir 'Uninstall Juscite.exe') "/S _?=$dir" 300
           Start-Sleep -Seconds 5
-          Add-CiResult 'nsis silent uninstall' $(if ($u.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) 0 "exit=$($u.ExitCode) exeLeft=$(Test-Path -LiteralPath $exe)"
+          Add-CiResult 'nsis silent uninstall' $(if (-not $u.TimedOut -and $u.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) $u.Seconds "exit=$($u.ExitCode) timeout=$($u.TimedOut) exeLeft=$(Test-Path -LiteralPath $exe) active=$($u.Active)"
 
       - name: Verdict
         if: always()

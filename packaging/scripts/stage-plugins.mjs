@@ -238,6 +238,14 @@ export async function stagePlugins({pluginsRoot,outDir,stageSandbox}){
       const dst=join(fresh,plugin)
       await pack(plugin,join(pluginsRoot,plugin),dst,scratch)
       if(plugin==='workspace')stageSandbox?.(join(dst,'vendor/native'))
+      if(plugin==='docs'){
+        // Static editor vendor bundles are copied into out/renderer/dsh/docs at build time;
+        // omit the duplicate ~287 MB copy from the plugin stage to keep the NSIS payload lean.
+        for(const sub of ['onlyoffice','docxodus','office-pdf']){
+          const dup=join(dst,'client','vendor',sub)
+          if(existsSync(dup))rmSync(dup,{recursive:true,force:true})
+        }
+      }
       const entries=inventory(dst)
       result.push({plugin,files:entries.size,bytes:Array.from(entries.values()).reduce((a,b)=>a+b,0)})
     }

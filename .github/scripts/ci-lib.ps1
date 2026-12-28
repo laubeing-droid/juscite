@@ -135,3 +135,19 @@ function Test-ColdStart([string]$Exe, [string]$DataRoot, [int]$WaitSec = 40) {
     Ok = ($alive -and (Test-Path -LiteralPath $owner) -and ($leaked.Count -eq 0) -and ($stderr -notmatch 'Cannot find module'))
   }
 }
+
+# Run an NSIS installer/uninstaller with a hard timeout and diagnostic capture on hang.
+function Invoke-InstallerStep([string]$Label, [string]$Exe, [string]$Arguments, [int]$TimeoutSec = 600) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru
+  $finished = $p.WaitForExit($TimeoutSec * 1000)
+  $sw.Stop()
+  if (-not $finished) {
+    $procs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Juscite|Uninstall|Un_' } | ForEach-Object { "$($_.Name)($($_.Id))" })
+    Write-Host ("TIMEOUT {0} after {1}s; active={2}" -f $Label, [math]::Round($sw.Elapsed.TotalSeconds, 1), ($procs -join ','))
+    & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null
+    return @{ TimedOut = $true; ExitCode = -1; Seconds = $sw.Elapsed.TotalSeconds; Active = ($procs -join ',') }
+  }
+  $p.WaitForExit()
+  return @{ TimedOut = $false; ExitCode = $p.ExitCode; Seconds = $sw.Elapsed.TotalSeconds; Active = '' }
+}
