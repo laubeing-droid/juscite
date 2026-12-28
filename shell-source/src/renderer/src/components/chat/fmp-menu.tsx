@@ -143,7 +143,7 @@ export function useFloatingPickerState(input: PickerStateInput) {
   const displayModel = resolveComposerDisplayModel(composerModel, composerPickList, composerModelGroups)
   const unavailable = Boolean(currentModel) && composerModel !== 'auto'
     && !providerMenuGroups.some((g) => (!composerProviderId || g.providerId === composerProviderId) && g.modelIds.includes(currentModel))
-  const modelLabel = unavailable ? `${displayModel}（已失效，请重选）` : fullModelLabel(displayModel, t('autoLabel'))
+  const modelLabel = providerMenuGroups.length === 0 ? '未配置模型' : unavailable ? `${displayModel}（已失效，请重选）` : fullModelLabel(displayModel, t('autoLabel'))
   const currentBrand = brandForModel(displayModel, composerModelGroups)
   const selectedProviderId = composerProviderId || providerMenuGroups.find((g) => g.modelIds.includes(currentModel))?.providerId || null
 
