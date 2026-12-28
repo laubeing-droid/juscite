@@ -1,0 +1,231 @@
+name: Windows Gates
+
+# Native Windows gates that cannot run on Linux: Windows-only probes, Electron UI probes,
+# the packaging chain (tools/gate.ps1), verify.ps1, packaged cold-start, and NSIS
+# install / overwrite-upgrade / uninstall. Each gate records PASS / FAIL / ENV_LIMIT /
+# NOT_RUN into ci-logs/results.tsv (see .github/scripts/ci-lib.ps1); the job fails only
+# on FAIL. No secrets and no tokens are used.
+#
+#   gh workflow run win-gates.yml --ref main -f tier=all
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Which job(s) to run
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - probes
+          - package
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probes:
+    name: Windows probes and UI
+    if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'probes'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: ./.github/actions/win-setup
+        with:
+          with-playwright: 'true'
+
+      - name: Core and Windows-native probes
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          foreach ($d in @('.github', 'runtime/src', 'shell-source/src')) {
+            Invoke-NodeGate "brand-scan $d" @('tools/brand-scan.mjs', '--dir', $d) 10
+          }
+          Invoke-NodeGate 'publish-guard selftest' @('tools/publish-guard.mjs', '--selftest') 10
+          Invoke-NodeGate 'publish-guard tree HEAD' @('tools/publish-guard.mjs', '--tree', 'HEAD') 10
+          Invoke-NodeGate 'absorb PREP' @('probes/absorb-run.mjs', 'PREP') 15
+          Invoke-NodeGate 'probe-d1-contract-table' @('probes/probe-d1-contract-table.mjs') 10
+          Invoke-NodeGate 'probe-host-route-table' @('probes/probe-host-route-table.mjs') 15
+          Invoke-NodeGate 'probe-d1-stack-lock' @('probes/probe-d1-stack-lock.mjs') 10
+          Invoke-NodeGate 'probe-56 NTFS realpath boundary' @('probes/probe-56-resolve-inside-realpath.mjs') 10
+          foreach ($s in @('P13-W183', 'P13-W184', 'P13-W192', 'P13-W193', 'P13-W92')) {
+            Invoke-NodeGate "absorb $s" @('probes/absorb-run.mjs', $s.Split('-')[0], $s) 20
+          }
+          Invoke-NodeGate 'absorb P07-W210' @('probes/absorb-run.mjs', 'P07', 'P07-W210') 20
+          Invoke-NodeGate 'absorb P11-W203' @('probes/absorb-run.mjs', 'P11', 'P11-W203') 20
+          Invoke-NodeGate 'absorb P08-W05' @('probes/absorb-run.mjs', 'P08', 'P08-W05') 20
+          foreach ($p in @('probe-58-updater-stream-error', 'probe-81-gui-update-contract', 'probe-85-updater-backpressure')) {
+            Invoke-NodeGate $p @("probes/$p.mjs") 15
+          }
+          Invoke-NodeGate 'gates-five (b9=skip)' @('tools/gates-five.mjs') 30
+          Invoke-NodeGate 'b9-consistency FULL (as-is)' @('probes/probe-b9-consistency.mjs') 15 'ENOENT[^\r\n]*docs[\\/]internal'
+          Invoke-NodeGate 'probe-b0r7-smoke (Electron shell smoke)' @('probes/probe-b0r7-smoke.mjs') 20
+
+      - name: Electron UI probes (Playwright over CDP)
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          foreach ($p in @(
+            'probe-210-sidebar-squeeze', 'probe-b6-g6-rich-copy', 'probe-131-patent-ui', 'probe-137-gateway-ui',
+            'probe-136-access-ui', 'probe-138-profile-ui', 'probe-144-calculator-ui', 'probe-144-finance-ui',
+            'probe-167-case-ui', 'probe-128-viz-ui', 'probe-b4-ui-slots', 'probe-b14-knowledge-client', 'probe-b6-02-diagnostics'
+          )) {
+            Invoke-NodeGate $p @("probes/$p.mjs") 15
+          }
+
+      - name: Verdict
+        if: always()
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Write-CiSummary 'Windows probes and UI'
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-gates-probes-logs-${{ github.run_id }}
+          path: ci-logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  package:
+    name: Windows packaging, install and cold start
+    if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'package'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: ./.github/actions/win-setup
+
+      - name: Bootstrap cold packaging tree
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = (Get-Location).Path
+          $lock = Get-Content -Raw -Encoding UTF8 tools/stack-lock.json | ConvertFrom-Json
+          $asarSrc = Join-Path $repo 'packaging\out\asar-src'
+          $appRes = Join-Path $repo 'packaging\out\app-dir\resources'
+          $b0r2 = Join-Path $repo 'packaging\out\b0r2-assets'
+          New-Item -ItemType Directory -Force -Path $asarSrc, $appRes, $b0r2, (Join-Path $repo 'packaging\out\dist') | Out-Null
+          $pkg = [ordered]@{ name = 'juscite'; version = [string]$lock.product.deliveredPackage; private = $true; author = 'laubeing-droid'; main = './out/main/index.js'; dependencies = @{} }
+          ($pkg | ConvertTo-Json -Depth 4) | Set-Content -Encoding UTF8 (Join-Path $asarSrc 'package.json')
+          $tray = Join-Path $b0r2 'juscite-mark-bw-1024.png'
+          if (-not (Test-Path -LiteralPath $tray)) { Copy-Item -LiteralPath (Join-Path $repo 'shell-source\src\asset\img\juscite.png') -Destination $tray -Force }
+          $yml = Join-Path $appRes 'app-update.yml'
+          if (-not (Test-Path -LiteralPath $yml)) {
+            @('provider: generic', 'url: https://example.invalid/updates', 'updaterCacheDirName: juscite-updater') | Set-Content -Encoding UTF8 $yml
+          }
+          Write-Host 'cold packaging tree bootstrapped'
+
+      - name: Packaging chain (tools/gate.ps1 -Steps all) and verify.ps1
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          $ps = 'powershell.exe'
+          $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
+          $ok = Invoke-Gate -Name 'gate.ps1 -Steps all' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'all')) -TimeoutMin 75
+          if (-not $ok) {
+            foreach ($n in @('verify.ps1 baseline', 'verify.ps1 regenerated self-check')) { Skip-Gate $n 'prerequisite gate.ps1 -Steps all failed' }
+          } else {
+            # Baseline = committed integrity-hashes.txt (author build). A rebuilt tree is expected to drift; reported as-is.
+            Invoke-Gate -Name 'verify.ps1 baseline' -Exe $ps -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
+            $hashFile = 'tools/integrity-hashes.txt'
+            Invoke-Gate -Name 'verify.ps1 -RegenerateHashes' -Exe $ps -ArgList ($base + @('tools\verify.ps1', '-RegenerateHashes')) -TimeoutMin 20 | Out-Null
+            New-Item -ItemType Directory -Force -Path ci-logs/regenerated | Out-Null
+            Copy-Item -LiteralPath $hashFile -Destination ci-logs/regenerated/integrity-hashes.regenerated.txt -Force
+            Invoke-Gate -Name 'verify.ps1 regenerated self-check' -Exe $ps -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
+            # Never commit regenerated hashes or re-anchored artifact digests: restore tracked files.
+            & git checkout -- tools/integrity-hashes.txt tools/verify.ps1
+          }
+
+      - name: Packaged cold start x3 (#191 zero %APPDATA% writes)
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          $exe = 'packaging\out\app-dir\Juscite.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            1..3 | ForEach-Object { Skip-Gate "cold-start app-dir run $_" 'packaging/out/app-dir/Juscite.exe not built' }
+            exit 0
+          }
+          $exe = (Resolve-Path $exe).Path
+          1..3 | ForEach-Object {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP "cold-$_")
+            $detail = "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count) exitedEarly=$($r.ExitedEarly)"
+            ("--- stderr ---`n" + $r.Stderr + "`n--- stdout ---`n" + $r.Stdout) | Set-Content -Encoding UTF8 "ci-logs/cold-start-$_.log"
+            Add-CiResult "cold-start app-dir run $_" $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) $sw.Elapsed.TotalSeconds $detail
+          }
+          Invoke-NodeGate 'P13-W183 warm packaging tree' @('probes/absorb-run.mjs', 'P13', 'P13-W183') 20
+          1..3 | ForEach-Object { Invoke-NodeGate "P13-W184 (#200 Content-Length) run $_" @('probes/absorb-run.mjs', 'P13', 'P13-W184') 20 }
+
+      - name: NSIS install, overwrite-upgrade and uninstall (#165)
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          $lock = Get-Content -Raw -Encoding UTF8 tools/stack-lock.json | ConvertFrom-Json
+          $ver = [string]$lock.product.deliveredPackage
+          $setup = "packaging\out\dist\Juscite-Setup-$ver-x64.exe"
+          if (-not (Test-Path -LiteralPath $setup)) {
+            foreach ($n in @('nsis silent install', 'nsis installed cold-start', 'nsis overwrite-upgrade + cold-start', 'nsis silent uninstall')) { Skip-Gate $n "$setup not built" }
+            exit 0
+          }
+          $setup = (Resolve-Path $setup).Path
+          $dir = Join-Path $env:RUNNER_TEMP 'juscite-installed'
+          if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force $dir }
+          function Install-Silent {
+            $p = Start-Process -FilePath $setup -ArgumentList "/S /D=$dir" -PassThru -Wait
+            return $p.ExitCode
+          }
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $code = Install-Silent
+          $exe = Join-Path $dir 'Juscite.exe'
+          $payload = @($exe, (Join-Path $dir 'resources\app.asar'), (Join-Path $dir 'Uninstall Juscite.exe'))
+          $missing = @($payload | Where-Object { -not (Test-Path -LiteralPath $_) })
+          Add-CiResult 'nsis silent install' $(if ($code -eq 0 -and $missing.Count -eq 0) { 'PASS' } else { 'FAIL' }) $sw.Elapsed.TotalSeconds "exit=$code missing=$($missing -join ',')"
+          if (-not (Test-Path -LiteralPath $exe)) { Skip-Gate 'nsis installed cold-start' 'install produced no exe'; Skip-Gate 'nsis overwrite-upgrade + cold-start' 'install produced no exe'; Skip-Gate 'nsis silent uninstall' 'install produced no exe'; exit 0 }
+          $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-1')
+          Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
+          # Same-version overwrite install over an existing install (true N-1 -> N upgrade is NOT_RUN: no previous release installer exists).
+          $code2 = Install-Silent
+          $r2 = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-2')
+          Add-CiResult 'nsis overwrite-upgrade + cold-start' $(if ($code2 -eq 0 -and $r2.Ok) { 'PASS' } else { 'FAIL' }) 0 "install_exit=$code2 alive=$($r2.Alive) owner=$($r2.Owner) appdataLeak=$($r2.AppdataLeak.Count)"
+          Skip-Gate 'nsis true N-1 to N upgrade' 'no previous released installer available to install first'
+          $u = Start-Process -FilePath (Join-Path $dir 'Uninstall Juscite.exe') -ArgumentList '/S' -PassThru -Wait
+          Start-Sleep -Seconds 5
+          Add-CiResult 'nsis silent uninstall' $(if ($u.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) 0 "exit=$($u.ExitCode) exeLeft=$(Test-Path -LiteralPath $exe)"
+
+      - name: Verdict
+        if: always()
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Write-CiSummary 'Windows packaging, install and cold start'
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-gates-package-logs-${{ github.run_id }}
+          path: |
+            ci-logs/
+            packaging/repack/gate-eb-*.log
+          retention-days: 7
+          if-no-files-found: ignore

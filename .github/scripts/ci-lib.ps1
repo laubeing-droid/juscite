@@ -1,0 +1,137 @@
+# Shared helpers for .github/workflows/win-gates.yml (dot-source from each step).
+# Every gate records PASS / FAIL / ENV_LIMIT / NOT_RUN to ci-logs/results.tsv; nothing is
+# silently skipped. ENV_LIMIT = failed for a named, documented environment reason (regex
+# must match the captured output); anything else that is non-zero is FAIL.
+
+$script:CiRoot = (Get-Location).Path
+$script:CiLogs = Join-Path $script:CiRoot 'ci-logs'
+$script:CiResults = Join-Path $script:CiLogs 'results.tsv'
+
+function Initialize-Ci {
+  New-Item -ItemType Directory -Force -Path $script:CiLogs | Out-Null
+  if (-not (Test-Path -LiteralPath $script:CiResults)) {
+    "gate`tstatus`tseconds`tnote" | Set-Content -Encoding UTF8 -LiteralPath $script:CiResults
+  }
+}
+
+function Add-CiResult([string]$Name, [string]$Status, [double]$Seconds, [string]$Note) {
+  Initialize-Ci
+  $clean = ($Note -replace "[`t`r`n|]", ' ').Trim()
+  if ($clean.Length -gt 160) { $clean = $clean.Substring(0, 160) }
+  ("{0}`t{1}`t{2}`t{3}" -f $Name, $Status, [math]::Round($Seconds, 1), $clean) |
+    Add-Content -Encoding UTF8 -LiteralPath $script:CiResults
+  Write-Host ("[{0}] {1} ({2}s) {3}" -f $Status, $Name, [math]::Round($Seconds, 1), $clean)
+}
+
+function Skip-Gate([string]$Name, [string]$Reason) {
+  Add-CiResult $Name 'NOT_RUN' 0 $Reason
+}
+
+# Run one command as a gate. Never throws; always records a result.
+function Invoke-Gate {
+  param(
+    [Parameter(Mandatory)][string]$Name,
+    [Parameter(Mandatory)][string]$Exe,
+    [string[]]$ArgList = @(),
+    [int]$TimeoutMin = 20,
+    [string]$EnvLimit = '',
+    [hashtable]$EnvVars = @{}
+  )
+  Initialize-Ci
+  $safe = ($Name -replace '[^A-Za-z0-9._-]', '_')
+  $outF = Join-Path $script:CiLogs "$safe.out.tmp"
+  $errF = Join-Path $script:CiLogs "$safe.err.tmp"
+  $logF = Join-Path $script:CiLogs "$safe.log"
+  $saved = @{}
+  foreach ($k in $EnvVars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, [string]$EnvVars[$k]) }
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  $exit = -1
+  $timedOut = $false
+  try {
+    $p = Start-Process -FilePath $Exe -ArgumentList $ArgList -PassThru -NoNewWindow `
+      -RedirectStandardOutput $outF -RedirectStandardError $errF -WorkingDirectory $script:CiRoot
+    if (-not $p.WaitForExit($TimeoutMin * 60000)) {
+      $timedOut = $true
+      & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null
+    } else { $p.WaitForExit(); $exit = $p.ExitCode }
+  } catch {
+    "launch error: $($_.Exception.Message)" | Set-Content -Encoding UTF8 -LiteralPath $errF
+  } finally {
+    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+  }
+  $sw.Stop()
+  $text = ''
+  foreach ($f in @($outF, $errF)) {
+    if (Test-Path -LiteralPath $f) { $text += (Get-Content -Raw -Encoding UTF8 -LiteralPath $f) + "`n"; Remove-Item -LiteralPath $f -Force }
+  }
+  ("### {0}: {1} {2}`n{3}" -f $Name, $Exe, ($ArgList -join ' '), $text) | Set-Content -Encoding UTF8 -LiteralPath $logF
+  $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() })
+  $tail = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
+  if ($timedOut) { Add-CiResult $Name 'FAIL' $sw.Elapsed.TotalSeconds "timeout after ${TimeoutMin}min"; return $false }
+  if ($exit -eq 0) { Add-CiResult $Name 'PASS' $sw.Elapsed.TotalSeconds $tail; return $true }
+  if ($EnvLimit -and ($text -match $EnvLimit)) {
+    Add-CiResult $Name 'ENV_LIMIT' $sw.Elapsed.TotalSeconds "exit=$exit; matches documented env limit /$EnvLimit/"
+    return $false
+  }
+  Write-Host "::group::tail of $Name"; $lines | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }; Write-Host '::endgroup::'
+  Add-CiResult $Name 'FAIL' $sw.Elapsed.TotalSeconds "exit=$exit $tail"
+  return $false
+}
+
+function Invoke-NodeGate([string]$Name, [string[]]$ArgList, [int]$TimeoutMin = 20, [string]$EnvLimit = '', [hashtable]$EnvVars = @{}) {
+  Invoke-Gate -Name $Name -Exe 'node' -ArgList $ArgList -TimeoutMin $TimeoutMin -EnvLimit $EnvLimit -EnvVars $EnvVars | Out-Null
+}
+
+# Final verdict + markdown summary. Exits 1 when any gate is FAIL.
+function Write-CiSummary([string]$Title) {
+  Initialize-Ci
+  $rows = @(Import-Csv -Delimiter "`t" -LiteralPath $script:CiResults)
+  $md = @("## $Title", '', '| gate | status | s | note |', '|---|---|---:|---|')
+  foreach ($r in $rows) { $md += ('| {0} | {1} | {2} | {3} |' -f $r.gate, $r.status, $r.seconds, $r.note) }
+  $counts = $rows | Group-Object status | ForEach-Object { '{0}={1}' -f $_.Name, $_.Count }
+  $md += ''; $md += ('**Totals:** ' + ($counts -join ', '))
+  if ($env:GITHUB_STEP_SUMMARY) { $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
+  $md | ForEach-Object { Write-Host $_ }
+  $failed = @($rows | Where-Object { $_.status -eq 'FAIL' })
+  if ($failed.Count -gt 0) { Write-Host ("::error::{0} gate(s) FAILED: {1}" -f $failed.Count, (($failed | ForEach-Object { $_.gate }) -join ', ')); exit 1 }
+}
+
+# Packaged-app cold start: launch with an isolated data root, wait for owner.json, then kill.
+# Returns a hashtable; caller decides pass/fail. Detects %APPDATA%\Juscite writes (#191).
+function Test-ColdStart([string]$Exe, [string]$DataRoot, [int]$WaitSec = 40) {
+  $appdata = Join-Path $env:APPDATA 'Juscite'
+  if (Test-Path -LiteralPath $DataRoot) { Remove-Item -Recurse -Force -LiteralPath $DataRoot }
+  New-Item -ItemType Directory -Force -Path $DataRoot | Out-Null
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Exe
+  $psi.Arguments = '--disable-gpu'
+  $psi.WorkingDirectory = Split-Path -Parent $Exe
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.CreateNoWindow = $true
+  $psi.EnvironmentVariables['JUSCITE_DATA_ROOT'] = $DataRoot
+  $psi.EnvironmentVariables['JUSCITE_SKIP_LOCAL_ENV'] = '1'
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $outTask = $proc.StandardOutput.ReadToEndAsync()
+  $errTask = $proc.StandardError.ReadToEndAsync()
+  $owner = Join-Path $DataRoot 'owner.json'
+  $deadline = (Get-Date).AddSeconds($WaitSec)
+  $exitedEarly = $false
+  while ((Get-Date) -lt $deadline) {
+    if ($proc.HasExited) { $exitedEarly = $true; break }
+    if (Test-Path -LiteralPath $owner) { Start-Sleep -Seconds 4; break }
+    Start-Sleep -Milliseconds 500
+  }
+  $alive = -not $proc.HasExited
+  if ($alive) { & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null; $proc.WaitForExit(10000) | Out-Null }
+  $stderr = if ($errTask.Wait(3000)) { $errTask.Result } else { '' }
+  $stdout = if ($outTask.Wait(3000)) { $outTask.Result } else { '' }
+  $leaked = @()
+  if (Test-Path -LiteralPath $appdata) { $leaked = @(Get-ChildItem -LiteralPath $appdata -Recurse -Force | ForEach-Object { $_.FullName }) }
+  return @{
+    Alive = $alive; ExitedEarly = $exitedEarly; Owner = (Test-Path -LiteralPath $owner)
+    AppdataLeak = $leaked; Stderr = $stderr; Stdout = $stdout
+    Ok = ($alive -and (Test-Path -LiteralPath $owner) -and ($leaked.Count -eq 0) -and ($stderr -notmatch 'Cannot find module'))
+  }
+}

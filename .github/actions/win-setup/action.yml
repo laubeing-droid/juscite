@@ -1,0 +1,169 @@
+name: win-setup
+description: Pinned Node, LFS check, dependency install, Electron donor, UI fonts, packaging tools, and base builds for the Windows gate jobs.
+
+inputs:
+  with-playwright:
+    description: Install Playwright browsers for the UI probes
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare log directory
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force -Path ci-logs | Out-Null
+        "sha=$env:GITHUB_SHA ref=$env:GITHUB_REF_NAME" | Set-Content -Encoding UTF8 ci-logs/run-meta.txt
+
+    - name: Cache pinned downloads
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}\juscite-ci-cache
+        key: win-ci-downloads-${{ hashFiles('tools/stack-lock.json') }}
+
+    - name: Install pinned Node from tools/stack-lock.json
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $lock = Get-Content -Raw -Encoding UTF8 tools/stack-lock.json | ConvertFrom-Json
+        $nr = $lock.nodeRuntime
+        $ver = [string]$nr.version
+        $cacheDir = Join-Path $env:RUNNER_TEMP 'juscite-ci-cache'
+        New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+        $name = "node-v$ver-$($nr.platform)"
+        $zipPath = Join-Path $cacheDir "$name.zip"
+        if (-not (Test-Path -LiteralPath $zipPath)) {
+          & curl.exe --fail --location --silent --show-error --max-time 300 --output $zipPath $nr.source
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download Node $ver" }
+        }
+        $gotArchive = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($gotArchive -ne $nr.archiveSha256.ToLowerInvariant()) { throw "Node archive SHA-256 mismatch: $gotArchive" }
+        $extractDir = Join-Path $env:RUNNER_TEMP 'node-pinned'
+        if (Test-Path -LiteralPath $extractDir) { Remove-Item -Recurse -Force $extractDir }
+        & 'C:\Program Files\7-Zip\7z.exe' x $zipPath "-o$extractDir" -y | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Node archive extract failed' }
+        $nodeHome = Join-Path $extractDir $name
+        $nodeExe = Join-Path $nodeHome 'node.exe'
+        $gotExe = (Get-FileHash -LiteralPath $nodeExe -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($gotExe -ne $nr.executableSha256.ToLowerInvariant()) { throw "node.exe SHA-256 mismatch: $gotExe" }
+        $nodeHome | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        $vendorNode = Join-Path (Get-Location) 'vendor\node-runtime'
+        New-Item -ItemType Directory -Force -Path $vendorNode | Out-Null
+        Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $vendorNode 'node.exe') -Force
+        Copy-Item -LiteralPath (Join-Path $nodeHome 'LICENSE') -Destination (Join-Path $vendorNode 'LICENSE') -Force
+        Write-Host "pinned Node $ver ok (sha256=$gotExe)"
+
+    - name: Verify toolchain and LFS hydration
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $nodeV = (& node -v).Trim()
+        $lock = Get-Content -Raw -Encoding UTF8 tools/stack-lock.json | ConvertFrom-Json
+        if ($nodeV -ne ('v' + $lock.nodeRuntime.version)) { throw "active node $nodeV != stack-lock" }
+        if (-not (Test-Path -LiteralPath 'C:\Program Files\7-Zip\7z.exe')) { throw '7-Zip missing' }
+        $ffmpeg = 'plugins/dsh-engine/workspace/video/vendor/ffmpeg/win32-x64/ffmpeg.exe'
+        if (-not (Test-Path -LiteralPath $ffmpeg)) { throw "Missing LFS asset: $ffmpeg" }
+        $size = (Get-Item -LiteralPath $ffmpeg).Length
+        if ($size -lt 10000000) { throw "LFS asset not hydrated ($size bytes)" }
+        "node=$nodeV npm=$((& npm.cmd -v).Trim()) ffmpeg_bytes=$size pwsh=$($PSVersionTable.PSVersion)" | Tee-Object -FilePath ci-logs/toolchain.log
+
+    - name: Install runtime and shell-source dependencies (ignore-scripts)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        & npm.cmd --prefix runtime ci --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/npm-runtime.log
+        & npm.cmd --prefix shell-source ci --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/npm-shell.log
+
+    - name: Hydrate pinned Electron donor
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $lock = Get-Content -Raw -Encoding UTF8 tools/stack-lock.json | ConvertFrom-Json
+        $want = [string]$lock.electron.packagedVersion
+        & node shell-source/node_modules/electron/install.js 2>&1 | Tee-Object -FilePath ci-logs/electron-install.log
+        $verFile = 'shell-source/node_modules/electron/dist/version'
+        if (-not (Test-Path -LiteralPath $verFile)) { throw "Electron dist missing: $verFile" }
+        $got = (Get-Content -Raw $verFile).Trim()
+        if ($got -ne $want) { throw "Electron donor $got != stack-lock $want" }
+        Write-Host "Electron donor $got ok"
+
+    - name: Pre-stage UI fonts (SHA-256 verified)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $lock = Get-Content -Raw -Encoding UTF8 tools/stack-lock.json | ConvertFrom-Json
+        $fonts = $lock.uiFonts
+        $cacheDir = Join-Path $env:RUNNER_TEMP 'juscite-ci-cache\fonts'
+        $targetDir = Join-Path (Get-Location) 'shell-source\src\renderer\src\assets\fonts'
+        New-Item -ItemType Directory -Force -Path $cacheDir, $targetDir | Out-Null
+        foreach ($asset in $fonts.assets) {
+          $dst = Join-Path $targetDir $asset.file
+          if (-not (Test-Path -LiteralPath $dst)) {
+            $arch = Join-Path $cacheDir $asset.archive
+            if (-not (Test-Path -LiteralPath $arch)) {
+              & curl.exe --fail --location --silent --show-error --max-time 300 --output $arch $asset.source
+              if ($LASTEXITCODE -ne 0) { throw "font archive download failed: $($asset.archive)" }
+            }
+            $hArch = (Get-FileHash -LiteralPath $arch -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hArch -ne $asset.archiveSha256.ToLowerInvariant()) { throw "font archive SHA-256 mismatch: $($asset.archive)" }
+            & 'C:\Program Files\7-Zip\7z.exe' e $arch -r $asset.file "-o$targetDir" -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "font extract failed: $($asset.file)" }
+          }
+          $hFile = (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hFile -ne $asset.sha256.ToLowerInvariant()) { throw "font SHA-256 mismatch: $($asset.file)" }
+        }
+        $licDst = Join-Path $targetDir 'MiSans-LICENSE.pdf'
+        if (-not (Test-Path -LiteralPath $licDst)) {
+          $licCache = Join-Path $cacheDir 'MiSans-LICENSE.pdf'
+          if (-not (Test-Path -LiteralPath $licCache)) {
+            & curl.exe --fail --location --silent --show-error --max-time 120 --output $licCache $fonts.licenseUrl
+            if ($LASTEXITCODE -ne 0) { throw 'MiSans license download failed' }
+          }
+          Copy-Item -LiteralPath $licCache -Destination $licDst -Force
+        }
+        $hLic = (Get-FileHash -LiteralPath $licDst -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hLic -ne $fonts.licenseSha256.ToLowerInvariant()) { throw 'MiSans license SHA-256 mismatch' }
+        Write-Host 'fonts staged and verified'
+
+    - name: Install workspace tools (packaging + UI probe drivers)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        $wsRoot = Split-Path -Parent (Get-Location).Path
+        $toolsDir = Join-Path $wsRoot '.tools'
+        New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+        if (-not (Test-Path -LiteralPath (Join-Path $toolsDir 'package.json'))) {
+          '{"name":"juscite-ci-tools","private":true}' | Set-Content -Encoding UTF8 (Join-Path $toolsDir 'package.json')
+        }
+        & npm.cmd --prefix $toolsDir install --ignore-scripts --no-audit --no-fund `
+          '@electron/asar@3.4.1' rcedit@4.0.1 unzipper@0.12.5 electron-builder@25.1.8 playwright-core 2>&1 | Tee-Object -FilePath ci-logs/tools-install.log
+        foreach ($req in @(
+          (Join-Path $toolsDir 'node_modules\@electron\asar\bin\asar.mjs'),
+          (Join-Path $toolsDir 'node_modules\rcedit\bin\rcedit-x64.exe'),
+          (Join-Path $toolsDir 'node_modules\electron-builder\cli.js'),
+          (Join-Path $toolsDir 'node_modules\playwright-core\cli.js')
+        )) { if (-not (Test-Path -LiteralPath $req)) { throw "Required tool missing: $req" } }
+        "JUSCITE_TOOLS_ROOT=$toolsDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+    - name: Install Playwright browsers
+      if: inputs.with-playwright == 'true'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $cli = Join-Path $env:JUSCITE_TOOLS_ROOT 'node_modules\playwright-core\cli.js'
+        & node $cli install chromium chromium-headless-shell 2>&1 | Tee-Object -FilePath ci-logs/playwright-install.log
+        if ($LASTEXITCODE -ne 0) { throw 'playwright browser install failed' }
+
+    - name: Build runtime and shell-source
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        & node runtime/node_modules/typescript/bin/tsc --noEmit -p runtime/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log
+        & npm.cmd --prefix runtime run build 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log -Append
+        & node shell-source/node_modules/typescript/bin/tsc --noEmit -p shell-source/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log
+        & npm.cmd --prefix shell-source run build 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log -Append
+        & npm.cmd --prefix shell-source run build:renderer 2>&1 | Tee-Object -FilePath ci-logs/build-renderer.log
