@@ -148,7 +148,7 @@ jobs:
           Initialize-Ci
           $ps = 'powershell.exe'
           $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
-          $ok = Invoke-Gate -Name 'gate.ps1 -Steps all' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'all')) -TimeoutMin 75
+          $ok = Invoke-Gate -Name 'gate.ps1 -Steps all' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'all', '-AssetsMode', 'repair')) -TimeoutMin 75
           if (-not $ok) {
             $gateLog = Get-Content -Raw -Encoding UTF8 'ci-logs/gate.ps1_-Steps_all.log'
             if ($gateLog -match 'asar size out of band:\s*(\d+)') {
