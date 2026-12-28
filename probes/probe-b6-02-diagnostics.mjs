@@ -452,7 +452,7 @@ try {
     const extractDir = join(tmpRoot, 'extracted');
     mkdirSync(extractDir, { recursive: true });
     const q = process.platform === 'win32'
-      ? spawnSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zipPath.replace(/\\/g, '/')}' -DestinationPath '${extractDir.replace(/\\/g, '/')}' -Force`], { encoding: 'utf8', timeout: 60_000 })
+      ? spawnSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${zipPath.replace(/'/g, "''")}', '${extractDir.replace(/'/g, "''")}')`], { encoding: 'utf8', timeout: 60_000 })
       : spawnSync('python3', ['-c', 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', zipPath, extractDir], { encoding: 'utf8', timeout: 60_000 });
     const extracted = q.status === 0 ? readdirSync(extractDir) : [];
     let allClean = q.status === 0 && extracted.length === 2;
@@ -462,14 +462,15 @@ try {
       if (leaks.length > 0) allClean = false;
       console.log(`  [extracted] ${f}: ${leaks.length === 0 ? 'clean' : 'LEAKED ' + JSON.stringify(leaks)}`);
     }
-    const summaryBytes = readFileSync(join(extractDir, 'diagnostic-summary.json'), 'utf8');
-    const summaryDoc = JSON.parse(summaryBytes);
+    const summaryPath = join(extractDir, 'diagnostic-summary.json');
+    const summaryBytes = existsSync(summaryPath) ? readFileSync(summaryPath, 'utf8') : '';
+    const summaryDoc = summaryBytes ? JSON.parse(summaryBytes) : null;
     const contract = createRequire(join(SHELL_DIR, 'package.json'))('./out/shared/diagnostics-contract.js');
-    const keysOk = Object.keys(summaryDoc).sort().join(',') === [...contract.DIAGNOSTIC_SUMMARY_KEYS].sort().join(',');
+    const keysOk = Boolean(summaryDoc) && Object.keys(summaryDoc).sort().join(',') === [...contract.DIAGNOSTIC_SUMMARY_KEYS].sort().join(',');
     check('S5-zip-opens-and-clean', 'ZIP 可打开（原生解压）+逐文件零泄漏+闭集键复核+detail 字段不入包',
       allClean && keysOk && summaryBytes.includes('detail-never-bundled') === false &&
       !summaryBytes.includes('detail'),
-      `files=${extracted.join(',')} keysOk=${keysOk}`);
+      `status=${q.status} files=${extracted.join(',')} keysOk=${keysOk}${q.status !== 0 ? ' err=' + String(q.stderr).slice(0, 160) : ''}`);
     const savedShown = await page.evaluate(() => (document.body.textContent ?? '').includes('已保存')).catch(() => false);
     check('S5-ui-saved-feedback', '三步第三步完成：清单页显示已保存反馈', savedShown);
 

@@ -388,7 +388,7 @@ let rt = null;
           debug ? `applied=${JSON.stringify(debug.applied)} failed=${JSON.stringify(debug.failed)}` : 'debug face timeout');
         check('S1b-no-fail', 'boot 零具名失败', Array.isArray(debug?.failed) && debug.failed.length === 0,
           debug ? JSON.stringify(debug.failed) : 'no debug');
-        check('S2-registry', 'sidebar.pages 登记=1', debug?.snapshot?.['sidebar.pages'] === 1,
+        check('S2-registry', 'sidebar.pages 登记=2（知识库+记忆库）', debug?.snapshot?.['sidebar.pages'] === 2,
           debug ? JSON.stringify(debug.snapshot) : 'no debug');
         check('S2b-loader', '__ModuleLoader__ 懒 CJS 表登记 knowledge-client',
           Boolean(debug?.registered?.includes('juscite-knowledge-client')), debug ? JSON.stringify(debug.registered) : 'no debug');
