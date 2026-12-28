@@ -43,7 +43,7 @@ const server = createServer(async (req, res) => {
         ...(body.length ? { body, headers: { 'content-type': 'application/json' } } : {}) })));
     }
     if (url.pathname === '/entry.js') { res.setHeader('content-type', 'text/javascript'); return res.end(readFileSync(join(artifacts, 'entry.js'))); }
-    if (url.pathname === '/workspace-client.js') { res.setHeader('content-type', 'text/javascript'); return res.end(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'))); }
+    if (url.pathname === '/workspace-client.js') { res.setHeader('content-type', 'text/javascript'); return res.end(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'))); }
     if (url.pathname === '/theme.css') { res.setHeader('content-type', 'text/css'); return res.end(theme); }
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,select,textarea{font:inherit}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style><div id="root"></div><script src="/entry.js"></script></html>');
@@ -57,6 +57,7 @@ try {
   assert.equal(mounted[0].status, 'started', mounted[0].reason);
   await build({ stdin: { resolveDir: shell, loader: 'tsx', contents: `
     import React from 'react'; import {createRoot} from 'react-dom/client';
+    import * as ReactJsx from 'react/jsx-runtime';
     import {QRCodeSVG} from 'qrcode.react';
     import '${renderer}/i18n.ts';
     import {SettingsView} from '${renderer}/components/SettingsView.tsx';
@@ -66,15 +67,15 @@ try {
     let settings=coerceRendererSettings({locale:'zh',theme:'light'});
     window.dsGui={getSettings:async()=>settings,setSettings:async(patch)=>settings={...settings,...patch},getLogPath:async()=>'',
       runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:r.ok,status:r.status,body:await r.text()}}};
-    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;if(id==='qrcode.react')return{QRCodeSVG};throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'profile-fixture',decl,component)},effect:(fn)=>fn()})};
+    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;if(id==='react/jsx-runtime')return ReactJsx;if(id==='qrcode.react')return{QRCodeSVG};if(id==='juscite/pdf-preview')return ()=>null;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'profile-fixture',decl,component)},effect:(fn)=>fn()})};
     function Harness(){return <div style={{height:'100%',display:'flex',flexDirection:'column'}}><aside data-profile-identity><SlotOutlet slot="sidebar.identity"/></aside><SettingsView/></div>}
     const script=document.createElement('script');script.src='/workspace-client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
   ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, nodePaths: [join(shell, 'node_modules')], logLevel: 'warning' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
-  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache)
+  const cache = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : '';
+  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : (cache && existsSync(cache) ? readdirSync(cache)
     .filter((name) => /^chromium_headless_shell-\d+$/.test(name)).sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))
-    .map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync);
+    .map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync) : undefined);
   browser = await chromium.launch({ headless: true, ...(installedBrowser ? { executablePath: installedBrowser } : {}) });
   console.log('BROWSER=' + browser.version());
   page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -87,20 +88,21 @@ try {
   check('retired-login-copy', 'model setup does not direct users to retired account login', !(await page.locator('body').innerText()).includes('ChatGPT'));
   check('incomplete', 'empty profile shows missing-data badge', await page.getByText('资料未补全', {exact:true}).count() === 1);
   await page.getByRole('button', { name: '编辑资料', exact: true }).click();
-  await page.getByLabel('姓名', {exact:true}).fill('合成界面律师');
-  await page.getByLabel('身份', {exact:true}).selectOption('实习律师');
-  check('license-label', 'identity selection changes the license label', await page.getByLabel('实习证号', {exact:true}).count() === 1);
-  await page.getByLabel('律师事务所或单位', {exact:true}).fill('合成界面律所');
-  await page.getByLabel('实习证号', {exact:true}).fill('合成界面证号');
-  await page.getByLabel('所在城市', {exact:true}).fill('合成界面城市');
-  await page.getByRole('button', {name:'保存资料', exact:true}).click();
+  const profileForm = page.locator('[data-professional-profile] form').filter({ hasText: '编辑我的资料' });
+  await profileForm.getByLabel('姓名', {exact:true}).fill('合成界面律师');
+  await profileForm.getByLabel('身份', {exact:true}).selectOption('实习律师');
+  check('license-label', 'identity selection changes the license label', await profileForm.getByLabel('实习证号', {exact:true}).count() === 1);
+  await profileForm.getByLabel('律师事务所或单位', {exact:true}).fill('合成界面律所');
+  await profileForm.getByLabel('实习证号', {exact:true}).fill('合成界面证号');
+  await profileForm.getByLabel('所在城市', {exact:true}).fill('合成界面城市');
+  await profileForm.getByRole('button', {name:'保存资料', exact:true}).click();
   await page.getByText('资料已保存', {exact:true}).waitFor();
   check('save', 'saved core fields remove the incomplete badge', await page.getByText('资料未补全', {exact:true}).count() === 0);
   await page.locator('[data-profile-identity]').getByText(/合成界面律师.*合成界面律所.*合成界面城市/).waitFor();
   check('identity-live', 'the actual identity slot receives the profile change immediately', true);
   await page.getByRole('button', {name:'编辑资料', exact:true}).click();
-  await page.getByLabel('姓名', {exact:true}).fill('取消的姓名');
-  await page.getByRole('button', {name:'取消', exact:true}).click();
+  await profileForm.getByLabel('姓名', {exact:true}).fill('取消的姓名');
+  await profileForm.getByRole('button', {name:'取消', exact:true}).click();
   check('cancel', 'cancel retains saved identity', !(await page.locator('[data-professional-profile]').innerText()).includes('取消的姓名'));
   await page.reload(); await page.getByRole('tab', { name: '我的资料', exact: true }).click();
   await page.getByText('合成界面律师', {exact:true}).waitFor();

@@ -47,7 +47,7 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/fixture-settings') return sendJson(res,200,{configured:existsSync(join(root,'access-protection/account.json'))});
     if (url.pathname === '/entry.js') { res.setHeader('content-type', 'text/javascript'); return res.end(readFileSync(join(artifacts, 'entry.js'))); }
-    if (url.pathname === '/workspace-client.js') { res.setHeader('content-type', 'text/javascript'); return res.end(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'))); }
+    if (url.pathname === '/workspace-client.js') { res.setHeader('content-type', 'text/javascript'); return res.end(readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'))); }
     if (url.pathname === '/theme.css') { res.setHeader('content-type', 'text/css'); return res.end(theme); }
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><style>html,body,#root{height:100%;margin:0}button,input,select,textarea{font:inherit}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style><div id="root"></div><script src="/entry.js"></script></html>');
@@ -61,6 +61,7 @@ try {
   assert.equal(mounted[0].status, 'started', mounted[0].reason);
   await build({ stdin: { resolveDir: shell, loader: 'tsx', contents: `
     import React from 'react'; import {createRoot} from 'react-dom/client';
+    import * as ReactJsx from 'react/jsx-runtime';
     import {QRCodeSVG} from 'qrcode.react';
     import '${renderer}/i18n.ts';
     import {AccessBoundary} from '${renderer}/components/AccessBoundary.tsx';
@@ -73,15 +74,15 @@ try {
     installRuntimeAccess();
     window.dsGui={getSettings:async()=>({...settings,accessProtectionConfigured:(await(await fetch('/fixture-settings')).json()).configured}),setSettings:async(patch)=>settings={...settings,...patch},getLogPath:async()=>'',
       runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:r.ok,status:r.status,body:await r.text()}}};
-    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;if(id==='qrcode.react')return{QRCodeSVG};throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'profile-fixture',decl,component)},effect:(fn)=>fn()})};
+    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;if(id==='react/jsx-runtime')return ReactJsx;if(id==='qrcode.react')return{QRCodeSVG};if(id==='juscite/pdf-preview')return ()=>null;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'profile-fixture',decl,component)},effect:(fn)=>fn()})};
     function Harness(){return <div style={{height:'100%',display:'flex',flexDirection:'column'}}><aside data-profile-identity><SlotOutlet slot="sidebar.identity"/></aside><AccessBoundary><SettingsView/></AccessBoundary></div>}
     const script=document.createElement('script');script.src='/workspace-client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
   ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', alias: { '@shared': join(shell, 'src/shared') }, nodePaths: [join(shell, 'node_modules')], logLevel: 'warning' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
-  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache)
+  const cache = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : '';
+  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : (cache && existsSync(cache) ? readdirSync(cache)
     .filter((name) => /^chromium_headless_shell-\d+$/.test(name)).sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))
-    .map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync);
+    .map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync) : undefined);
   browser = await chromium.launch({ headless: true, ...(installedBrowser ? { executablePath: installedBrowser } : {}) });
   console.log('BROWSER=' + browser.version());
   page = await browser.newPage({ viewport: { width: 1280, height: 900 } });

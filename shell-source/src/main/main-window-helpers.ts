@@ -48,9 +48,10 @@ export function createConfigOwners(appRoot: string, runtimeDataDir: string) {
     overridePath: process.env.JUSCITE_PLUGINS_MANIFEST
   });
   const nodeBin = process.platform === 'win32' ? 'node.exe' : 'node';
+  const devNode = join(appRoot, '..', 'vendor', 'node-runtime', nodeBin);
   const privateNodeExecutable = app.isPackaged
     ? join(process.resourcesPath, 'node-runtime', nodeBin)
-    : join(appRoot, '..', 'vendor', 'node-runtime', nodeBin);
+    : (process.platform === 'win32' || existsSync(devNode) ? devNode : process.env.JUSCITE_DEV_NODE || '');
   const anonymizerConfiguration = new AnonymizerConfigurationOwner({
     manifest: pluginConfiguration,
     dataDir: runtimeDataDir,

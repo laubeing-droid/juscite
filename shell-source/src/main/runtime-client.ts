@@ -94,6 +94,10 @@ export class RuntimeSupervisor {
       const abs = join(this.options.appRoot, candidate);
       if (existsSync(abs)) return abs;
     }
+    if (!app?.isPackaged) {
+      const devEntry = join(this.options.appRoot, '..', 'runtime', 'dist', 'cli', 'serve-entry.js');
+      if (existsSync(devEntry)) return devEntry;
+    }
     return null;
   }
 

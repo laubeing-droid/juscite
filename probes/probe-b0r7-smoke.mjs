@@ -16,7 +16,7 @@
  * 运行：hermes node22 probes/probe-b0r7-smoke.mjs
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -25,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
+const IS_WIN = process.platform === 'win32';
+const ELECTRON = process.env.JUSCITE_ELECTRON_BIN || join(SHELL_DIR, 'node_modules', 'electron', 'dist', IS_WIN ? 'electron.exe' : 'electron');
 const WORKSPACE = join(REPO, '..');
 const require = createRequire(join(WORKSPACE, '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
@@ -46,6 +47,7 @@ if (!existsSync(ELECTRON) || !existsSync(join(SHELL_DIR, 'out', 'renderer', 'ind
 const PORT = 9377;
 const SMOKETAG = 'juscite-b0r7-smoke';
 function killByCmdline(match) {
+  if (!IS_WIN) { spawnSync('pkill', ['-9', '-f', '--', match], { stdio: 'ignore', timeout: 10_000 }); return; }
   const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${match}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
   spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore', timeout: 60_000 });
 }
@@ -57,19 +59,22 @@ await sleep(1000);
 const root = mkdtempSync(join(tmpdir(), `${SMOKETAG}-`));
 const profileDir = join(root, 'profile');
 mkdirSync(profileDir, { recursive: true });
+const legalVersion = readFileSync(join(SHELL_DIR, 'src', 'shared', 'legal-documents.ts'), 'utf8').match(/LEGAL_DOCUMENT_VERSION\s*=\s*["']([^"']+)["']/)?.[1] ?? '2026-12-06.1';
 // 合成 settings：密文形态前缀的合成值不落真实盘（此处走明文合成 Key，
 // 密文形态分支已由门禁3 B1/B4 + 产物 E1 静态覆盖）
 writeFileSync(join(profileDir, 'juscite-settings.json'), JSON.stringify({
   version: 1,
+  legalConsent: { version: legalVersion, acceptedAt: '2026-12-28T00:00:00.000Z', kind: 'accepted' },
   agents: { juscite: { apiKey: 'sk-synth-b0r7-smoke', autoStart: true, insecure: true, dataDir: join(root, 'data').replace(/\\/g, '/') } }
 }, null, 2));
 
 let child = null;
 try {
-  const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir };
+  const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir, ...(IS_WIN ? {} : { JUSCITE_DEV_NODE: process.execPath }) };
   delete env.ELECTRON_RUN_AS_NODE;
   const t0 = Date.now();
-  child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
+  const args = IS_WIN ? ['.', `--remote-debugging-port=${PORT}`] : ['--no-sandbox', '--disable-gpu', '.', `--remote-debugging-port=${PORT}`];
+  child = spawn(ELECTRON, args, {
     cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: true
   });
 
@@ -160,10 +165,12 @@ try {
     killByCmdline(`--remote-debugging-port=${PORT}`);
     killByCmdline(SMOKETAG);
     await sleep(1000);
-    const q = spawnSync('powershell', ['-NoProfile', '-Command',
-      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*${SMOKETAG}*' -or $_.CommandLine -like '*--remote-debugging-port=${PORT}*' -or $_.CommandLine -like '*b0r7-listleftover*') } | Select-Object -ExpandProperty ProcessId`],
-      { encoding: 'utf8', timeout: 30_000 });
-    leftoverIds = (q.stdout ?? '').trim();
+    const q = IS_WIN
+      ? spawnSync('powershell', ['-NoProfile', '-Command',
+        `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*${SMOKETAG}*' -or $_.CommandLine -like '*--remote-debugging-port=${PORT}*' -or $_.CommandLine -like '*b0r7-listleftover*') } | Select-Object -ExpandProperty ProcessId`],
+        { encoding: 'utf8', timeout: 30_000 })
+      : spawnSync('pgrep', ['-f', '--', `--remote-debugging-port=${PORT}|${SMOKETAG}`], { encoding: 'utf8', timeout: 10_000 });
+    leftoverIds = (q.stdout ?? '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s && s !== String(process.pid)).join(',');
     if (leftoverIds === '') break;
   }
   check('SM7-clean-exit', '进程清理完成（命令行匹配，15s 轮询核验）', leftoverIds === '', leftoverIds || 'no leftovers');

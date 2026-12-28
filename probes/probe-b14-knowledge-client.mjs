@@ -30,7 +30,7 @@
  */
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -45,7 +45,8 @@ const KNOWLEDGE_PKG = join(REPO, 'plugins', 'dsh-engine', 'knowledge');
 const CLIENT_ENTRY = join(KNOWLEDGE_PKG, 'client', 'knowledge-client.js');
 const DIST = join(REPO, 'runtime', 'dist');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
+const IS_WIN = process.platform === 'win32';
+const ELECTRON = process.env.JUSCITE_ELECTRON_BIN || join(SHELL_DIR, 'node_modules', 'electron', 'dist', IS_WIN ? 'electron.exe' : 'electron');
 const require = createRequire(join(REPO, '..', '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
 
@@ -271,6 +272,7 @@ let rt = null;
     const PORT = 9393;
     const SMOKETAG = 'juscite-b14-kb-client';
     const killByCmdline = (match) => {
+      if (!IS_WIN) { spawnSync('pkill', ['-9', '-f', '--', match], { stdio: 'ignore', timeout: 10_000 }); return; }
       const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${match}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
       spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore', timeout: 60_000 });
     };
@@ -281,9 +283,11 @@ let rt = null;
       while (Date.now() < dl) {
         const busy = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(600) })
           .then(() => true).catch(() => false);
-        const listened = spawnSync('powershell', ['-NoProfile', '-Command',
-          `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue) -ne $null`],
-          { encoding: 'utf8', timeout: 30_000 }).stdout.trim().toLowerCase() === 'true';
+        const listened = IS_WIN
+          ? spawnSync('powershell', ['-NoProfile', '-Command',
+            `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue) -ne $null`],
+            { encoding: 'utf8', timeout: 30_000 }).stdout.trim().toLowerCase() === 'true'
+          : false;
         if (!busy && !listened) return true;
         killByCmdline(`--remote-debugging-port=${port}`);
         await sleep(1000);
@@ -301,8 +305,10 @@ let rt = null;
     mkdirSync(profileDir, { recursive: true });
     mkdirSync(join(dataDir, 'dsh-plugins'), { recursive: true });
     writeManifest(manifestPath, dataDir);
+    const legalVersion = readFileSync(join(SHELL_DIR, 'src', 'shared', 'legal-documents.ts'), 'utf8').match(/LEGAL_DOCUMENT_VERSION\s*=\s*["']([^"']+)["']/)?.[1] ?? '2026-12-06.1';
     writeFileSync(join(profileDir, 'juscite-settings.json'), JSON.stringify({
       version: 1,
+      legalConsent: { version: legalVersion, acceptedAt: '2026-12-28T00:00:00.000Z', kind: 'accepted' },
       agents: { juscite: { apiKey: 'sk-synth-b14', autoStart: true, insecure: true, dataDir: dataDir.replace(/\\/g, '/') } }
     }, null, 2));
     const uploadFile = join(ROOT, SYNTH_FILENAME);
@@ -312,13 +318,14 @@ let rt = null;
       // JUSCITE_KS_NODE=本探针解释器（hermes node26）：vendored better-sqlite3
       // 13.2.0 prebuild 在 electron-as-node 下 dlopen 即 0xC0000005（ks-host.mjs
       // 批6 具名覆盖点，缺省 process.execPath 不变；生产根治=打包轮/业主另账）。
-      const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir, JUSCITE_PLUGINS_MANIFEST: manifestPath, JUSCITE_DELEGATE: 'stub', JUSCITE_KS_NODE: process.execPath };
+      const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir, JUSCITE_PLUGINS_MANIFEST: manifestPath, JUSCITE_DELEGATE: 'stub', JUSCITE_KS_NODE: process.execPath, ...(IS_WIN ? {} : { JUSCITE_DEV_NODE: process.execPath }) };
       delete env.ELECTRON_RUN_AS_NODE;
-      const child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
+      const args = IS_WIN ? ['.', `--remote-debugging-port=${PORT}`] : ['--no-sandbox', '--disable-gpu', '.', `--remote-debugging-port=${PORT}`];
+      const child = spawn(ELECTRON, args, {
         cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: true
       });
-      child.stdout.on('data', (d) => { if (diag) diag.out += String(d); });
-      child.stderr.on('data', (d) => { if (diag) diag.err += String(d); });
+      child.stdout?.on('data', (d) => { if (diag) diag.out += String(d); });
+      child.stderr?.on('data', (d) => { if (diag) diag.err += String(d); });
       child.on('exit', (code) => { if (diag) diag.exit = code; });
       let page = null;
       let browser = null;

@@ -59,12 +59,13 @@ try {
   assert.equal(mounted[0].status, 'started', mounted[0].reason);
   await build({ stdin: { resolveDir: installedShell, loader: 'tsx', contents: `
     import React, {useState} from 'react'; import {createRoot} from 'react-dom/client';
+    import * as ReactJsx from 'react/jsx-runtime';
     import '${renderer}/i18n.ts';
     import {AppDrawer} from '${renderer}/components/AppDrawer.tsx';
     import {SlotOutlet} from '${renderer}/slots/SlotOutlet.tsx';
     import {registerSlot,clearSessionScope} from '${renderer}/slots/slot-registry.ts';
     window.dsGui={runtimeRequest:async(path,method,body)=>{const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}});return{ok:r.ok,status:r.status,body:await r.text()}}};
-    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'cases-fixture',decl,component)},effect:(fn)=>fn()})};
+    window.__ModuleLoader__={load:({factory})=>factory((id)=>{if(id==='react')return React;if(id==='react/jsx-runtime')return ReactJsx;throw Error(id)}).apply({slots:{register:(decl,component)=>registerSlot(decl.name,'cases-fixture',decl,component)},effect:(fn)=>fn()})};
     function Harness(){const[drawer,setDrawer]=useState(true),[page,setPage]=useState(null),[target,setTarget]=useState(null);window.__caseFilters=filters=>{setTarget({filters});setPage('juscite-cases-workbench')};return <div style={{height:'100%',display:'flex',flexDirection:'column'}}>
       <nav style={{padding:8,borderBottom:'1px solid var(--ds-border)'}}><button onClick={()=>setDrawer(true)}>应用</button><button onClick={()=>{clearSessionScope();setDrawer(true);setPage(null)}}>切换会话</button></nav>
       <AppDrawer open={drawer} entries={[]} onClose={()=>setDrawer(false)} onOpenPluginPage={setPage}/>
@@ -72,10 +73,10 @@ try {
     const script=document.createElement('script');script.src='/cases-client.js';script.onload=()=>createRoot(document.getElementById('root')).render(<Harness/>);document.head.append(script);
   ` }, bundle: true, outfile: join(artifacts, 'entry.js'), platform: 'browser', format: 'iife', jsx: 'automatic', nodePaths: [join(installedShell, 'node_modules')], logLevel: 'warning' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const cache = join(process.env.LOCALAPPDATA, 'ms-playwright');
-  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache)
+  const cache = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : '';
+  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : (cache && existsSync(cache) ? readdirSync(cache)
     .filter((name) => /^chromium_headless_shell-\d+$/.test(name)).sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))
-    .map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync);
+    .map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync) : undefined);
   browser = await chromium.launch({ headless: true, ...(installedBrowser ? { executablePath: installedBrowser } : {}) });
   console.log('BROWSER=' + browser.version());
   page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -92,7 +93,7 @@ try {
   await page.getByRole('button',{name:'保存案件',exact:true}).click();check('amount-required','unknown amount is not silently recorded as zero before explicit human entry',await page.getByLabel('标的额（元）').evaluate(input=>input.validity.valueMissing)&&await page.evaluate(async()=>{const r=await fetch('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases');return(await r.json()).cases.length===0}));
   await page.getByLabel('标的额（元）').fill('500000.00'); await page.getByRole('button', { name: '保存案件', exact: true }).click();
   await page.getByRole('status').filter({ hasText: '案件已保存' }).waitFor();
-  check('create-ui', 'form persists correct amount and exposes 23 work nodes', await page.getByText('500000.00', { exact: true }).count() === 1 && await page.getByRole('checkbox').count() === 23);
+  check('create-ui', 'form persists correct amount and exposes 23 work nodes', await page.getByText('500000.00', { exact: true }).count() === 1 && await page.locator('[data-case-node-id] input[type=checkbox]').count() === 23);
   await page.screenshot({ path: join(artifacts, 'case-created.png'), fullPage: true });
   const targetNodeId=await page.locator('[data-case-node-id]').first().getAttribute('data-case-node-id'),node=page.locator('[data-case-node-id="'+targetNodeId+'"] input[type=checkbox]'); await node.click(); await page.waitForLoadState('networkidle');
   await page.waitForFunction(id=>{const node=document.querySelector('[data-case-node-id="'+id+'"] input[type=checkbox]');return node?.checked&&!node?.disabled},targetNodeId);
@@ -101,7 +102,7 @@ try {
   await page.getByRole('button', { name: '保存笔记', exact: true }).click(); await page.getByText('仅属于UI甲的合成笔记', { exact: true }).waitFor();
   check('note-ui', 'note created from business page', true);
   await page.getByRole('tab', { name: '证据材料', exact: true }).click(); await page.getByLabel('证据原件路径').fill(sourceFile);
-  await page.getByRole('button', { name: '登记原件', exact: true }).click(); await page.getByText(/合成证据.txt.*完整性已记录/).waitFor();
+  await page.getByRole('button', { name: '登记原件', exact: true }).click(); await page.getByText(/合成证据.txt.*完整性已记录/).first().waitFor();
   check('evidence-ui', 'original registration and integrity feedback work', true);
   await page.getByRole('button', { name: '新建案件', exact: true }).click(); await page.getByRole('button', { name: '取消', exact: true }).click();
   check('cancel', 'cancelling a new form does not create a second case', await page.getByText('合成案件UI甲', { exact: true }).count() === 2);
@@ -115,7 +116,7 @@ try {
   await page.evaluate(() => { document.documentElement.classList.add('dark'); document.documentElement.dataset.theme = 'dark'; document.documentElement.style.colorScheme = 'dark'; });
   await page.screenshot({ path: join(artifacts, 'case-dark.png'), fullPage: true });
   await page.setViewportSize({ width: 860, height: 720 }); await page.screenshot({ path: join(artifacts, 'case-narrow.png'), fullPage: true });
-  await page.evaluate(async()=>{const body={title:'合成筛选目标乙',party:'合成筛选委托乙',case_type:'civil_first',case_status:'draft',our_role:'合成目标角色',court:'合成精确法院乙',amount_cents:0,opened_on:''};const r=await fetch('/v1/dsh/plugin-api/api/juscite-cases/workbench/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text())});await page.getByRole('button',{name:'刷新',exact:true}).click();await page.getByText('合成筛选目标乙',{exact:true}).waitFor();
+  await page.evaluate(async()=>{const body={title:'合成筛选目标乙',party:'合成筛选委托乙',case_type:'civil_first',case_status:'draft',our_role:'合成目标角色',court:'合成精确法院乙',amount_cents:0,opened_on:''};const r=await fetch('/v1/dsh/plugin-api/api/juscite-cases/workbench/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text())});await page.locator('header').getByRole('button',{name:'刷新',exact:true}).click();await page.getByText('合成筛选目标乙',{exact:true}).waitFor();
   await page.evaluate(()=>window.__caseFilters({court:'合成精确法院乙'}));await page.getByLabel('按受诉法院精确筛选',{exact:true}).waitFor();await page.waitForFunction(()=>document.querySelector('input[aria-label="按受诉法院精确筛选"]').value==='合成精确法院乙');
   check('court-navigation','normal ownerProps court filter shows exactly the registered court',await page.getByText('合成筛选目标乙',{exact:true}).count()===1&&await page.getByText('合成案件UI甲',{exact:true}).count()===0);
   await page.evaluate(()=>window.__caseFilters({ourRole:'合成目标角色'}));await page.waitForFunction(()=>document.querySelector('input[aria-label="按我方角色精确筛选"]').value==='合成目标角色');check('role-navigation','normal ownerProps role filter clears previous court and detail state',await page.getByLabel('按受诉法院精确筛选',{exact:true}).inputValue()===''&&await page.getByText('合成筛选目标乙',{exact:true}).count()===1);

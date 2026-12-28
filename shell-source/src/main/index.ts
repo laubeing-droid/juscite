@@ -93,8 +93,8 @@ function readProviderSnapshot() {
 
 const runtime = new RuntimeSupervisor({
   mcpConfigurationPath: () => owners.mcpConfiguration.ensure(), appRoot,
-  pluginsManifestPath: () => { owners.anonymizerConfiguration.ensure(); return owners.pluginConfiguration.ensure(); },
-  anonymizerReleaseChannel: () => owners.anonymizerConfiguration.get().documentReview.releaseChannel,
+  pluginsManifestPath: () => { try { owners.anonymizerConfiguration.ensure(); } catch (e) { logs.append({ category: 'runtime', message: `anonymizer ensure skipped: ${e instanceof Error ? e.message : String(e)}` }); } return owners.pluginConfiguration.ensure(); },
+  anonymizerReleaseChannel: () => { try { return owners.anonymizerConfiguration.get().documentReview.releaseChannel; } catch { return undefined; } },
   maintenanceBlocked: () => existsSync(backupRecoveryPath(runtimeDataDir)),
   officePython: owners.officePython, nodeExecutable: owners.privateNodeExecutable,
   dataDir: runtimeDataDir, preferredPort: settings.runtime().port, approvalPolicy: settings.runtime().approvalPolicy,

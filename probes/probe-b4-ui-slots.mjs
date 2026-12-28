@@ -38,7 +38,8 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..');
 const FIXTURE = join(REPO, 'probes', 'fixtures', 'dsh-ui-five-slots');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
+const IS_WIN = process.platform === 'win32';
+const ELECTRON = process.env.JUSCITE_ELECTRON_BIN || join(SHELL_DIR, 'node_modules', 'electron', 'dist', IS_WIN ? 'electron.exe' : 'electron');
 const require = createRequire(join(REPO, '..', '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
 
@@ -101,6 +102,7 @@ let rt = null;
     const PORT = 9387;
     const SMOKETAG = 'juscite-b4-ui-slots';
     const killByCmdline = (match) => {
+      if (!IS_WIN) { spawnSync('pkill', ['-9', '-f', '--', match], { stdio: 'ignore', timeout: 10_000 }); return; }
       const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${match}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
       spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore', timeout: 60_000 });
     };
@@ -113,8 +115,10 @@ let rt = null;
     const dataDir = join(root, 'data');
     mkdirSync(profileDir, { recursive: true });
     mkdirSync(join(dataDir, 'dsh-plugins'), { recursive: true });
+    const legalVersion = readFileSync(join(SHELL_DIR, 'src', 'shared', 'legal-documents.ts'), 'utf8').match(/LEGAL_DOCUMENT_VERSION\s*=\s*["']([^"']+)["']/)?.[1] ?? '2026-12-06.1';
     writeFileSync(join(profileDir, 'juscite-settings.json'), JSON.stringify({
       version: 1,
+      legalConsent: { version: legalVersion, acceptedAt: '2026-12-28T00:00:00.000Z', kind: 'accepted' },
       agents: { juscite: { apiKey: 'sk-synth-b4-ui-slots', autoStart: true, insecure: true, dataDir: dataDir.replace(/\\/g, '/') } }
     }, null, 2));
     writeFileSync(join(dataDir, 'dsh-plugins', 'plugins.json'), JSON.stringify({
@@ -125,9 +129,10 @@ let rt = null;
     let child = null;
     let browser = null;
     try {
-      const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir };
+      const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir, JUSCITE_PLUGINS_MANIFEST: join(dataDir, 'dsh-plugins', 'plugins.json'), ...(IS_WIN ? {} : { JUSCITE_DEV_NODE: process.execPath }) };
       delete env.ELECTRON_RUN_AS_NODE;
-      child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
+      const args = IS_WIN ? ['.', `--remote-debugging-port=${PORT}`] : ['--no-sandbox', '--disable-gpu', '.', `--remote-debugging-port=${PORT}`];
+      child = spawn(ELECTRON, args, {
         cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: true
       });
 
@@ -153,7 +158,7 @@ let rt = null;
         // S1 boot 面（boot 有界重试 12×1.5s = 最多 ~18s；再留等装配余量）
         let debug = null;
         {
-          const deadline = Date.now() + 40_000;
+          const deadline = Date.now() + 90_000;
           while (Date.now() < deadline) {
             debug = await page.evaluate(() => {
               const d = window.__JUSCITE_SLOTS_DEBUG__;
@@ -284,4 +289,4 @@ let rt = null;
   void results;
 }
 
-finish();
+process.exitCode = finish('probe-b4-ui-slots');

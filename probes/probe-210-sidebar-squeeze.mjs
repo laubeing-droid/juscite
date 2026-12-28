@@ -47,7 +47,8 @@ const { check, finish } = (() => {
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const WORKSPACE = join(REPO, '..');
 const SHELL_DIR = join(REPO, 'shell-source');
-const APP = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
+const IS_WIN = process.platform === 'win32';
+const APP = process.env.JUSCITE_ELECTRON_BIN || join(SHELL_DIR, 'node_modules', 'electron', 'dist', IS_WIN ? 'electron.exe' : 'electron');
 const require = createRequire(join(WORKSPACE, '.tools', 'package.json'));
 const { chromium } = require('playwright-core');
 
@@ -85,16 +86,20 @@ async function waitSlotsSettled(page) {
 }
 
 function killByCmdline(match) {
+  if (!IS_WIN) { spawnSync('pkill', ['-9', '-f', '--', match], { stdio: 'ignore', timeout: 10_000 }); return; }
   spawnSync('powershell', ['-NoProfile', '-Command',
     `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${match}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
     { stdio: 'ignore', timeout: 60_000 });
 }
 async function waitProcessesGone(match, tries = 12) {
   for (let i = 0; i < tries; i++) {
-    const q = spawnSync('powershell', ['-NoProfile', '-Command',
-      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${match}*' } | Select-Object -ExpandProperty ProcessId`],
-      { encoding: 'utf8', timeout: 30_000 });
-    if (!(q.stdout ?? '').trim()) return true;
+    const q = IS_WIN
+      ? spawnSync('powershell', ['-NoProfile', '-Command',
+        `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${match}*' } | Select-Object -ExpandProperty ProcessId`],
+        { encoding: 'utf8', timeout: 30_000 })
+      : spawnSync('pgrep', ['-f', '--', match], { encoding: 'utf8', timeout: 10_000 });
+    const left = (q.stdout ?? '').split(/\r?\n/).map((s) => s.trim()).filter((s) => s && s !== String(process.pid));
+    if (left.length === 0) return true;
     killByCmdline(match);
     await sleep(1000);
   }
@@ -238,10 +243,11 @@ try {
   }, null, 2));
 
   // S1 启动真壳 + CDP attach
-  const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir };
+  const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir, ...(IS_WIN ? {} : { JUSCITE_DEV_NODE: process.execPath }) };
   delete env.ELECTRON_RUN_AS_NODE;
-  child = spawn(APP, ['.', `--remote-debugging-port=${PORT}`], {
-    cwd: SHELL_DIR, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: false
+  const args = IS_WIN ? ['.', `--remote-debugging-port=${PORT}`] : ['--no-sandbox', '--disable-gpu', '.', `--remote-debugging-port=${PORT}`];
+  child = spawn(APP, args, {
+    cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: false
   });
   let bootTail = '';
   child.stderr.on('data', (d) => { bootTail = (bootTail + String(d)).slice(-800); });
