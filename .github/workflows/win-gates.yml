@@ -133,7 +133,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $tray)) { Copy-Item -LiteralPath (Join-Path $repo 'shell-source\src\asset\img\juscite.png') -Destination $tray -Force }
           $yml = Join-Path $appRes 'app-update.yml'
           if (-not (Test-Path -LiteralPath $yml)) {
-            @('provider: generic', 'url: https://example.invalid/updates', 'updaterCacheDirName: juscite-updater') | Set-Content -Encoding UTF8 $yml
+            Copy-Item -LiteralPath (Join-Path $repo 'packaging\assets-src\app-update.yml') -Destination $yml -Force
           }
           $rtNm = Join-Path $repo 'runtime\node_modules'
           $faceNm = Join-Path $asarSrc 'juscite\node_modules'
@@ -159,7 +159,7 @@ jobs:
                 Write-Host ("  asar-src/{0}: {1:N0} B" -f $_.Name, [int64]$sz)
               }
               @{ baselineAsarBytes = $measuredBytes } | ConvertTo-Json | Set-Content -Encoding UTF8 'packaging\out\repack-baseline.json'
-              $ok = Invoke-Gate -Name 'gate.ps1 tail (repack..stacklock, CI baseline)' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'repack,wheels,assets,eb,zip,sha,reanchor,manifest,contract,stacklock')) -TimeoutMin 60
+              $ok = Invoke-Gate -Name 'gate.ps1 tail (repack..stacklock, CI baseline)' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'repack,wheels,assets,eb,zip,sha,reanchor,manifest,contract,stacklock', '-AssetsMode', 'repair')) -TimeoutMin 60
             }
           }
           if (-not $ok) {
