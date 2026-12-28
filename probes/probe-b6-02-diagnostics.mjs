@@ -47,19 +47,28 @@
  * 运行：hermes node22 probes/probe-b6-02-diagnostics.mjs（先构建壳：npm run build && npm run build:renderer）
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..');
 const SHELL_DIR = join(REPO, 'shell-source');
-const ELECTRON = join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
+const ELECTRON = process.platform === 'win32'
+  ? join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron.exe')
+  : [process.env.JUSCITE_ELECTRON_BIN, join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron'), join(homedir(), '.cache', 'electron-45-linux', 'electron')].find((p) => p && existsSync(p)) ?? join(SHELL_DIR, 'node_modules', 'electron', 'dist', 'electron');
 const WORKSPACE = join(REPO, '..');
-const require = createRequire(join(WORKSPACE, '.tools', 'package.json'));
-const { chromium } = require('playwright-core');
+const loadPlaywright = () => {
+  const nodeRoot = join(dirname(dirname(process.execPath)), 'lib', 'node_modules');
+  for (const base of [join(WORKSPACE, '.tools', 'package.json'), join(nodeRoot, 'playwright', 'package.json'), join(SHELL_DIR, 'package.json')]) {
+    if (!existsSync(base)) continue;
+    for (const pkg of ['playwright-core', 'playwright']) { try { return createRequire(base)(pkg); } catch {} }
+  }
+  return createRequire(import.meta.url)('playwright');
+};
+const { chromium } = loadPlaywright();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -186,12 +195,12 @@ function pureSegment() {
     Object.keys(doc.system).sort().join(',') === [...contract.DIAGNOSTIC_SYSTEM_KEYS].sort().join(','),
     `top=${topKeys} err=${errKeys}`);
 
-  // P2 负向验收纯段（#92 升级：案号/密钥/客户姓名/文书片段逐项夹带；旧调用方
-  // 形状仍带 summary 形参——新 record 有意忽略，原始报错文本零进入）：
-  // 毒料记录 → 文档与 ZIP 双面零泄漏
+  // P2 负向验收纯段（#92 + 46c816ef 白名单收口）：夹带案号/密钥/客户姓名/文书片段的
+  // 错误记录（旧调用方形状仍带 summary 形参，新 record 有意忽略）→ 双面零泄漏（14 marker）；
+  // 同时验证 (a) 白名单内 feature/step/code 保留精确固定模板，(b) 白名单外毒化标签坍缩为 unknown。
   const poisonHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite', locale: () => 'zh-CN' });
   poisonHub.record({ feature: 'probe-poison', step: 'inject', code: 'probe_poison', summary: POISON });
-  poisonHub.record({ feature: 'normal', step: 'boot', code: 'runtime_offline', summary: 'runtime not reachable (offline)' });
+  poisonHub.record({ feature: 'runtime', step: 'runtime-request', code: 'runtime_offline', summary: POISON });
   const poisonedDoc = poisonHub.collect();
   const docJson = JSON.stringify(poisonedDoc);
   const docLeaks = leaksIn(docJson, POISON_MARKERS);
@@ -200,25 +209,39 @@ function pureSegment() {
   check('P2-negative-acceptance-pure', '负向验收（纯段，#92 矩阵）：夹带案号/密钥/客户姓名/文书片段的错误记录不出现在文档与 ZIP 任何字节（14 marker 双面；旧调用方 summary 形参被有意忽略）',
     docLeaks.length === 0 && zipLeaks.length === 0,
     `docLeaks=${JSON.stringify(docLeaks)} zipLeaks=${JSON.stringify(zipLeaks)}`);
-  const sanitizedSummary = poisonedDoc.errors[0]?.summary ?? '';
-  check('P2b-i92-fixed-template', '#92 固定模板断言：summary==「feature 在 step 失败（code）」全文+feature/step/code 原值在位（定位能力不回退）+原始报错文本零携带',
-    sanitizedSummary === 'probe-poison 在 inject 失败（probe_poison）' &&
-    poisonedDoc.errors[0]?.feature === 'probe-poison' && poisonedDoc.errors[0]?.step === 'inject' && poisonedDoc.errors[0]?.code === 'probe_poison' &&
-    poisonedDoc.errors[1]?.summary === 'normal 在 boot 失败（runtime_offline）' &&
-    !sanitizedSummary.includes('购销合同'),
-    sanitizedSummary.slice(0, 120));
+  const collapsedSummary = poisonedDoc.errors[0]?.summary ?? '';
+  const allowlistedSummary = poisonedDoc.errors[1]?.summary ?? '';
+  check('P2b-i92-fixed-template', '#92 固定模板+白名单收口：白名单外毒化标签坍缩 unknown；白名单内 feature/step/code 保留精确模板「feature 在 step 失败（code）」+原始报错文本零携带',
+    collapsedSummary === 'unknown 在 unknown 失败（unknown）' &&
+    poisonedDoc.errors[0]?.feature === 'unknown' && poisonedDoc.errors[0]?.step === 'unknown' && poisonedDoc.errors[0]?.code === 'unknown' &&
+    allowlistedSummary === 'runtime 在 runtime-request 失败（runtime_offline）' &&
+    poisonedDoc.errors[1]?.feature === 'runtime' && poisonedDoc.errors[1]?.step === 'runtime-request' && poisonedDoc.errors[1]?.code === 'runtime_offline' &&
+    !collapsedSummary.includes('购销合同') && !allowlistedSummary.includes('购销合同'),
+    `collapsed=${collapsedSummary} | allowlisted=${allowlistedSummary}`);
 
-  // P3 ring 上限与字段截断（#92 后 summary=模板不再单独截断，上限经 feature/step/code 钉住）
-  const capHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite' });
-  for (let i = 0; i < 40; i++) capHub.record({ feature: `f${i}`, step: 's', code: 'c' });
+  // P3 ring 上限 30 + 5s 窗口去重 + 截断（46c816ef 白名单+去重口径：推进时钟跨过 5s 窗口验证真淘汰）
+  const SAFE_FEATS = ['runtime', 'renderer', 'approval', 'user-input', 'interrupt', 'notification', 'create-thread', 'send-message', 'gui-update'];
+  const SAFE_STPS = ['post-thread-turn', 'runtime-request', 'renderer-error'];
+  const SAFE_CDS = ['runtime_request_failed', 'runtime_offline', 'unknown'];
+  let tick = Date.UTC(2026, 0, 1);
+  const capHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite', now: () => new Date(tick += 6_000) });
+  for (let i = 0; i < 40; i++) {
+    capHub.record({ feature: SAFE_FEATS[i % SAFE_FEATS.length], step: SAFE_STPS[i % SAFE_STPS.length], code: SAFE_CDS[i % SAFE_CDS.length] });
+  }
   const capped = capHub.collect();
+  const dedupHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite', now: () => new Date(Date.UTC(2026, 0, 1)) });
+  dedupHub.record({ feature: 'runtime', step: 'runtime-request', code: 'runtime_offline' });
+  dedupHub.record({ feature: 'runtime', step: 'runtime-request', code: 'runtime_offline' });
+  const dedupCount = dedupHub.collect().errors[0]?.occurrenceCount ?? 0;
   const longHub = new d.DiagnosticsHub({ getAppVersion: () => '9.9.9-probe', productName: 'juscite' });
   longHub.record({ feature: 'x'.repeat(1000), step: 's', code: 'c' });
-  const longFeature = longHub.collect().errors[0].feature.length;
-  check('P3-ring-cap-and-field-cap', 'ring 有界（40 条记录只留最近 30）+结构化字段截断（1000 字 feature→≤240）',
-    capped.errors.length === d.DIAGNOSTIC_RING_CAPACITY && capped.errors[29].feature === 'f39' &&
-    longFeature <= d.DIAGNOSTIC_FIELD_CAP,
-    `ring=${capped.errors.length} tail=${capped.errors[29].feature} featureLen=${longFeature} cap=${d.DIAGNOSTIC_FIELD_CAP}`);
+  const longFeature = longHub.collect().errors[0]?.feature ?? '';
+  const sanitizedLongLen = d.sanitizeErrorSummary('x'.repeat(1000)).length;
+  check('P3-ring-cap-and-field-cap', 'ring 有界（40 条跨窗记录只留最近 30）+5s 窗口去重计数+白名单外超长字段坍缩 unknown+sanitizer 截断 ≤240',
+    capped.errors.length === d.DIAGNOSTIC_RING_CAPACITY &&
+    capped.errors[29]?.feature === SAFE_FEATS[39 % SAFE_FEATS.length] &&
+    dedupCount === 2 && longFeature === 'unknown' && sanitizedLongLen <= d.DIAGNOSTIC_FIELD_CAP + 1,
+    `ring=${capped.errors.length} tail=${capped.errors[29]?.feature} dedup=${dedupCount} longFeature=${longFeature} sanitizedLen=${sanitizedLongLen}`);
 
   // P4 ZIP 结构
   const sigOk = zipBuf.slice(0, 4).toString('latin1') === 'PK\u0003\u0004';
@@ -259,8 +282,12 @@ const PORT = 9393;
 const SMOKETAG = 'juscite-b6-02-diag';
 
 function killByCmdline(match) {
-  const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${match}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
-  spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore', timeout: 60_000 });
+  if (process.platform === 'win32') {
+    const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${match}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+    spawnSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore', timeout: 60_000 });
+  } else {
+    spawnSync('pkill', ['-9', '-f', match], { stdio: 'ignore', timeout: 10_000 });
+  }
 }
 
 let child = null;
@@ -284,13 +311,15 @@ try {
   mkdirSync(exportDir, { recursive: true });
   writeFileSync(join(profileDir, 'juscite-settings.json'), JSON.stringify({
     version: 1,
+    legalConsent: { version: '2026-12-06.1', acceptedAt: '2026-12-06T00:00:00.000Z', kind: 'accepted' },
     agents: { juscite: { apiKey: 'sk-synth-b6-02-diag', autoStart: true, insecure: true, dataDir: join(tmpRoot, 'data').replace(/\\/g, '/') } }
   }, null, 2));
 
   const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir, JUSCITE_DIAGNOSTICS_EXPORT_DIR: exportDir };
   delete env.ELECTRON_RUN_AS_NODE;
   const t0 = Date.now();
-  child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
+  const electronArgs = ['.', `--remote-debugging-port=${PORT}`, ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : [])];
+  child = spawn(ELECTRON, electronArgs, {
     cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: false
   });
 
@@ -329,11 +358,11 @@ try {
   check('S1-cdp-attach', 'CDP attach + dsGui 桥在位', page !== null, page ? page.url() : 'timeout');
   if (!page) throw new Error('CDP attach failed');
 
-  // S3 先经真 log:error 通道注入毒料（真 sink 路径：registerIpc → log:error → record）
+  // S3 经真 log:error 通道注入两条独立记录：白名单外毒料（坍缩 unknown）+ 白名单内 renderer
   await page.evaluate((poison) => window.dsGui.logError('probe-poison', poison, { extra: 'detail-never-bundled:' + poison }), POISON);
-  await page.evaluate(() => window.dsGui.logError('probe-normal', 'runtime not reachable (offline)'));
+  await page.evaluate(() => window.dsGui.logError('renderer', 'runtime not reachable (offline)'));
   await sleep(300);
-  check('S3-poison-injected', '毒料错误记录经真 log:error 通道进 sink', true);
+  check('S3-poison-injected', '毒料与白名单错误记录经真 log:error 通道进 sink', true);
 
   // S2 Ctrl+, 打开设置（general 缺省段）→ 按钮在 DOM
   await page.keyboard.press('Control+,');
@@ -373,8 +402,9 @@ try {
     return { json: JSON.stringify(doc), errors: doc.errors.length, version: doc.app.version };
   });
   const liveLeaks = leaksIn(collected.json, POISON_MARKERS);
-  const templateInLive = collected.json.includes(' 在 ') && collected.json.includes(' 失败（') && collected.json.includes('probe-poison 在 renderer-error 失败（unknown）');
-  check('S4-collect-whitelist-live', 'collect 真通道：毒料零泄漏+固定模板在位（真 sink 形状 probe-poison 在 renderer-error 失败（unknown））+记录数≥2',
+  const templateInLive = collected.json.includes('unknown 在 renderer-error 失败（unknown）') &&
+    collected.json.includes('renderer 在 renderer-error 失败（unknown）');
+  check('S4-collect-whitelist-live', 'collect 真通道：毒料零泄漏+固定模板在位（白名单外坍缩 unknown + 白名单内 renderer）+记录数≥2',
     liveLeaks.length === 0 && templateInLive && collected.errors >= 2,
     `errors=${collected.errors} leaks=${JSON.stringify(liveLeaks)} template=${templateInLive} version=${collected.version}`);
 
@@ -384,7 +414,7 @@ try {
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
       domEntries = await page.evaluate(() => {
-        const items = [...document.querySelectorAll('[data-diag-entry')];
+        const items = [...document.querySelectorAll('[data-diag-entry]')];
         return items.map((li) => (li.textContent ?? '').trim());
       }).catch(() => null);
       if (Array.isArray(domEntries) && domEntries.length >= 2) break;
@@ -400,7 +430,7 @@ try {
     domMatchesCollect,
     `dom=${domEntries ? domEntries.length : 'null'} collect=${expectedEntries.length} match=${domMatchesCollect}`);
 
-  // S5 点保存 → 真导出通道出 ZIP（探针缝目录）→ Expand-Archive → 逐文件扫描
+  // S5 点保存 → 真导出通道出 ZIP（探针缝目录）→ 解压 → 逐文件扫描
   const beforeExport = readdirSync(exportDir);
   await page.evaluate(() => {
     const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').includes('选择保存位置'));
@@ -420,8 +450,10 @@ try {
 
   if (zipPath) {
     const extractDir = join(tmpRoot, 'extracted');
-    const ps = `Expand-Archive -LiteralPath '${zipPath.replace(/\\/g, '/')}' -DestinationPath '${extractDir.replace(/\\/g, '/')}' -Force`;
-    const q = spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 60_000 });
+    mkdirSync(extractDir, { recursive: true });
+    const q = process.platform === 'win32'
+      ? spawnSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zipPath.replace(/\\/g, '/')}' -DestinationPath '${extractDir.replace(/\\/g, '/')}' -Force`], { encoding: 'utf8', timeout: 60_000 })
+      : spawnSync('python3', ['-c', 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', zipPath, extractDir], { encoding: 'utf8', timeout: 60_000 });
     const extracted = q.status === 0 ? readdirSync(extractDir) : [];
     let allClean = q.status === 0 && extracted.length === 2;
     for (const f of extracted) {
@@ -434,7 +466,7 @@ try {
     const summaryDoc = JSON.parse(summaryBytes);
     const contract = createRequire(join(SHELL_DIR, 'package.json'))('./out/shared/diagnostics-contract.js');
     const keysOk = Object.keys(summaryDoc).sort().join(',') === [...contract.DIAGNOSTIC_SUMMARY_KEYS].sort().join(',');
-    check('S5-zip-opens-and-clean', 'ZIP 可打开（Windows 原生 Expand-Archive）+逐文件零泄漏+闭集键复核+detail 字段不入包',
+    check('S5-zip-opens-and-clean', 'ZIP 可打开（原生解压）+逐文件零泄漏+闭集键复核+detail 字段不入包',
       allClean && keysOk && summaryBytes.includes('detail-never-bundled') === false &&
       !summaryBytes.includes('detail'),
       `files=${extracted.join(',')} keysOk=${keysOk}`);
@@ -446,7 +478,7 @@ try {
     const savedDoc = JSON.parse(summaryBytes);
     await sleep(600);
     const savedDomEntries = await page.evaluate(() =>
-      [...document.querySelectorAll('[data-diag-entry')].map((li) => (li.textContent ?? '').trim())
+      [...document.querySelectorAll('[data-diag-entry]')].map((li) => (li.textContent ?? '').trim())
     ).catch(() => null);
     const savedExpected = savedDoc.errors.map((e) => `${e.ts}${e.summary}`);
     const sameSourceOk = Array.isArray(savedDomEntries) &&
@@ -466,5 +498,10 @@ try {
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\nTOTAL: ${results.length} checks, PASS ${results.length - failed.length}, FAIL ${failed.length}`);
-if (tmpRoot) { try { spawnSync('powershell', ['-NoProfile', '-Command', `Remove-Item -Recurse -Force '${tmpRoot.replace(/\\/g, '/')}'`], { timeout: 30_000, stdio: 'ignore' }); } catch { /* 句柄延迟不遮绿 */ } }
+if (tmpRoot) {
+  try {
+    if (process.platform === 'win32') spawnSync('powershell', ['-NoProfile', '-Command', `Remove-Item -Recurse -Force '${tmpRoot.replace(/\\/g, '/')}'`], { timeout: 30_000, stdio: 'ignore' });
+    else rmSync(tmpRoot, { recursive: true, force: true });
+  } catch { /* 句柄延迟不遮绿 */ }
+}
 process.exit(failed.length === 0 ? 0 : 1);

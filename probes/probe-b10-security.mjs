@@ -144,7 +144,11 @@ function rawReq(base, path, { method = 'GET', host, token, body, omitHost = fals
   const headers = {};
   if (host !== undefined) headers.host = host;
   if (token) headers.authorization = `Bearer ${token}`;
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  const payload = body !== undefined ? Buffer.from(JSON.stringify(body), 'utf8') : undefined;
+  if (payload !== undefined) {
+    headers['content-type'] = 'application/json';
+    headers['content-length'] = String(payload.length);
+  }
   return new Promise((resolvePromise, rejectPromise) => {
     const req = httpRequest(
       { hostname, port, path, method, headers, ...(omitHost ? { setHost: false } : {}) },
@@ -163,7 +167,7 @@ function rawReq(base, path, { method = 'GET', host, token, body, omitHost = fals
       },
     );
     req.on('error', rejectPromise);
-    if (body !== undefined) req.write(JSON.stringify(body));
+    if (payload !== undefined) req.write(payload);
     req.end();
   });
 }
@@ -234,8 +238,11 @@ try {
   cleanup(rtA2);
 }
 
-// A3 + 档C/D: 显式 --insecure（附件/知识库默认开启）——路径穿越档在这里打
-const rtA3 = await launchAuthPosture(basePort + 2, { JUSCITE_RUNTIME_TOKEN: '' }, ['--insecure'], 'A3');
+// A3 + 档C/D: 显式 --insecure（附件/合规默认开启）——路径穿越档在这里打
+const rtA3ManifestDir = mkdtempSync(join(tmpdir(), 'b10-manifest-'));
+const rtA3Manifest = join(rtA3ManifestDir, 'plugins.json');
+writeFileSync(rtA3Manifest, JSON.stringify({ version: 1, plugins: [{ source: join(REPO_ROOT, 'plugins', 'dsh-engine', 'workspace') }] }), 'utf8');
+const rtA3 = await launchAuthPosture(basePort + 2, { JUSCITE_RUNTIME_TOKEN: '', JUSCITE_PLUGINS_MANIFEST: rtA3Manifest }, ['--insecure'], 'A3');
 try {
   const insecureList = await rawReq(rtA3.base, '/v1/threads');
   check('A3.1 explicit --insecure allows unauthenticated requests', insecureList.status === 200, `status=${insecureList.status}`);
@@ -249,8 +256,6 @@ try {
   writeFileSync(workspaceFile, 'WORKSPACE-INPUT', 'utf8');
 
   // —— knowledge face（2026-11-24 #120 知识库清退：/v1/knowledge/* 路由整族退役）——
-  // 受管根逃逸向量族（../链/盘外绝对/盘符/UNC/NUL）的共享守卫面由 path-guard
-  // 模块探针（probe-b2-guardrails11 S7-1）与下方 attachments 真面（C8-C12）继续守卫。
   const kGone = await rawReq(rtA3.base, '/v1/knowledge/file', { method: 'POST', body: { path: '../../escape-b10.md', content: 'x' } });
   const kGoneGet = await rawReq(rtA3.base, `/v1/knowledge/file?path=${encodeURIComponent('b10-ok/notes.md')}`);
   check('C1 knowledge face retired -> named 404（写/读两面均无路由，#120）', kGone.status === 404 && kGoneGet.status === 404, `write=${kGone.status} read=${kGoneGet.status}`);
@@ -268,22 +273,35 @@ try {
   const aOk = await rawReq(rtA3.base, '/v1/attachments/from-file', { method: 'POST', body: { name: 'case-b10.txt', sourcePath: workspaceFile, workspace } });
   check('C12 attachment workspace file passes -> 201', aOk.status === 201 && Boolean(aOk.json?.attachment?.id), `status=${aOk.status}`);
 
-  // —— compliance file.filePath / outputDir（受管根：dataDir ∪ workspace）——
-  const cOut = await rawReq(rtA3.base, '/data-compliance/tasks', { method: 'POST', body: { mode: 'review', file: { name: 'decoy.txt', filePath: outsideDecoy }, workspace } });
-  const cDrive = await rawReq(rtA3.base, '/data-compliance/tasks', { method: 'POST', body: { mode: 'review', file: { name: 'd.txt', filePath: 'D:\\b10-escape-d.txt' }, workspace } });
-  const cUnc = await rawReq(rtA3.base, '/data-compliance/tasks', { method: 'POST', body: { mode: 'review', file: { name: 'u.txt', filePath: '\\\\localhost\\c$\\Windows\\win.ini' }, workspace } });
-  const cNul = await rawReq(rtA3.base, '/data-compliance/tasks', { method: 'POST', body: { mode: 'review', file: { name: 'n.txt', filePath: `${workspace}\\a\0b.txt` }, workspace } });
-  const cOutDir = await rawReq(rtA3.base, '/data-compliance/tasks', { method: 'POST', body: { mode: 'desensitize', inputText: 'x', outputDir: outsideDecoyDir, workspace } });
-  const cErr = (r) => String(r.json?.error ?? '');
-  check('C13 compliance filePath outside roots -> 400 越界', cOut.status === 400 && /越界/.test(cErr(cOut)), `status=${cOut.status} ${cErr(cOut).slice(0, 70)}`);
-  check('C14 compliance filePath drive-switch -> 400 越界', cDrive.status === 400 && /越界/.test(cErr(cDrive)), `status=${cDrive.status} ${cErr(cDrive).slice(0, 70)}`);
-  check('C15 compliance filePath UNC -> 400 越界', cUnc.status === 400 && /越界/.test(cErr(cUnc)), `status=${cUnc.status} ${cErr(cUnc).slice(0, 70)}`);
-  check('C16 compliance filePath NUL -> 400 越界', cNul.status === 400 && /越界/.test(cErr(cNul)), `status=${cNul.status} ${cErr(cNul).slice(0, 70)}`);
-  check('C17 compliance outputDir outside roots -> 400 越界', cOutDir.status === 400 && /越界/.test(cErr(cOutDir)), `status=${cOutDir.status} ${cErr(cOutDir).slice(0, 70)}`);
-  const cOk = await rawReq(rtA3.base, '/data-compliance/tasks', { method: 'POST', body: { mode: 'review', file: { name: 'case-b10.txt', filePath: workspaceFile }, workspace } });
-  // 守卫通过后再谈环境：本机可能缺合规资源树/Python —— 只断言「不是越界拒绝」
-  const guardPassed = cOk.status === 201 || (cOk.status === 400 && !/越界/.test(cErr(cOk)));
-  check('C18 compliance workspace input passes the guard (201 or non-traversal 400)', guardPassed, `status=${cOk.status} ${cErr(cOk).slice(0, 60)}`);
+  // —— compliance（#175 迁至 workspace 插件：核心 /data-compliance/tasks 退役 404；插件入口禁止一切外部路径）——
+  const legacyComp = await rawReq(rtA3.base, '/data-compliance/tasks', { method: 'POST', body: { mode: 'review', file: { name: 'decoy.txt', filePath: outsideDecoy }, workspace } });
+  check('C12b legacy core /data-compliance/tasks retired -> 404（#175）', legacyComp.status === 404, `status=${legacyComp.status}`);
+  const compRoute = '/v1/dsh/plugin-api/api/juscite-workspace/compliance/tasks';
+  const compEnvRoute = '/v1/dsh/plugin-api/api/juscite-workspace/compliance/environment';
+  const mountDeadline = Date.now() + 15_000;
+  let compMounted = false;
+  while (Date.now() < mountDeadline) {
+    const envRes = await rawReq(rtA3.base, compEnvRoute);
+    if (envRes.status !== 404) { compMounted = true; break; }
+    await sleep(250);
+  }
+  if (!compMounted) throw new Error('workspace compliance route did not mount within 15s');
+  const cOut = await rawReq(rtA3.base, compRoute, { method: 'POST', body: { mode: 'review', file: { name: 'decoy.txt', filePath: outsideDecoy }, workspace } });
+  const cDrive = await rawReq(rtA3.base, compRoute, { method: 'POST', body: { mode: 'review', file: { name: 'd.txt', filePath: 'D:\\b10-escape-d.txt' }, workspace } });
+  const cUnc = await rawReq(rtA3.base, compRoute, { method: 'POST', body: { mode: 'review', file: { name: 'u.txt', filePath: '\\\\localhost\\c$\\Windows\\win.ini' }, workspace } });
+  const cNul = await rawReq(rtA3.base, compRoute, { method: 'POST', body: { mode: 'review', file: { name: 'n.txt', filePath: `${workspace}\\a\0b.txt` }, workspace } });
+  const cOutDir = await rawReq(rtA3.base, compRoute, { method: 'POST', body: { mode: 'desensitize', inputText: 'x', outputDir: outsideDecoyDir, workspace } });
+  const cErr = (r) => String(r.json?.error ?? r.json?.message ?? r.json?.code ?? '');
+  const pathDenied = (r) => r.status === 400 && /compliance_external_path_not_allowed|越界/.test(cErr(r));
+  check('C13 compliance filePath outside roots -> 400 external_path_not_allowed', pathDenied(cOut), `status=${cOut.status} ${cErr(cOut).slice(0, 70)}`);
+  check('C14 compliance filePath drive-switch -> 400 external_path_not_allowed', pathDenied(cDrive), `status=${cDrive.status} ${cErr(cDrive).slice(0, 70)}`);
+  check('C15 compliance filePath UNC -> 400 external_path_not_allowed', pathDenied(cUnc), `status=${cUnc.status} ${cErr(cUnc).slice(0, 70)}`);
+  check('C16 compliance filePath NUL -> 400 external_path_not_allowed', pathDenied(cNul), `status=${cNul.status} ${cErr(cNul).slice(0, 70)}`);
+  check('C17 compliance outputDir outside roots -> 400 external_path_not_allowed', pathDenied(cOutDir), `status=${cOutDir.status} ${cErr(cOutDir).slice(0, 70)}`);
+  const cOk = await rawReq(rtA3.base, compRoute, { method: 'POST', body: { mode: 'review', file: { name: 'case-b10.txt', dataBase64: Buffer.from('WORKSPACE-INPUT', 'utf8').toString('base64') } } });
+  // 守卫通过后再谈环境：本机可能缺合规资源树/Python（503 compliance_not_configured/missing）——只断言不是外部路径拒绝且非 404
+  const guardPassed = cOk.status === 200 || cOk.status === 201 || ((cOk.status === 400 || cOk.status === 503) && !/compliance_external_path_not_allowed|越界/.test(cErr(cOk)));
+  check('C18 compliance inline workspace payload passes path guard (200/201 or 503 env-unconfigured)', guardPassed, `status=${cOk.status} ${cErr(cOk).slice(0, 60)}`);
   const decoyStill = await import('node:fs/promises').then((fs) => fs.readFile(outsideDecoy, 'utf8'));
   check('C19 outside decoy file untouched by all traversal payloads', decoyStill === 'DECOY-UNTOUCHED', `content=${decoyStill.slice(0, 30)}`);
 
@@ -297,6 +315,7 @@ try {
   rmSync(workspace, { recursive: true, force: true });
 } finally {
   cleanup(rtA3);
+  rmSync(rtA3ManifestDir, { recursive: true, force: true });
 }
 
 const failed = checks.filter((c) => !c.ok);

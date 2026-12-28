@@ -19,11 +19,21 @@ import { calcRpc } from '../runtime/dist/modules/legal-calc.js'
 import { Router } from '../runtime/dist/server/router.js'
 import { mountLawLibraryModule } from '../runtime/dist/modules/law-library.js'
 import { LPR_SOURCE_URL, rateData } from '../plugins/dsh-engine/legal/calc/rates.js'
+import { CALCULATOR_GROUPS, sources } from '../plugins/dsh-engine/legal/calc/calculators.js'
 import { makeChecks } from './rig.mjs'
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..'), shell = join(repo, 'shell-source')
 const installedShell = shell
-const shellRequire = createRequire(join(installedShell, 'package.json')), toolsRequire = createRequire(join(repo, '..', '.tools', 'package.json'))
-const { build } = shellRequire('esbuild'), { chromium } = toolsRequire('playwright-core')
+const shellRequire = createRequire(join(installedShell, 'package.json'))
+const loadPlaywright = () => {
+  const nodeRoot = join(dirname(dirname(process.execPath)), 'lib', 'node_modules')
+  for (const base of [join(repo, '..', '.tools', 'package.json'), join(nodeRoot, 'playwright', 'package.json'), join(installedShell, 'package.json')]) {
+    if (!existsSync(base)) continue
+    for (const pkg of ['playwright-core', 'playwright']) { try { return createRequire(base)(pkg) } catch {} }
+  }
+  return createRequire(import.meta.url)('playwright')
+}
+const { build } = shellRequire('esbuild'), { chromium } = loadPlaywright()
+mkdirSync(join(repo, 'probes/out'), { recursive: true })
 const root = mkdtempSync(join(repo, 'probes/out/p144-calc-ui-'))
 console.log('ARTIFACTS=' + root)
 const environment = { JUSCITE_DATA_DIR: join(root, 'data'), JUSCITE_CASES_DIR: join(root, 'case-engine'), DSH_HOME: join(root, 'dsh'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_RUNTIME_TOKEN: 'synthetic-p144-token' }
@@ -32,8 +42,10 @@ const saved = new Map([...Object.keys(environment), 'JUSCITE_RUNTIME_URL'].map((
 const store = {}, bus = new EventBus(store), host = new DshPluginHost({ dataDir: environment.JUSCITE_DATA_DIR, store, bus, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(), approvalPolicy: 'auto' })
 const { check, finish } = makeChecks()
 const mirror = join(root, 'synthetic-law-mirror'); mkdirSync(mirror)
-writeFileSync(join(mirror, 'legal_documents.csv'), 'WJBS,BT\nsynthetic-fee,诉讼费用交纳办法\n')
-writeFileSync(join(mirror, 'legal_contents.csv'), 'DE_01001,DE_02001,DE_02002\nsynthetic-fee,000003000013010000,第十三条 合成镜像管道验收记录，不是实际法律条文。\nsynthetic-fee,000003000014010000,第十四条 合成镜像管道验收记录，不是实际法律条文。\n')
+const feeDocCode = sources.local_articles['诉讼费用交纳办法'].document_code
+const feeCodes = [...new Set([...sources.court_fee.local_article_codes['13'], ...sources.court_fee.local_article_codes['14']])]
+writeFileSync(join(mirror, 'legal_documents.csv'), `WJBS,BT\n${feeDocCode},诉讼费用交纳办法\n`)
+writeFileSync(join(mirror, 'legal_contents.csv'), 'DE_01001,DE_02001,DE_02002\n' + feeCodes.map((code, i) => `${feeDocCode},${code},第${i === 0 ? '十三' : '十四'}条 合成镜像管道验收记录（${code}），不是实际法律条文。`).join('\n') + '\n')
 const router = new Router(), lawModule = mountLawLibraryModule(router, { dbPath: join(root, 'laws.db'), mirrorRoot: mirror })
 const nativeFetch = globalThis.fetch
 globalThis.fetch = async (url, options) => String(url) === LPR_SOURCE_URL ? Response.json({ head: { rep_code: '200' }, records: rateData.records.filter((row) => row.era === 'LPR').slice(-12).map((row) => ({ showDateCN: row.published_on, '1Y': row.rates_percent['1y'], '5Y': row.rates_percent.over_5y })) }) : nativeFetch(url, options)
@@ -72,8 +84,8 @@ try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); process.env.JUSCITE_RUNTIME_URL = `http://127.0.0.1:${server.address().port}`
   const createCase = async (title) => { const response = await nativeFetch(`${process.env.JUSCITE_RUNTIME_URL}/v1/dsh/plugin-api/api/juscite-cases/workbench/save`, { method: 'POST', body: JSON.stringify({ title, party: title + '委托方', our_role: '代理人', case_type: 'civil_first', case_status: 'draft', amount_cents: 0 }) }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value.case.id }
   const caseA = await createCase('合成计算案件甲'), caseB = await createCase('合成计算案件乙')
-  const cache = join(process.env.LOCALAPPDATA, 'ms-playwright')
-  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter((name) => /^chromium_headless_shell-\d+$/.test(name)).sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1))).map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+  const cache = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : ''
+  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : (cache && existsSync(cache) ? readdirSync(cache).filter((name) => /^chromium_headless_shell-\d+$/.test(name)).sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1))).map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync) : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(existsSync))
   browser = await chromium.launch({ headless: true, ...(installedBrowser ? { executablePath: installedBrowser } : {}) }); console.log('BROWSER=' + browser.version())
   page = await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
   const errors = []; page.on('pageerror', (error) => errors.push(error.message))
@@ -81,7 +93,9 @@ try {
   const entry = page.locator('[data-app-drawer-row="plugin:juscite-calculators"]').first()
   check('category', 'normal drawer classifies calculator under the approved deadlines and fees label', (await entry.innerText()).includes('期限与费用'))
   await entry.click(); await page.locator('[data-calc-workbench]').waitFor(); await page.getByLabel('诉讼标的额（元）', { exact: true }).waitFor()
-  check('groups', 'all thirteen calculator groups are real navigation buttons', await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').count() === 13)
+  const expectedGroups = CALCULATOR_GROUPS.length + 2
+  const actualGroups = await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').count()
+  check('groups', `all ${expectedGroups} calculator navigation groups (14 domains + 2 extensions) are real navigation buttons`, actualGroups === expectedGroups, `actual=${actualGroups} expected=${expectedGroups}`)
   check('lpr-bar', 'same calc source provides both LPR terms and publication date', (await page.getByLabel('LPR最新报价').innerText()).includes('2026-11-20') && (await page.getByLabel('LPR最新报价').innerText()).includes('3.50%'))
   await page.getByLabel('关联案件', { exact: true }).selectOption(caseA)
   await page.getByLabel('诉讼标的额（元）', { exact: true }).fill('100000.00'); await page.getByRole('button', { name: '试算并保存', exact: true }).click(); await page.getByRole('status').filter({ hasText: '试算已保存' }).waitFor()
@@ -89,7 +103,8 @@ try {
   await page.getByRole('button', { name: '本机法条 · 诉讼费用交纳办法', exact: true }).click(); await page.getByLabel('本机法条原文').waitFor()
   check('law-domain', 'citation button reads actual laws domain with explicit synthetic mirror', (await page.getByLabel('本机法条原文').innerText()).includes('合成镜像管道验收记录'))
   const downloadEvent = page.waitForEvent('download'); await page.getByRole('button', { name: '导出 XLSX 底稿', exact: true }).click(); const download = await downloadEvent; const workbook = join(root, 'download.xlsx'); await download.saveAs(workbook)
-  const zip = spawnSync('py', ['-3', '-c', "import sys,zipfile,xml.etree.ElementTree as E\nwith zipfile.ZipFile(sys.argv[1]) as z:\n assert z.testzip() is None\n for n in z.namelist(): E.fromstring(z.read(n))\n assert '2300.00' in z.read('xl/worksheets/sheet1.xml').decode()", workbook], { encoding: 'utf8', windowsHide: true })
+  const pyCmd = process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]
+  const zip = spawnSync(pyCmd[0], [...pyCmd[1], '-c', "import sys,zipfile,xml.etree.ElementTree as E\nwith zipfile.ZipFile(sys.argv[1]) as z:\n assert z.testzip() is None\n for n in z.namelist(): E.fromstring(z.read(n))\n assert '2300.00' in z.read('xl/worksheets/sheet1.xml').decode()", workbook], { encoding: 'utf8', windowsHide: true })
   check('xlsx-download', 'normal browser download preserves valid readable XLSX across text-only IPC', zip.status === 0, zip.stderr)
   await page.getByRole('button', { name: '本机历史', exact: true }).click(); await page.getByRole('button', { name: '查看底稿', exact: true }).waitFor()
   check('history', 'one local worksheet saved under case A', await page.getByRole('button', { name: '查看底稿', exact: true }).count() === 1)

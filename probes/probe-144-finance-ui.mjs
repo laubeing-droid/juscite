@@ -22,11 +22,20 @@ import { LPR_SOURCE_URL, rateData } from '../plugins/dsh-engine/legal/calc/rates
 import { makeChecks } from './rig.mjs'
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..'), shell = join(repo, 'shell-source')
 const installedShell = shell
-const shellRequire = createRequire(join(installedShell, 'package.json')), toolsRequire = createRequire(join(repo, '..', '.tools', 'package.json'))
-const { build } = shellRequire('esbuild'), { chromium } = toolsRequire('playwright-core')
+const shellRequire = createRequire(join(installedShell, 'package.json'))
+const loadPlaywright = () => {
+  const nodeRoot = join(dirname(dirname(process.execPath)), 'lib', 'node_modules')
+  for (const base of [join(repo, '..', '.tools', 'package.json'), join(nodeRoot, 'playwright', 'package.json'), join(installedShell, 'package.json')]) {
+    if (!existsSync(base)) continue
+    for (const pkg of ['playwright-core', 'playwright']) { try { return createRequire(base)(pkg) } catch {} }
+  }
+  return createRequire(import.meta.url)('playwright')
+}
+const { build } = shellRequire('esbuild'), { chromium } = loadPlaywright()
+mkdirSync(join(repo, 'probes/out'), { recursive: true })
 const root = mkdtempSync(join(repo, 'probes/out/p144-finance-ui-'))
 console.log('ARTIFACTS=' + root)
-const environment = { JUSCITE_DATA_DIR: join(root, 'data'), JUSCITE_CASES_DIR: join(root, 'case-engine'), DSH_HOME: join(root, 'dsh'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_RUNTIME_TOKEN: 'synthetic-p144-token' }
+const environment = { JUSCITE_DATA_DIR: join(root, 'data'), JUSCITE_CASES_DIR: join(root, 'case-engine'), DSH_HOME: join(root, 'dsh'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_DOCS_DB: join(root, 'docs.db'), JUSCITE_RUNTIME_TOKEN: 'synthetic-p144-token' }
 Object.assign(environment, { JUSCITE_CASES_REGISTRY_DB: join(root, 'registry.db'), JUSCITE_CASES_REGISTRY_ROOT: join(root, 'case-files'), JUSCITE_CLIENTS_BOOK_DB: join(root, 'clients.db'), JUSCITE_EVIDENCE_DB: join(root, 'evidence.db'), JUSCITE_EVIDENCE_ROOT: join(root, 'evidence-files'), JUSCITE_SCHEDULE_LINKS_DB: join(root, 'schedule-links.db'), JUSCITE_SCHEDULE_BOARD_DB: join(root, 'schedule-board.db') })
 const saved = new Map([...Object.keys(environment), 'JUSCITE_RUNTIME_URL'].map((key) => [key, process.env[key]])); Object.assign(process.env, environment)
 const store = {}, bus = new EventBus(store), host = new DshPluginHost({ dataDir: environment.JUSCITE_DATA_DIR, store, bus, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(), approvalPolicy: 'auto' })
@@ -58,7 +67,7 @@ const server = createServer(async (request, response) => {
   } catch (error) { sendJson(response, error.status || 400, { message: error.message }) }
 })
 try {
-  for (const name of ['cases', 'schedule-links', 'legal']) assert.equal((await host.mountPackage(join(repo, 'plugins/dsh-engine', name)))[0].status, 'started')
+  for (const name of ['workspace', 'cases', 'schedule-links', 'docs', 'legal']) assert.equal((await host.mountPackage(join(repo, 'plugins/dsh-engine', name)))[0].status, 'started')
   check('client-bundle', 'calc web client is discovered through actual legal package manifest', host.clientBundles().some((row) => row.plugin === '@juscite/dsh-legal' && row.platform === 'web'))
   const renderer = join(shell, 'src/renderer/src').replaceAll('\\', '/')
   await build({ stdin: { resolveDir: installedShell, loader: 'tsx', contents: `
@@ -72,8 +81,8 @@ try {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); process.env.JUSCITE_RUNTIME_URL = `http://127.0.0.1:${server.address().port}`
   const createCase = async (title) => { const response = await nativeFetch(`${process.env.JUSCITE_RUNTIME_URL}/v1/dsh/plugin-api/api/juscite-cases/workbench/save`, { method: 'POST', body: JSON.stringify({ title, party: title + '委托方', our_role: '代理人', case_type: 'civil_first', case_status: 'active', opened_on: String(new Date().getFullYear()-1)+'-01-01', owner: '合成承办律师', opponent: title+'合成对方', conflictReviewed: true, conflictReason: '合成界面测试确认，无真实案卷', amount_cents: 0 }) }); const value = await response.json(); assert.equal(response.status, 200, JSON.stringify(value)); return value.case.id }
   const caseA = await createCase('合成营收案件甲'), caseB = await createCase('合成营收案件乙')
-  const cache = join(process.env.LOCALAPPDATA, 'ms-playwright')
-  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : readdirSync(cache).filter((name) => /^chromium_headless_shell-\d+$/.test(name)).sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1))).map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+  const cache = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : ''
+  const installedBrowser = existsSync(chromium.executablePath()) ? undefined : (cache && existsSync(cache) ? readdirSync(cache).filter((name) => /^chromium_headless_shell-\d+$/.test(name)).sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1))).map((name) => join(cache, name, 'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync) : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(existsSync))
   browser = await chromium.launch({ headless: true, ...(installedBrowser ? { executablePath: installedBrowser } : {}) }); console.log('BROWSER=' + browser.version())
   page = await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
   const errors = []; page.on('pageerror', (error) => errors.push(error.message))

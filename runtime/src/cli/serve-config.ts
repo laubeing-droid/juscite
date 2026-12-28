@@ -16,7 +16,13 @@ import { readBundleManifest } from '../host/dsh/wire/manifest.js';
 import { LCCC_MARKER } from '../modules/law-library.js';
 
 export const DEFAULT_PORT = 8899;
-const LOOPBACK_BIND_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+export function isLoopbackBindHost(host: string): boolean {
+  const lower = host.trim().toLowerCase();
+  if (lower === 'localhost' || lower === '::1' || lower === '[::1]') return true;
+  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+  return Boolean(m && [m[1], m[2], m[3]].every((p) => Number(p) <= 255 && !/^0\d/.test(p!)));
+}
 
 export function loadLocalEnv(): void {
   if (process.env.JUSCITE_SKIP_LOCAL_ENV === '1') return;
@@ -109,15 +115,9 @@ export function resolveBootConfig(): { config: ServerConfig; host: string; port:
   if (!insecure && !configuredToken) {
     process.stderr.write('[juscite runtime] JUSCITE_RUNTIME_TOKEN not set - an ephemeral per-boot Bearer token is enforced (pass --insecure explicitly to disable auth)\n');
   }
-  const loopbackBind = LOOPBACK_BIND_HOSTS.has(host);
-  if (insecure && !loopbackBind) {
-    process.stderr.write('[juscite runtime] insecure_requires_loopback: --insecure is only allowed on a loopback bind (127.0.0.1/[::1]/localhost)\n');
-    process.exit(1);
-  }
-  if (!loopbackBind && token.length < 32) {
-    process.stderr.write('[juscite runtime] token_too_short: a non-loopback bind requires a non-empty token of at least 32 characters\n');
-    process.exit(1);
-  }
+  const loopbackBind = isLoopbackBindHost(host);
+  if (insecure && !loopbackBind) { process.stderr.write('[juscite runtime] insecure_requires_loopback: --insecure is only allowed on a loopback bind (127.0.0.0/8/[::1]/localhost)\n'); process.exit(1); }
+  if (!loopbackBind && token.length < 32) { process.stderr.write('[juscite runtime] token_too_short: a non-loopback bind requires a non-empty token of at least 32 characters\n'); process.exit(1); }
   mkdirSync(dataDir, { recursive: true });
   const config: ServerConfig = {
     host, port, dataDir, approvalPolicy: String(cli['approval-policy']), sandboxMode: String(cli['sandbox-mode']),
