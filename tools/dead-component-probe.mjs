@@ -30,12 +30,11 @@
  * 前置：npm run build:renderer（shell-source）后产物=源码；runtime 相另需
  *       ../.tools/node_modules/playwright-core 与 .electron-dist 在位。
  */
-import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, extname, join, relative } from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { runRuntimePhase } from './dead-component-runtime.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..');
@@ -100,6 +99,42 @@ function refSurfaceFiles() {
   });
 }
 
+function analyzeComponent(abs, contents, chunkFiles, chunkTexts) {
+  const rel = relative(REPO, abs).replace(/\\/g, '/');
+  const src = readFileSync(abs, 'utf8');
+  const { symbols, isBarrel } = extractExports(src);
+  const base = basename(abs, extname(abs));
+  const ownTest = (f) => basename(f).startsWith(base + '.') && /\.test\.(ts|tsx|js|mjs)$/.test(basename(f));
+  const refFiles = [], traces = [];
+  if (isBarrel) {
+    const endName = base === 'index' ? basename(dirnameOf(abs)) : base;
+    const barrelRe = new RegExp("['\"][^'\"]*/" + escRe(endName) + "['\"]");
+    for (const [f, content] of contents) {
+      if (f === rel || ownTest(f)) continue;
+      if (barrelRe.test(content) || content.includes(endName + '/index')) { refFiles.push(f); traces.push({ file: f, kind: kindOf(f) }); }
+    }
+  } else {
+    const wordRe = new RegExp('\\b(?:' + [base, ...symbols].map(escRe).join('|') + ')\\b');
+    for (const [f, content] of contents) {
+      if (f === rel || ownTest(f)) continue;
+      if (wordRe.test(content)) { refFiles.push(f); traces.push({ file: f, kind: kindOf(f) }); }
+    }
+  }
+  const chunkHits = [];
+  if (!isBarrel) {
+    const wordRe = new RegExp('\\b(?:' + [base, ...symbols].map(escRe).join('|') + ')\\b');
+    for (let i = 0; i < chunkTexts.length; i++) {
+      if (wordRe.test(chunkTexts[i])) chunkHits.push(relative(REPO, chunkFiles[i]).replace(/\\/g, '/'));
+    }
+  }
+  const verdict = refFiles.length > 0 ? 'referenced' : (!isBarrel && chunkHits.length > 0) ? 'suspicious-chunk' : 'dead-static';
+  return {
+    path: rel, basename: base, layer: '前端组件', exports: symbols.slice(0, 12), isBarrel,
+    refCount: refFiles.length, traces: traces.slice(0, 10), traceKinds: countKinds(traces),
+    chunkHitCount: chunkHits.length, chunkHitFiles: chunkHits.slice(0, 5), verdict
+  };
+}
+
 function staticPhase() {
   const comps = listComponents();
   console.log(`== static 相：components 全集 ${comps.length} 个 .ts/.tsx ==`);
@@ -110,69 +145,12 @@ function staticPhase() {
     try { contents.set(f, readFileSync(join(REPO, f), 'utf8')); }
     catch (e) { fail(`引用面读失败 ${f}: ${e.message}`); }
   }
-  let chunkFiles = [];
-  if (existsSync(OUT_RENDERER)) chunkFiles = walk(OUT_RENDERER).filter((p) => /\.(js|html|css)$/.test(p));
-  else console.log('WARN: out/renderer 不存在，产物对表跳过（先 npm run build:renderer）');
+  const chunkFiles = existsSync(OUT_RENDERER) ? walk(OUT_RENDERER).filter((p) => /\.(js|html|css)$/.test(p)) : [];
+  if (!chunkFiles.length) console.log('WARN: out/renderer 不存在，产物对表跳过（先 npm run build:renderer）');
   const chunkTexts = chunkFiles.map((p) => readFileSync(p, 'utf8'));
   console.log(`产物 chunk 对表面: ${chunkFiles.length} 个（.js/.html/.css）`);
   const t0 = Date.now();
-  const results = [];
-  for (const abs of comps) {
-    const rel = relative(REPO, abs).replace(/\\/g, '/');
-    const src = readFileSync(abs, 'utf8');
-    const { symbols, isBarrel } = extractExports(src);
-    const base = basename(abs, extname(abs));
-    const ownTest = (f) => {
-      const b = basename(f);
-      return b.startsWith(base + '.') && /\.test\.(ts|tsx|js|mjs)$/.test(b);
-    };
-    // 引用计数（排除自身与同名义伴测试；barrel 只认目录式 import 路径）
-    const refFiles = [];
-    const traces = [];
-    if (isBarrel) {
-      // barrel 引用口径：index.ts 认「以父目录名收尾」的目录式 import（…/astryx'）；
-      // 其余 barrel 文件认「以自身文件名收尾」的 import（…/settings-sections'）。
-      const endName = base === 'index' ? basename(dirnameOf(abs)) : base;
-      const barrelRe = new RegExp("['\"][^'\"]*/" + escRe(endName) + "['\"]");
-      for (const [f, content] of contents) {
-        if (f === rel || ownTest(f)) continue;
-        if (barrelRe.test(content) || content.includes(endName + '/index')) {
-          refFiles.push(f);
-          traces.push({ file: f, kind: kindOf(f) });
-        }
-      }
-    } else {
-      const wordRe = new RegExp('\\b(?:' + [base, ...symbols].map(escRe).join('|') + ')\\b');
-      for (const [f, content] of contents) {
-        if (f === rel || ownTest(f)) continue;
-        if (wordRe.test(content)) {
-          refFiles.push(f);
-          traces.push({ file: f, kind: kindOf(f) });
-        }
-      }
-    }
-    // 产物对表（barrel 纯 re-export 无自身产物可查，结构性跳过）
-    let chunkHits = [];
-    if (!isBarrel) {
-      const wordRe = new RegExp('\\b(?:' + [base, ...symbols].map(escRe).join('|') + ')\\b');
-      for (let i = 0; i < chunkTexts.length; i++) {
-        if (wordRe.test(chunkTexts[i])) chunkHits.push(relative(REPO, chunkFiles[i]).replace(/\\/g, '/'));
-      }
-    }
-    let verdict;
-    if (refFiles.length > 0) verdict = 'referenced';
-    else if (isBarrel) verdict = 'dead-static';
-    else if (chunkHits.length > 0) verdict = 'suspicious-chunk';
-    else verdict = 'dead-static';
-    results.push({
-      path: rel, basename: base, layer: '前端组件',
-      exports: symbols.slice(0, 12), isBarrel,
-      refCount: refFiles.length, traces: traces.slice(0, 10),
-      traceKinds: countKinds(traces),
-      chunkHitCount: chunkHits.length, chunkHitFiles: chunkHits.slice(0, 5),
-      verdict
-    });
-  }
+  const results = comps.map((abs) => analyzeComponent(abs, contents, chunkFiles, chunkTexts));
   console.log(`静态分析耗时 ${Math.round((Date.now() - t0) / 1000)}s\n`);
   return { results, chunkFileCount: chunkFiles.length };
 }
@@ -254,180 +232,10 @@ function clickablesFn() {
 }
 
 async function runtimePhase() {
-  const st = staticPhase();
-  if (!existsSync(ELECTRON)) fail('缺 shell-source/.electron-dist/electron.exe');
-  if (!existsSync(join(OUT_RENDERER, 'index.html'))) fail('缺 out/renderer/index.html（先 cd shell-source && npm run build:renderer）');
-  const newestSrc = Math.max(...listComponents().map((p) => statSync(p).mtimeMs));
-  const builtAt = statSync(join(OUT_RENDERER, 'index.html')).mtimeMs;
-  if (newestSrc > builtAt + 2000) fail('out/renderer 落后于组件源码（先重构建 npm run build:renderer，保证产物=源码再观测）');
-  const require = createRequire(join(REPO, '..', '.tools', 'package.json'));
-  const { chromium } = require('playwright-core');
-
-  console.log('\n== runtime 相：真壳挂载观测（CDP 9387，合成 profile，零模型调用）==');
-  killByCmdline(`--remote-debugging-port=${PORT}`);
-  killByCmdline(SMOKETAG);
-  await new Promise((r) => setTimeout(r, 1000));
-  const root = mkdtempSync(join(tmpdir(), `${SMOKETAG}-`));
-  const profileDir = join(root, 'profile');
-  const dataDir = join(root, 'data');
-  mkdirSync(profileDir, { recursive: true });
-  mkdirSync(join(dataDir, 'dsh-plugins'), { recursive: true });
-  writeFileSync(join(profileDir, 'juscite-settings.json'), JSON.stringify({
-    version: 1,
-    agents: { juscite: { apiKey: 'sk-synth-dcp', autoStart: true, insecure: true, dataDir: dataDir.replace(/\\/g, '/') } }
-  }, null, 2));
-
-  let child = null;
-  let browser = null;
-  const roundLog = [];
-  let mountedNames = [];
-  try {
-    const env = { ...process.env, JUSCITE_USER_DATA_DIR: profileDir };
-    delete env.ELECTRON_RUN_AS_NODE;
-    child = spawn(ELECTRON, ['.', `--remote-debugging-port=${PORT}`], {
-      // windowsHide 与 b6-g6/b0r7 对齐（false）：Electron 45 下 true 会让壳停在
-      // StartupShell（35 时代无此现象），真壳遍历没有主界面可走。
-      cwd: SHELL_DIR, env, stdio: ['ignore', 'ignore', 'ignore'] /* 子进程输出无人消费：Electron 45 启动日志会写满 64KB 管道缓冲冻结 boot（背压），丢弃即可 */, windowsHide: false
-    });
-    let page = null;
-    {
-      const deadline = Date.now() + 90_000;
-      while (Date.now() < deadline && !page) {
-        try {
-          const res = await fetch(`http://127.0.0.1:${PORT}/json/list`, { signal: AbortSignal.timeout(900) });
-          const targets = await res.json();
-          if (Array.isArray(targets) && targets.length > 0) {
-            browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
-            const pages = browser.contexts()[0]?.pages() ?? [];
-            const cand = pages.find((p) => /index\.html|workbench/i.test(p.url())) ?? pages[0] ?? null;
-            if (cand && await cand.evaluate(() => Boolean(document.querySelector('body *'))).catch(() => false)) page = cand;
-          }
-        } catch { /* 壳未起完，轮询重试 */ }
-        if (!page) await new Promise((r) => setTimeout(r, 500));
-      }
-    }
-    if (!page) fail('90s 内未完成 CDP attach（真壳没起来）');
-    console.log(`attach: ${page.url()}`);
-    let bootNames = [];
-    {
-      const deadline = Date.now() + 30_000;
-      while (Date.now() < deadline) {
-        const c = await page.evaluate(collectFn).catch(() => null);
-        if (c && c.ok) { bootNames = c.names; break; }
-        await new Promise((r) => setTimeout(r, 500));
-      }
-    }
-    if (bootNames.length === 0) {
-      const diag = await page.evaluate(() => ({
-        title: document.title,
-        text: (document.body?.innerText || '').slice(0, 400),
-        buttons: document.querySelectorAll('button').length,
-        html: (document.body ? document.body.innerHTML : '').slice(0, 400)
-      })).catch((e) => ({ err: String(e).slice(0, 160) }));
-      fail('fiber 根未找到（30s 内页面未挂载 React）诊断=' + JSON.stringify(diag));
-    }
-    const bootDiag = await page.evaluate(() => ({
-      title: document.title,
-      text: (document.body?.innerText || '').slice(0, 300),
-      allButtons: document.querySelectorAll('button, a, [role="tab"], [role="menuitem"], [role="option"], [data-sidebar-hover-target]').length,
-      visibleButtons: [...document.querySelectorAll('button')].filter((b) => b.offsetParent).length
-    })).catch((e) => ({ err: String(e).slice(0, 160) }));
-    // UI 就绪等待 + 法律同意门放行（LegalConsentBoundary）：合成 profile 冷启动在
-    // Electron 45 上比 35 慢（Loading→设置读取→同意门→主界面），门出现就「暂不确认」
-    // 放行（不写同意记录），侧栏可点即就绪；120s 等不到=大声失败，不带病产出证据。
-    let uiReady = false, consentDeferred = false;
-    {
-      const deadline = Date.now() + 120_000;
-      while (Date.now() < deadline && !uiReady) {
-        const st = await page.evaluate(() => {
-          const deferBtn = document.querySelector('button[data-legal-defer]:not(:disabled)');
-          if (deferBtn) { deferBtn.click(); return 'deferred'; }
-          const gate = document.querySelector('[role="dialog"][aria-label*="用户协议"]');
-          if (gate) return 'gate';
-          const clickable = document.querySelector('button, [role="tab"], [data-sidebar-hover-target]');
-          return clickable ? 'ready' : 'loading';
-        }).catch(() => 'loading');
-        if (st === 'deferred') consentDeferred = true;
-        if (st === 'ready') uiReady = true;
-        await new Promise((r) => setTimeout(r, st === 'loading' ? 1000 : 500));
-      }
-    }
-    if (!uiReady) {
-      const diag = await page.evaluate(() => ({
-        text: (document.body?.innerText || '').slice(0, 300),
-        buttons: document.querySelectorAll('button').length
-      })).catch((e) => ({ err: String(e).slice(0, 160) }));
-      fail(`真壳 120s 未到主界面（同意门处理=${consentDeferred ? 'deferred' : '未出现'}）诊断=${JSON.stringify(diag)}`);
-    }
-    console.log(`UI 就绪（同意门${consentDeferred ? '已放行' : '未出现'}）；boot 诊断: ${JSON.stringify(bootDiag)}`);
-    console.log(`boot 挂载名(${bootNames.length}): ${JSON.stringify(bootNames.slice(0, 25))}${bootNames.length > 25 ? ' …' : ''}`);
-    const union = new Set(bootNames);
-    const merge = () => page.evaluate(collectFn).then((c) => {
-      if (!c || !c.ok) throw new Error('fiber 根未找到（页面非 React 或渲染失败）');
-      for (const n of c.names) union.add(n);
-      return c.names.length;
-    });
-    await merge();
-    console.log(`boot 挂载集合: ${union.size} 个组件名`);
-    // 侧栏/页签逐行 DOM 级点击遍历（b4 S6 同款：行内 el.click()，规避可见性规则误伤）
-    const clicked = new Set();
-    for (let round = 0; round < 48; round += 1) {
-      const list = await page.evaluate(clickablesFn);
-      const next = list.find((c) => !clicked.has(c.key));
-      if (!next) break;
-      const okClick = await page.evaluate((key) => {
-        const els = [...document.querySelectorAll('button, a, [role="tab"], [role="menuitem"], [role="option"], [data-sidebar-hover-target]')];
-        const el = els.find((e) => e.tagName + '|' + (e.textContent || '').trim().replace(/\s+/g, ' ') === key);
-        if (!el) return false;
-        el.click();
-        return true;
-      }, next.key).catch(() => false);
-      if (!okClick) { clicked.add(next.key); continue; }
-      clicked.add(next.key);
-      await new Promise((r) => setTimeout(r, 700));
-      const n = await merge();
-      // Escape 收起弹层，避免下一轮困在对话框里
-      await page.evaluate(() => {
-        for (const t of [window, document, document.activeElement]) {
-          t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-        }
-      }).catch(() => {});
-      roundLog.push({ round, clicked: next.text, mountedNow: n, unionSize: union.size });
-    }
-    console.log(`遍历完成：点击 ${clicked.size} 项 / ${roundLog.length} 轮，挂载集合并集 ${union.size} 个组件名`);
-    mountedNames = [...union].sort();
-
-    // 对表：静态候选 × 挂载集合（basename 或任一导出符号出现在挂载集合=活）
-    // barrel 是编译期门面（纯 re-export 无自身运行时形态），运行时对表记 n/a。
-    const cands = st.results.filter((r) => r.verdict === 'dead-static' || r.verdict === 'suspicious-chunk');
-    const verdicts = cands.map((c) => {
-      if (c.isBarrel) return { path: c.path, basename: c.basename, staticVerdict: c.verdict, mountedName: null, runtime: 'n/a-barrel' };
-      const names = [c.basename, ...c.exports];
-      const hit = names.find((n) => union.has(n)) ?? null;
-      return { path: c.path, basename: c.basename, staticVerdict: c.verdict, mountedName: hit, runtime: hit ? 'mounted' : 'not-mounted' };
-    });
-    const controls = CONTROLS.map((rel) => {
-      const row = st.results.find((r) => r.path === rel);
-      if (!row) return { path: rel, present: false };
-      const names = [row.basename, ...row.exports];
-      const hit = names.find((n) => union.has(n)) ?? null;
-      return { path: rel, present: Boolean(hit), mountedName: hit };
-    });
-    const reliable = controls.every((c) => c.present);
-    if (!reliable) console.log('WARN: 对照组未全部挂载——本次观测不可靠（页面未渲染出完整工作台），runtime 证据不得采信');
-    console.log('\n-- 静态候选 × 挂载观测 --');
-    for (const v of verdicts) console.log(`${v.runtime === 'mounted' ? 'MOUNTED' : 'absent '} ${v.basename}  (${v.path})`);
-    console.log('-- 对照组（活件应 mounted）--');
-    for (const c of controls) console.log(`${c.present ? 'MOUNTED' : 'absent '} ${c.path}${c.mountedName ? ' as ' + c.mountedName : ''}`);
-    return { st, mountedNames, verdicts, controls, reliable, roundLog };
-  } finally {
-    if (browser) await browser.close().catch(() => {});
-    if (child) { try { child.kill(); } catch { /* 已退出 */ } }
-    killByCmdline(`--remote-debugging-port=${PORT}`);
-    killByCmdline(SMOKETAG);
-    await new Promise((r) => setTimeout(r, 800));
-    try { rmSync(root, { recursive: true, force: true }); } catch { /* temp 清理尽力 */ }
-  }
+  return runRuntimePhase({
+    REPO, SHELL_DIR, OUT_RENDERER, ELECTRON, PORT, SMOKETAG, CONTROLS,
+    staticPhase, listComponents, killByCmdline, collectFn, clickablesFn, fail
+  });
 }
 
 function markdownTable({ st, verdicts }) {

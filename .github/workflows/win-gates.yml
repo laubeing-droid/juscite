@@ -48,6 +48,30 @@ jobs:
       - uses: ./.github/actions/win-setup
         with:
           with-playwright: 'true'
+          with-plugin-cache: 'true'
+
+      - name: Build plugin pool deps (MemOS dist for knowledge/UI probes)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $mem = 'plugins/dsh-engine/knowledge/upstream/MemOS'
+          if (Test-Path -LiteralPath (Join-Path $mem 'package-lock.json')) {
+            & npm.cmd --prefix $mem ci --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log
+            & node (Join-Path $mem 'node_modules/typescript/bin/tsc') -p (Join-Path $mem 'tsconfig.build.json') --sourceMap false --declarationMap false --declaration false 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log -Append
+            & node (Join-Path $mem 'scripts/copy-runtime-assets.cjs') 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log -Append
+          }
+          $sl = 'plugins/dsh-engine/schedule-links/vendor/@deepseek-ai/dsh-util-time'
+          $timeLock = Get-Content -Raw -Encoding UTF8 'packaging/scripts/schedule-time-lock.json' | ConvertFrom-Json -AsHashtable
+          $timeWork = Join-Path $env:RUNNER_TEMP 'sl-time-install'
+          if (Test-Path -LiteralPath $timeWork) { Remove-Item -Recurse -Force $timeWork }
+          New-Item -ItemType Directory -Force -Path $timeWork | Out-Null
+          $timeLock['packages'][''] | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $timeWork 'package.json')
+          Copy-Item -LiteralPath 'packaging/scripts/schedule-time-lock.json' -Destination (Join-Path $timeWork 'package-lock.json') -Force
+          & npm.cmd --prefix $timeWork ci --omit=dev --no-bin-links --ignore-scripts --offline --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log -Append
+          if (Test-Path -LiteralPath (Join-Path $sl 'node_modules')) { Remove-Item -Recurse -Force (Join-Path $sl 'node_modules') }
+          New-Item -ItemType Directory -Force -Path (Join-Path $sl 'node_modules') | Out-Null
+          & robocopy.exe (Join-Path $timeWork 'node_modules') (Join-Path $sl 'node_modules') /MIR /R:2 /W:2 /NFL /NDL /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy sl-time node_modules failed: $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
 
       - name: Core and Windows-native probes
         run: |
@@ -59,6 +83,9 @@ jobs:
           Invoke-NodeGate 'publish-guard selftest' @('tools/publish-guard.mjs', '--selftest') 10
           Invoke-NodeGate 'publish-guard tree HEAD' @('tools/publish-guard.mjs', '--tree', 'HEAD') 10
           Invoke-NodeGate 'absorb PREP' @('probes/absorb-run.mjs', 'PREP') 15
+          Invoke-NodeGate 'probe-health' @('probes/probe-health.mjs') 10
+          Invoke-NodeGate 'probe-regress-http-face' @('probes/probe-regress-http-face.mjs') 10
+          Invoke-NodeGate 'probe-b10-security' @('probes/probe-b10-security.mjs') 15
           Invoke-NodeGate 'probe-d1-contract-table' @('probes/probe-d1-contract-table.mjs') 10
           Invoke-NodeGate 'probe-host-route-table' @('probes/probe-host-route-table.mjs') 15
           Invoke-NodeGate 'probe-56 NTFS realpath boundary' @('probes/probe-56-resolve-inside-realpath.mjs') 10

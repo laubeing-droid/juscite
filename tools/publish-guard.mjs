@@ -176,24 +176,119 @@ function snapshotResidue(rev) {
 }
 
 // ── 自测：临时仓里装上钩子，逐情形验证 ──
+function resolveSelftestSh() {
+  if (!spawnSync('sh', ['-c', 'exit 0'], { encoding: 'utf8' }).error) return 'sh';
+  const exe = process.platform === 'win32' ? 'sh.exe' : 'sh';
+  const probe = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
+  const base = probe.status === 0 ? probe.stdout.toString().trim() : '';
+  const cands = base ? [join(base, '..', '..', 'usr', 'bin', exe), join(base, '..', '..', '..', 'usr', 'bin', exe)] : [];
+  for (const cand of cands) if (!spawnSync(cand, ['-c', 'exit 0'], { encoding: 'utf8' }).error) return cand;
+  throw new Error('selftest 依赖 sh 解释器：PATH 与 ' + (base || 'git --exec-path') + ' 相邻 usr/bin 都没有可用的 sh');
+}
+
+function selftestPathsAndSecrets(c) {
+  const { put, commit, push, drop, rejected, expect, tail } = c;
+  put('README.md', '# clean\n');
+  let r = commit('chore: clean start');
+  expect('干净文件可提交', r.status === 0, tail(r));
+  expect('干净历史可推送', push().status === 0, tail(push()));
+  rejected('内部文档路径被拒', 'docs/archaeology/x.md', 'internal\n', /不得入库：内部工作文档/);
+  rejected('本机环境文件被拒', 'tools/env.local.ps1', "$env:X = 'y'\n", /不得入库：本机环境配置/);
+  rejected('字节码缓存被拒', 'a/b/__pycache__/x/y.pyc', 'x', /不得入库：(运行时|字节码)缓存/);
+  rejected('探针临时调试目录被拒（仓库根）', 'probe-dbg-fVJHTb/learn-source.docx', 'debug\n', /不得入库：探针临时调试目录/);
+  rejected('探针临时调试目录被拒（嵌套路径）', 'sub/probe-dbg-abc/tmp.txt', 'debug\n', /不得入库：探针临时调试目录/);
+  rejected('新文件含本机路径被拒', 'notes.md', 'path = "D:\\Codex\\x"\n', /本机路径：local-path.*notes\.md/);
+  const k = (...parts) => parts.join('');
+  const pem = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC';
+  rejected('GitHub 令牌被拒', 'token.txt', 'token = ' + k('gh', 'p_', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456') + '\n', /密钥样式 github-token/);
+  rejected('细粒度 GitHub 令牌被拒', 'token.txt', 't = ' + k('github_pat_', '11ABCDEFG0aBcDeFgHiJkLmNoPqRsTuVwXyZ') + '\n', /密钥样式 github-fine-grained-token/);
+  rejected('接口密钥 sk- 被拒', 'token.txt', 'key = "' + k('sk-', '9fKq2LmZ8xR4tW7yB3cD', '5eF6gH1jK0aPq') + '"\n', /密钥样式 api-key/);
+  rejected('AWS 访问密钥被拒', 'token.txt', 'aws = ' + k('AKIA', 'Q7X2M9PLW4TR8BVD') + '\n', /密钥样式 aws-access-key/);
+  rejected('Slack 令牌被拒', 'token.txt', 'slack = ' + k('xoxb-', '123456789012-AbCdEfGhIjKl') + '\n', /密钥样式 slack-token/);
+  rejected('私钥块（转义换行写法）被拒', 'token.txt', 'key = "' + k('-----BEGIN ', 'PRIVATE KEY-----', '\\n', pem) + '"\n', /密钥样式 private-key/);
+  rejected('私钥块（真换行）被拒', 'pem.txt', k('-----BEGIN RSA ', 'PRIVATE KEY-----', '\n', pem, '\n'), /密钥样式 private-key/);
+  put('notes.md', 'see risk-assessment-from-targets-pending-matters/SKILL.md\n');
+  r = commit('chore: hyphenated words');
+  expect('带连字符的英文词组不误拦', r.status === 0, tail(r));
+  drop(['notes.md']);
+  put('token.txt', 'token = sk-synth-probe-62-not-a-key\n');
+  r = commit('chore: listed synthetic');
+  expect('合成名单里的假密钥不误拦', r.status === 0, tail(r));
+  drop(['token.txt']);
+}
+
+function selftestBrandAndNarrative(c) {
+  const { put, commit, drop, rejected, expect, tail } = c;
+  const k = (...parts) => parts.join('');
+  put('tools/brand-scan.mjs', "const NINE = ['lawx', 'xingpanyun'];\n");
+  put('third/x.md', 'made with LawX\n');
+  let r = commit('chore: scanner + brand');
+  expect('扫描词表放行、新文件里的旧竞品名被拒', r.status !== 0 && /third\/x\.md/.test(r.stdout + r.stderr) && !/brand-scan/.test(r.stdout + r.stderr), tail(r));
+  drop(['third/x.md']);
+  r = commit('chore: scanner only');
+  expect('扫描词表文件自身可提交', r.status === 0, tail(r));
+  rejected('旧叙述词字面命中被拒', 'narr.md', 'guideline ' + k('金', '标准') + ' inside\n', /旧叙述词：jinbiaozhun/);
+  rejected(k('逆', '向') + '工程形态被拒', 'nx.md', '进行' + k('逆', '向') + '工程验证\n', /旧叙述词：nixiang/);
+  rejected(k('逆', '向') + '分析形态被拒', 'nx.md', '进行' + k('逆', '向') + '分析验证\n', /旧叙述词：nixiang/);
+  rejected('句尾逆向形态被拒', 'nx.md', '历史' + k('逆', '向'), /旧叙述词：nixiang/);
+  rejected('句尾逆向换行结尾被拒', 'nx.md', '历史' + k('逆', '向') + '\n', /旧叙述词：nixiang/);
+  put('nx-ok.md', '不得' + k('逆', '向') + '行驶，只能' + k('逆', '向') + '竞标；考古记录保留；技术储备原型、适配改造、只读审读、成员交接、基准参照均为新词\n');
+  r = commit('chore: narrative-safe wording');
+  expect('考古、新词、逆向正当用法不拦', r.status === 0, tail(r));
+  drop(['nx-ok.md']);
+  put('tools/narrative-cleanup.mjs', 'const MAP = [[' + k('金', '标准') + ',\'基准参照\'],[\'' + k('逆', '向') + '分析\',\'拆解分析\']];\n');
+  r = commit('chore: rule-source literals');
+  expect('词表工具自身的旧词字面量按豁免放行', r.status === 0, tail(r));
+}
+
+function selftestPushAndResidue(c) {
+  const { dir, put, commit, push, drop, expect, tail } = c;
+  const k = (...parts) => parts.join('');
+  put('a.md', 'ok\n');
+  let r = commit('chore: foreign author', { GIT_AUTHOR_EMAIL: 'someone@gmail.com' });
+  const p1 = push();
+  expect('异邮箱的提交能落下，但推不出去', r.status === 0 && p1.status !== 0 && /someone@gmail\.com/.test(p1.stdout + p1.stderr), tail(p1));
+  git(['reset', '-q', '--hard', 'HEAD~1']);
+  put('b.md', 'ok\n');
+  r = commit('chore: message with local path D:/Codex/x');
+  const p2 = push();
+  expect('提交说明含本机路径推不出去', r.status === 0 && p2.status !== 0 && /提交说明/.test(p2.stdout + p2.stderr), tail(p2));
+  put('c.md', 'ok\n');
+  r = commit('chore: refs the ' + k('金', '标准') + ' doc');
+  const p4 = push();
+  expect('提交说明含旧叙述词推不出去', r.status === 0 && p4.status !== 0 && /提交说明/.test(p4.stdout + p4.stderr), tail(p4));
+  git(['reset', '-q', '--hard', 'HEAD~1']);
+  const rulesFile = join(dir, 'tools', 'publish-rules.json');
+  const setLegacy = (list) => { const j = JSON.parse(readFileSync(rulesFile, 'utf8')); j.legacyResidue = list; writeFileSync(rulesFile, JSON.stringify(j)); };
+  setLegacy([{ path: 'old/x.md', words: { lawx: 1 } }]);
+  put('old/x.md', 'uses LawX\n');
+  expect('既有欠账按登记处数放行', commit('chore: registered residue').status === 0, '');
+  put('old/x.md', 'uses LawX and LawX\n');
+  const rg = commit('chore: residue grows');
+  expect('欠账多一处即拦（只减不增）', rg.status !== 0 && /只减不增/.test(rg.stdout + rg.stderr), tail(rg));
+  drop(['old/x.md']); setLegacy([]);
+  setLegacy([{ path: 'old/n.md', words: { jinbiaozhun: 1 } }]);
+  put('old/n.md', 'the ' + k('金', '标准') + ' of tests\n');
+  expect('旧叙述词既有欠账按登记处数放行', commit('chore: registered narrative residue').status === 0, '');
+  put('old/n.md', 'the ' + k('金', '标准') + ' of tests and the ' + k('金', '标准') + '\n');
+  const rng = commit('chore: narrative residue grows');
+  expect('旧叙述词欠账多一处即拦（只减不增）', rng.status !== 0 && /只减不增/.test(rng.stdout + rng.stderr), tail(rng));
+  drop(['old/n.md']); setLegacy([]);
+  put('vendor/a/node_modules/p/q.js', 'made with LawX\n');
+  expect('第三方包目录下任意深度的文件放行', commit('chore: vendored').status === 0, '');
+  git(['config', 'core.hooksPath', '']);
+  put('hist/gone.md', 'made with LawX at some point\n'); commit('chore: historical dirty file');
+  git(['rm', '-q', 'hist/gone.md']); commit('chore: drop the dirty file');
+  git(['config', 'core.hooksPath', 'tools/hooks']);
+  const p3 = push();
+  expect('历史里删掉的脏文件在推送前仍被拦（--push 扫全历史 blob）', p3.status !== 0 && /hist\/gone\.md/.test(p3.stdout + p3.stderr), tail(p3));
+  git(['reset', '-q', '--hard', 'HEAD~2']);
+}
+
 function selftest() {
   const dir = mkdtempSync(join(tmpdir(), 'publish-guard-selftest-'));
-  REPO = dir; // 自测期间所有 git 调用都指向临时仓
-  // 验收进程的 PATH 可能不带 Git Bash（git 本体在、钩子链也照常工作）：先探 PATH 里的 sh，
-  // 不在就从 git --exec-path 相邻的 usr/bin 兜底找（覆盖 <git>/usr/bin 与 <git>/mingw64|ucrt64/usr/bin 两种布局）；
-  // 都没有就明确报错，而不是留下 (null+null).slice 的 cryptic TypeError。
-  const shExe = (() => {
-    if (!spawnSync('sh', ['-c', 'exit 0'], { encoding: 'utf8' }).error) return 'sh';
-    const exe = process.platform === 'win32' ? 'sh.exe' : 'sh';
-    const probe = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
-    const base = probe.status === 0 ? probe.stdout.toString().trim() : '';
-    const cands = base
-      ? [join(base, '..', '..', 'usr', 'bin', exe), join(base, '..', '..', '..', 'usr', 'bin', exe)]
-      : [];
-    for (const cand of cands) if (!spawnSync(cand, ['-c', 'exit 0'], { encoding: 'utf8' }).error) return cand;
-    throw new Error('selftest 依赖 sh 解释器：PATH 与 ' + (base || 'git --exec-path') + ' 相邻 usr/bin 都没有可用的 sh');
-  })();
-  // sh 只剩一个职责：替自测执行 pre-push 钩子脚本（git 操作一律走上面的 git 助手、删文件走 rmSync，不依赖 PATH 里有 sh/rm/seq）
+  REPO = dir;
+  const shExe = resolveSelftestSh();
   const sh = (script, args, input) => spawnSync(shExe, [script, ...args], { cwd: dir, input: input || '', encoding: 'utf8' });
   const tail = (r) => (r.stdout + r.stderr).slice(0, 300);
   let failed = 0, n = 0;
@@ -211,125 +306,10 @@ function selftest() {
     const push = () => sh('tools/hooks/pre-push', ['origin', 'url'], 'refs/heads/main ' + git(['rev-parse', 'HEAD']).toString().trim() + ' refs/heads/main ' + '0'.repeat(40) + '\n');
     const drop = (rels) => { git(['reset', '-q']); for (const rel of rels) rmSync(join(dir, rel), { recursive: true, force: true }); };
     const rejected = (name, rel, text, want) => { put(rel, text); const c = commit('chore: ' + rel); expect(name, c.status !== 0 && want.test(c.stdout + c.stderr), tail(c)); drop([rel]); };
-
-    put('README.md', '# clean\n');
-    let r = commit('chore: clean start');
-    expect('干净文件可提交', r.status === 0, tail(r));
-    expect('干净历史可推送', push().status === 0, tail(push()));
-
-    // 路径层：这些路径根本不许入库（哪怕 git add -f）
-    rejected('内部文档路径被拒', 'docs/archaeology/x.md', 'internal\n', /不得入库：内部工作文档/);
-    rejected('本机环境文件被拒', 'tools/env.local.ps1', "$env:X = 'y'\n", /不得入库：本机环境配置/);
-    rejected('字节码缓存被拒', 'a/b/__pycache__/x/y.pyc', 'x', /不得入库：(运行时|字节码)缓存/);
-    rejected('探针临时调试目录被拒（仓库根）', 'probe-dbg-fVJHTb/learn-source.docx', 'debug\n', /不得入库：探针临时调试目录/);
-    rejected('探针临时调试目录被拒（嵌套路径）', 'sub/probe-dbg-abc/tmp.txt', 'debug\n', /不得入库：探针临时调试目录/);
-
-    // 内容层：本机路径
-    rejected('新文件含本机路径被拒', 'notes.md', 'path = "D:\\Codex\\x"\n', /本机路径：local-path.*notes\.md/);
-
-    // 内容层：六种密钥样式各插一个不在合成名单里的样例，逐个必须被拦。
-    // 样例一律运行时拼出来：本文件自己也在被查之列，不能留下完整的密钥样式。
-    const k = (...parts) => parts.join('');
-    const pem = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7kXw2PQ9R';
-    rejected('GitHub 令牌被拒', 'token.txt', 'token = ' + k('gh', 'p_', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456') + '\n', /密钥样式 github-token/);
-    rejected('细粒度 GitHub 令牌被拒', 'token.txt', 't = ' + k('github_pat_', '11ABCDEFG0aBcDeFgHiJkLmNoPqRsTuVwXyZ') + '\n', /密钥样式 github-fine-grained-token/);
-    rejected('接口密钥 sk- 被拒', 'token.txt', 'key = "' + k('sk-', '9fKq2LmZ8xR4tW7yB3cD', '5eF6gH1jK0aPq') + '"\n', /密钥样式 api-key/);
-    rejected('AWS 访问密钥被拒', 'token.txt', 'aws = ' + k('AKIA', 'Q7X2M9PLW4TR8BVD') + '\n', /密钥样式 aws-access-key/);
-    rejected('Slack 令牌被拒', 'token.txt', 'slack = ' + k('xoxb-', '123456789012-AbCdEfGhIjKl') + '\n', /密钥样式 slack-token/);
-    rejected('私钥块（转义换行写法）被拒', 'token.txt', 'key = "' + k('-----BEGIN ', 'PRIVATE KEY-----', '\\n', pem) + '"\n', /密钥样式 private-key/);
-    rejected('私钥块（真换行）被拒', 'pem.txt', k('-----BEGIN RSA ', 'PRIVATE KEY-----', '\n', pem, '\n'), /密钥样式 private-key/);
-
-    // 收紧规则后的反向对照：带连字符的英文词组、名单里的合成假密钥不得误拦
-    put('notes.md', 'see risk-assessment-from-targets-pending-matters/SKILL.md\n');
-    r = commit('chore: hyphenated words');
-    expect('带连字符的英文词组不误拦', r.status === 0, tail(r));
-    drop(['notes.md']);
-    put('token.txt', 'token = sk-synth-probe-62-not-a-key\n');
-    r = commit('chore: listed synthetic');
-    expect('合成名单里的假密钥不误拦', r.status === 0, tail(r));
-    drop(['token.txt']);
-
-    // 内容层：旧竞品名；词表工具自身放行
-    put('tools/brand-scan.mjs', "const NINE = ['lawx', 'xingpanyun'];\n");
-    put('third/x.md', 'made with LawX\n');
-    r = commit('chore: scanner + brand');
-    expect('扫描词表放行、新文件里的旧竞品名被拒', r.status !== 0 && /third\/x\.md/.test(r.stdout + r.stderr) && !/brand-scan/.test(r.stdout + r.stderr), tail(r));
-    drop(['third/x.md']);
-    r = commit('chore: scanner only');
-    expect('扫描词表文件自身可提交', r.status === 0, tail(r));
-
-    // 内容层：旧叙述词（2026-12-26 起从 narrative 只报并入词表，三层一律拦截；考古与新词只报不拦）
-    rejected('旧叙述词字面命中被拒', 'narr.md', 'guideline ' + k('金', '标准') + ' inside\n', /旧叙述词：jinbiaozhun/);
-    rejected(k('逆', '向') + '工程形态被拒', 'nx.md', '进行' + k('逆', '向') + '工程验证\n', /旧叙述词：nixiang/);
-    rejected(k('逆', '向') + '分析形态被拒', 'nx.md', '进行' + k('逆', '向') + '分析验证\n', /旧叙述词：nixiang/);
-    rejected('句尾逆向形态被拒', 'nx.md', '历史' + k('逆', '向'), /旧叙述词：nixiang/);
-    rejected('句尾逆向换行结尾被拒', 'nx.md', '历史' + k('逆', '向') + '\n', /旧叙述词：nixiang/);
-    put('nx-ok.md', '不得' + k('逆', '向') + '行驶，只能' + k('逆', '向') + '竞标；考古记录保留；技术储备原型、适配改造、只读审读、成员交接、基准参照均为新词\n');
-    r = commit('chore: narrative-safe wording');
-    expect('考古、新词、逆向正当用法不拦', r.status === 0, tail(r));
-    drop(['nx-ok.md']);
-    // 规则描述文档的既定口径：闸规则四文件自身的旧词字面量走 exemptContent 豁免放行
-    put('tools/narrative-cleanup.mjs', 'const MAP = [[' + k('金', '标准') + ',\'基准参照\'],[\'' + k('逆', '向') + '分析\',\'拆解分析\']];\n');
-    r = commit('chore: rule-source literals');
-    expect('词表工具自身的旧词字面量按豁免放行', r.status === 0, tail(r));
-
-    // 推送层
-    put('a.md', 'ok\n');
-    r = commit('chore: foreign author', { GIT_AUTHOR_EMAIL: 'someone@gmail.com' });
-    const p1 = push();
-    expect('异邮箱的提交能落下，但推不出去', r.status === 0 && p1.status !== 0 && /someone@gmail\.com/.test(p1.stdout + p1.stderr), tail(p1));
-    git(['reset', '-q', '--hard', 'HEAD~1']);
-
-    put('b.md', 'ok\n');
-    r = commit('chore: message with local path D:/Codex/x');
-    const p2 = push();
-    expect('提交说明含本机路径推不出去', r.status === 0 && p2.status !== 0 && /提交说明/.test(p2.stdout + p2.stderr), tail(p2));
-
-    put('c.md', 'ok\n');
-    r = commit('chore: refs the ' + k('金', '标准') + ' doc');
-    const p4 = push();
-    expect('提交说明含旧叙述词推不出去', r.status === 0 && p4.status !== 0 && /提交说明/.test(p4.stdout + p4.stderr), tail(p4));
-    git(['reset', '-q', '--hard', 'HEAD~1']);
-
-    // 既有欠账：登记了几处就只许几处
-    const rulesFile = join(dir, 'tools', 'publish-rules.json');
-    const setLegacy = (list) => { const j = JSON.parse(readFileSync(rulesFile, 'utf8')); j.legacyResidue = list; writeFileSync(rulesFile, JSON.stringify(j)); };
-    setLegacy([{ path: 'old/x.md', words: { lawx: 1 } }]);
-    put('old/x.md', 'uses LawX\n');
-    r = commit('chore: registered residue');
-    expect('既有欠账按登记处数放行', r.status === 0, tail(r));
-    put('old/x.md', 'uses LawX and LawX\n');
-    r = commit('chore: residue grows');
-    expect('欠账多一处即拦（只减不增）', r.status !== 0 && /只减不增/.test(r.stdout + r.stderr), tail(r));
-    drop(['old/x.md']);
-    setLegacy([]);
-
-    // 旧叙述词同走 legacyResidue 冻结通道：登记处数只减不增
-    setLegacy([{ path: 'old/n.md', words: { jinbiaozhun: 1 } }]);
-    put('old/n.md', 'the ' + k('金', '标准') + ' of tests\n');
-    r = commit('chore: registered narrative residue');
-    expect('旧叙述词既有欠账按登记处数放行', r.status === 0, tail(r));
-    put('old/n.md', 'the ' + k('金', '标准') + ' of tests and the ' + k('金', '标准') + '\n');
-    r = commit('chore: narrative residue grows');
-    expect('旧叙述词欠账多一处即拦（只减不增）', r.status !== 0 && /只减不增/.test(r.stdout + r.stderr), tail(r));
-    drop(['old/n.md']);
-    setLegacy([]);
-
-    put('vendor/a/node_modules/p/q.js', 'made with LawX\n');
-    r = commit('chore: vendored');
-    expect('第三方包目录下任意深度的文件放行', r.status === 0, tail(r));
-
-    // 推送层：历史上曾有、后来删掉的脏文件也要被拦（--push 对全历史 blob 做内容检查；
-    // 造这段历史要暂时摘掉钩子，否则加脏文件那一步就被提交前拦下了）
-    git(['config', 'core.hooksPath', '']);
-    put('hist/gone.md', 'made with LawX at some point\n');
-    commit('chore: historical dirty file');
-    git(['rm', '-q', 'hist/gone.md']);
-    commit('chore: drop the dirty file');
-    git(['config', 'core.hooksPath', 'tools/hooks']);
-    const p3 = push();
-    expect('历史里删掉的脏文件在推送前仍被拦（--push 扫全历史 blob）', p3.status !== 0 && /hist\/gone\.md/.test(p3.stdout + p3.stderr), tail(p3));
-    git(['reset', '-q', '--hard', 'HEAD~2']);
+    const ctx = { dir, put, commit, push, drop, rejected, expect, tail };
+    selftestPathsAndSecrets(ctx);
+    selftestBrandAndNarrative(ctx);
+    selftestPushAndResidue(ctx);
   } finally {
     REPO = process.env.PUBLISH_GUARD_REPO || process.cwd();
     rmSync(dir, { recursive: true, force: true });
