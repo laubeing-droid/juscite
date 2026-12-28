@@ -115,6 +115,8 @@ jobs:
         with:
           lfs: true
       - uses: ./.github/actions/win-setup
+        with:
+          with-plugin-cache: 'true'
 
       - name: Bootstrap cold packaging tree
         run: |

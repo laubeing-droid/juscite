@@ -6,6 +6,10 @@ inputs:
     description: Install Playwright browsers for the UI probes
     required: false
     default: 'false'
+  with-plugin-cache:
+    description: Warm the npm cache for plugin lockfiles used offline by stage-plugins.mjs
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -167,3 +171,28 @@ runs:
         & node shell-source/node_modules/typescript/bin/tsc --noEmit -p shell-source/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log
         & npm.cmd --prefix shell-source run build 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log -Append
         & npm.cmd --prefix shell-source run build:renderer 2>&1 | Tee-Object -FilePath ci-logs/build-renderer.log
+
+    - name: Warm npm cache for offline plugin staging
+      if: inputs.with-plugin-cache == 'true'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $lockfiles = @(
+          'plugins/dsh-engine/cases',
+          'plugins/dsh-engine/cases/upstream/transactional-mail',
+          'plugins/dsh-engine/docs',
+          'plugins/dsh-engine/knowledge/upstream/MemOS'
+        )
+        $warmRoot = Join-Path $env:RUNNER_TEMP 'npm-plugin-warm'
+        foreach ($rel in $lockfiles) {
+          $src = Join-Path (Get-Location).Path $rel
+          if (-not (Test-Path -LiteralPath (Join-Path $src 'package-lock.json'))) { continue }
+          $dst = Join-Path $warmRoot ($rel -replace '[/\\]', '_')
+          if (Test-Path -LiteralPath $dst) { Remove-Item -Recurse -Force -LiteralPath $dst }
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item -LiteralPath (Join-Path $src 'package.json') -Destination $dst -Force
+          Copy-Item -LiteralPath (Join-Path $src 'package-lock.json') -Destination $dst -Force
+          Write-Host "Warming npm cache from $rel"
+          & npm.cmd --prefix $dst ci --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/npm-plugin-warm.log -Append
+          if ($LASTEXITCODE -ne 0) { throw "npm cache warm failed for $rel (exit $LASTEXITCODE)" }
+        }
