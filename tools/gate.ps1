@@ -60,6 +60,12 @@ $artifacts   = @('Juscite-Setup-0.9.0-x64.exe', 'Juscite-0.9.0-win-x64.zip')
 $order  = @('mirror', 'deps', 'elayer', 'node', 'shellbuild', 'renderer', 'shellmain', 'repack', 'wheels', 'assets', 'eb', 'zip', 'sha', 'reanchor', 'manifest', 'contract', 'stacklock')
 $script:FreshSha = $null
 
+function Get-Sha256Hex([string]$filePath) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $stream = [System.IO.File]::OpenRead($filePath)
+  try { return [System.BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+  finally { $stream.Dispose(); $sha.Dispose() }
+}
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
 function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
 
@@ -349,7 +355,7 @@ function Step-Sha {
   foreach ($name in $artifacts) {
     $p = Join-Path $distDir $name
     if (-not (Test-Path -LiteralPath $p)) { Write-Fail "artifact missing: $p" }
-    $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+    $h = Get-Sha256Hex $p
     $script:FreshSha[$name] = $h
     Write-Pass ($name + " sha256 " + $h + " (" + (Get-Item -LiteralPath $p).Length + " B)")
   }

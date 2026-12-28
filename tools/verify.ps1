@@ -32,6 +32,12 @@ $expectedArtifacts = @(
   @{ Path = 'Juscite-0.9.0-win-x64.zip'; Sha256 = 'd014c5be0d04d21789d58eb71f3be2ab78b49fe83ed4412d3b55faffd78c0f01' }
 )
 
+function Get-Sha256Hex([string]$filePath) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $stream = [System.IO.File]::OpenRead($filePath)
+  try { return [System.BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+  finally { $stream.Dispose(); $sha.Dispose() }
+}
 function Write-Fail([string]$msg) { Write-Output ("[FAIL] " + $msg); exit 1 }
 function Write-Pass([string]$msg) { Write-Output ("[PASS] " + $msg) }
 
@@ -89,7 +95,7 @@ if ($RegenerateHashes) {
   foreach ($rel in $manifest) {
     $abs = Join-Path $appDir $rel
     if (-not (Test-Path -LiteralPath $abs)) { Write-Fail ("manifest file missing: " + $rel) }
-    $h = (Get-FileHash -LiteralPath $abs -Algorithm SHA256).Hash.ToLowerInvariant()
+    $h = Get-Sha256Hex $abs
     $lines.Add($h + '  ' + ($rel -replace '\\', '/'))
   }
   $lines.Sort()
@@ -106,7 +112,7 @@ if ($RegenerateHashes) {
     $rel = ($parts[1] -replace '/', '\')
     $abs = Join-Path $appDir $rel
     if (-not (Test-Path -LiteralPath $abs)) { Write-Output ("[FAIL] missing " + $rel); $bad++; continue }
-    $h = (Get-FileHash -LiteralPath $abs -Algorithm SHA256).Hash.ToLowerInvariant()
+    $h = Get-Sha256Hex $abs
     $checked++
     if (-not [string]::Equals($h, $parts[0], [System.StringComparison]::Ordinal)) {
       Write-Output ("[FAIL] hash mismatch " + $rel); $bad++
@@ -123,7 +129,7 @@ Write-Output '=== [3/3] distribution artifacts ==='
 foreach ($a in $expectedArtifacts) {
   $p = Join-Path $distDir $a.Path
   if (-not (Test-Path -LiteralPath $p)) { Write-Fail ("artifact missing: " + $a.Path) }
-  $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+  $h = Get-Sha256Hex $p
   if (-not [string]::Equals($h, $a.Sha256, [System.StringComparison]::Ordinal)) {
     Write-Fail ("artifact hash mismatch: " + $a.Path + " expected " + $a.Sha256 + " got " + $h)
   }

@@ -24,7 +24,7 @@ const OUT_UNPACKED = p('packaging', 'out', 'b9x-app.asar.unpacked');
 const TOOLS_ROOT = process.env.JUSCITE_TOOLS_ROOT || fileURLToPath(new URL('../../.tools', import.meta.url));
 const ASAR_CLI = asarCli(join(TOOLS_ROOT, 'node_modules/@electron/asar/bin/asar.mjs'));
 // repack-lite 基线 unpack glob（construction-log §⑧ + #191 node-pty 原生外置）
-const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse,node_modules/node-pty}';
+const UNPACK_GLOB = '{juscite,vendor,out/renderer/dsh/docs,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse,node_modules/node-pty}';
 const BASELINE_ASAR_BYTES = 78_557_839; // 2026-12-04 source candidate: original MiSans fonts embedded, unused root deps removed; measured header/content comparison in current VERIFICATION.
 // baseline override（issue #6 批1-01）：批1收尾首包因 CVE 裁树大幅缩容，±15% drift guard
 // 必须能对准新基线——优先读 packaging/out/repack-baseline.json 的 baselineAsarBytes，

@@ -11,6 +11,7 @@
 appId: com.laubeing-droid.juscite
 productName: Juscite
 electronVersion: 45.5.0
+compression: maximum
 directories:
   output: ../out/dist
   buildResources: .

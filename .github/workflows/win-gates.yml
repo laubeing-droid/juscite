@@ -208,6 +208,8 @@ jobs:
             exit 0
           }
           $setup = (Resolve-Path $setup).Path
+          $setupBytes = (Get-Item -LiteralPath $setup).Length
+          Write-Host ("NSIS installer: {0} ({1:N0} B / {2:N1} MiB)" -f $setup, $setupBytes, ($setupBytes / 1MB))
           $dir = Join-Path $env:RUNNER_TEMP 'juscite-installed'
           if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force $dir }
           function Install-Silent {
