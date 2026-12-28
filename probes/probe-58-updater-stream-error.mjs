@@ -195,7 +195,7 @@ console.log('== T1: success path (positive control) ==');
   const chunks = chunkArr(4);
   const sha = createHash('sha512').update(Buffer.concat(Array(4).fill(CHUNK))).digest('hex');
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) {
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) {
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg', sha512: sha }) };
     }
     return synthResponse({ chunks, totalBytes: 4 * CHUNK.length });
@@ -230,7 +230,7 @@ console.log('== T2: open-phase EISDIR (the ticket anchor) ==');
   mkdirSync(target); // 目标路径预建同名目录 → createWriteStream open EISDIR
   const { updater, broadcasts } = makeUpdater(staging);
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) {
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) {
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' }) };
     }
     return synthResponse({ chunks: chunkArr(2) });
@@ -259,7 +259,7 @@ console.log('== T3: cancel mid-download ==');
   const { updater, broadcasts } = makeUpdater(staging);
   let abortSignal = null;
   STAGE.fetchImpl = async (url, init) => {
-    if (String(url).endsWith('/latest.json')) {
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) {
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' }) };
     }
     abortSignal = init?.signal ?? null;
@@ -287,7 +287,7 @@ console.log('== T4: sha512 mismatch ==');
   const { updater, broadcasts } = makeUpdater(staging);
   const goodSha = createHash('sha512').update(Buffer.alloc(8)).digest('hex'); // 故意错
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) {
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) {
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg', sha512: goodSha }) };
     }
     return synthResponse({ chunks: chunkArr(2) });
@@ -311,7 +311,7 @@ console.log('== T5: HTTP failure control ==');
   const staging = mkdtempSync(join(tmpdir(), 'probe58-t5-'));
   const { updater } = makeUpdater(staging);
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) {
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) {
       return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' }) };
     }
     return { ok: false, status: 403, headers: { get: () => null }, body: null };

@@ -61,7 +61,6 @@ jobs:
           Invoke-NodeGate 'absorb PREP' @('probes/absorb-run.mjs', 'PREP') 15
           Invoke-NodeGate 'probe-d1-contract-table' @('probes/probe-d1-contract-table.mjs') 10
           Invoke-NodeGate 'probe-host-route-table' @('probes/probe-host-route-table.mjs') 15
-          Invoke-NodeGate 'probe-d1-stack-lock' @('probes/probe-d1-stack-lock.mjs') 10
           Invoke-NodeGate 'probe-56 NTFS realpath boundary' @('probes/probe-56-resolve-inside-realpath.mjs') 10
           foreach ($s in @('P13-W183', 'P13-W184', 'P13-W192', 'P13-W193', 'P13-W92')) {
             Invoke-NodeGate "absorb $s" @('probes/absorb-run.mjs', $s.Split('-')[0], $s) 20

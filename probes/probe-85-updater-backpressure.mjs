@@ -228,7 +228,7 @@ console.log('== T1: slow sink, bounded pending-write queue ==');
   const sha = createHash('sha512').update(Buffer.concat(Array(N).fill(CHUNK))).digest('hex');
   SINK.peak = 0; SINK.delayMs = 15; SINK.failAt = 0;
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg', sha512: sha });
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg', sha512: sha });
     return { ok: true, status: 200, headers: { get: () => String(N * CHUNK.length) }, body: synthBody(chunkArr(N), { burst: 8 }) };
   };
   const result = await updater.download();
@@ -258,7 +258,7 @@ console.log('== T2: cancel breaks a parked drain wait ==');
   const { updater, broadcasts } = newUpdater(staging);
   SINK.peak = 0; SINK.delayMs = 30; SINK.failAt = 0;
   STAGE.fetchImpl = async (url, init) => {
-    if (String(url).endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' });
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' });
     return { ok: true, status: 200, headers: { get: () => null }, body: synthBody(chunkArr(2), { signal: init?.signal, stall: true }) };
   };
   const pending = updater.download();
@@ -284,7 +284,7 @@ console.log('== T3: stream error breaks a parked drain wait ==');
   const { updater, broadcasts } = newUpdater(staging);
   SINK.peak = 0; SINK.delayMs = 30; SINK.failAt = 3; // 第 3 块磁盘故障（drain 永不来）
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' });
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) return manifestResponse({ version: '2.0.0', url: 'http://synthetic.feed.local/pkg' });
     return { ok: true, status: 200, headers: { get: () => null }, body: synthBody(chunkArr(64)) };
   };
   let hangGuard = false;

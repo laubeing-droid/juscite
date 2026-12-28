@@ -29575,7 +29575,7 @@ section('P13-W92', '状态说明、边界声明与现有行为核对（P13 收�
       }
       assert.ok(!/(?:desktop-pet|pet-window|agent\/pet)/i.test(rel), `U0128：无第二 BrowserWindow 桌宠常驻模块 (${rel})`)
     }
-    const courtFilingWrapperSrc = readFileSync(join(repo, 'plugins/dsh-engine/cases/court-filing.js'), 'utf8')
+    const courtFilingWrapperSrc = ['court-filing.js', 'lib/domain/court-filing-env.js', 'lib/domain/court-filing-jobs.js'].map((f) => readFileSync(join(repo, 'plugins/dsh-engine/cases', f), 'utf8')).join('\n')
     assert.ok(
       courtFilingWrapperSrc.includes('submitted: false') &&
       courtFilingWrapperSrc.includes('receipt: null') &&

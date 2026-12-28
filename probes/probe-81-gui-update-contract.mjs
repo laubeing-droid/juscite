@@ -150,7 +150,7 @@ function newUpdater(stagingDir, { channel = 'stable' } = {}) {
 
 const stageFeed = (manifest = MANIFEST_OK, pkgSha = null) => {
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) return feedResponse(manifest);
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) return feedResponse(manifest);
     return {
       ok: true, status: 200,
       headers: { get: (n) => (n.toLowerCase() === 'content-length' ? String(4 * CHUNK.length) : null) },
@@ -272,7 +272,7 @@ console.log('== P7: download failure shape ==');
   const staging = mkdtempSync(join(tmpdir(), 'probe81-p7-'));
   const { updater, broadcasts } = newUpdater(staging);
   STAGE.fetchImpl = async (url) => {
-    if (String(url).endsWith('/latest.json')) return feedResponse(MANIFEST_OK);
+    if (new URL(String(url)).pathname.endsWith('/latest.json')) return feedResponse(MANIFEST_OK);
     return { ok: false, status: 404, headers: { get: () => null }, body: null };
   };
   const result = await updater.download();

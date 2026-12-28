@@ -27,7 +27,7 @@ if(process.argv[2]!=='--worker'){
  const {McpServer}=await import(pathToFileURL(join(repo,'runtime/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js')).href),{StreamableHTTPServerTransport}=await import(pathToFileURL(join(repo,'runtime/node_modules/@modelcontextprotocol/sdk/dist/esm/server/streamableHttp.js')).href);
  try{
   for(const name of ['ipc','settings','runtime-client','mcp-configuration'])buildSync({entryPoints:[join(shell,'src/main',name+'.ts')],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:join(root,name+'.cjs'),logLevel:'error'});
-  Module._load=function(name,parent,main){return name==='electron'?{app:{getPath:()=>root,getVersion:()=> 'synthetic-137'},ipcMain:{handle:(name,action)=>handlers.set(name,action)},safeStorage:{isEncryptionAvailable:()=>true,encryptString:v=>Buffer.from('synthetic-fixture:'+v),decryptString:v=>v.toString().slice('synthetic-fixture:'.length)}}:oldLoad.call(this,name,parent,main)};
+  Module._load=function(name,parent,main){return name==='electron'?{app:{getPath:()=>root,getVersion:()=> 'synthetic-137'},ipcMain:{handle:(name,action)=>handlers.set(name,action),on:()=>{},removeAllListeners:()=>{}},safeStorage:{isEncryptionAvailable:()=>true,encryptString:v=>Buffer.from('synthetic-fixture:'+v),decryptString:v=>v.toString().slice('synthetic-fixture:'.length)}}:oldLoad.call(this,name,parent,main)};
   const {registerIpc}=require(join(root,'ipc.cjs')),{SettingsStore}=require(join(root,'settings.cjs')),{RuntimeSupervisor}=require(join(root,'runtime-client.cjs')),{McpConfigurationOwner}=require(join(root,'mcp-configuration.cjs'));
   Module._load=oldLoad;
   const settings=new SettingsStore(root,v=>logs.push(v));settings.prepareSecrets();settings.patch({locale:'zh',theme:'light'});

@@ -66,6 +66,13 @@ if (!check('build/fresh', 'HEAD shell node 面临时 tsc 构建成功（exit 0�
 }
 process.on('exit', () => { try { rmSync(SHELL_BUILD, { recursive: true, force: true }); } catch { /* best effort */ } });
 
+const { createRequire } = await import('node:module');
+const _mod = createRequire(import.meta.url)('node:module');
+const _origLoad = _mod._load;
+_mod._load = function (req, parent, isMain) {
+  if (req === 'electron') return { shell: { trashItem: async (p) => rmSync(p, { recursive: true, force: true }) } };
+  return _origLoad.call(this, req, parent, isMain);
+};
 const { resolveInside, WorkspaceFiles, PathGuardError } = await import(pathToFileURL(join(SHELL_BUILD, 'main', 'files.js')).href);
 check('boot/import', '真编译产物 files.js 导入成功（resolveInside/WorkspaceFiles/PathGuardError）',
   typeof resolveInside === 'function' && typeof WorkspaceFiles === 'function' && typeof PathGuardError === 'function');
@@ -156,13 +163,14 @@ console.log('== 5) D/F: delete face, inside-inside link, first-run root ==');
 {
   // 删除面：junction 本体可被删（resolveInside 对目录本体 rel='' 词法过；
   // realpath 面：shortcut 自身 realpath=OUTSIDE=根外 → 拒——外部真目录绝不被清）
-  const err = throwsGuard(() => files.delete('shortcut'));
+  let err = null;
+  try { await files.delete('shortcut'); } catch (e) { err = e instanceof PathGuardError ? e : { message: String(e?.message ?? e), notGuard: true }; }
   check('D1-junction-delete-refused', '删除根内 junction → realpath 面拒绝（防 rm 透链接清根外树）',
     Boolean(err) && !err.notGuard && /real location/.test(err.message), String(err?.message ?? '(no throw)').slice(0, 160));
   check('D2-outside-survives', '根外目录与 canary 幸存', read(join(OUTSIDE, 'external.txt')) === CANARY);
   // 普通根内删除原样
   writeFileSync(join(ROOT, 'tmp-del.md'), 'x', 'utf8');
-  const del = files.delete('tmp-del.md');
+  const del = await files.delete('tmp-del.md');
   check('D3-normal-delete-ok', '根内普通文件删除原样（existed:true）', del.existed === true && !existsSync(join(ROOT, 'tmp-del.md')));
 
   // 根内链接 → 根内目录（realpath 留在根内=允许；link 政策=只拒出根，不一根切）
