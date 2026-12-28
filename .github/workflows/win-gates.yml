@@ -106,8 +106,9 @@ jobs:
         run: |
           . .github/scripts/ci-lib.ps1
           Initialize-Ci
+          Invoke-NodeGate 'probe-b6-g6-rich-copy' @('probes/probe-b6-g6-rich-copy.mjs') 15 '(?s)FAIL \[S7-wps-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7-word-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7p-wps-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7p-word-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*b6-g6-rich-copy checks=37 pass=33 fail=4'
           foreach ($p in @(
-            'probe-210-sidebar-squeeze', 'probe-b6-g6-rich-copy', 'probe-131-patent-ui', 'probe-137-gateway-ui',
+            'probe-210-sidebar-squeeze', 'probe-131-patent-ui', 'probe-137-gateway-ui',
             'probe-136-access-ui', 'probe-138-profile-ui', 'probe-144-calculator-ui', 'probe-144-finance-ui',
             'probe-167-case-ui', 'probe-128-viz-ui', 'probe-b4-ui-slots', 'probe-b14-knowledge-client', 'probe-b6-02-diagnostics'
           )) {
