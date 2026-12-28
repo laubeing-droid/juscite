@@ -103,7 +103,7 @@ runs:
           if (-not (Test-Path -LiteralPath $dst)) {
             $arch = Join-Path $cacheDir $asset.archive
             if (-not (Test-Path -LiteralPath $arch)) {
-              & curl.exe --fail --location --silent --show-error --max-time 300 --output $arch $asset.source
+              & curl.exe --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 3 --max-time 300 --output $arch $asset.source
               if ($LASTEXITCODE -ne 0) { throw "font archive download failed: $($asset.archive)" }
             }
             $hArch = (Get-FileHash -LiteralPath $arch -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -118,7 +118,7 @@ runs:
         if (-not (Test-Path -LiteralPath $licDst)) {
           $licCache = Join-Path $cacheDir 'MiSans-LICENSE.pdf'
           if (-not (Test-Path -LiteralPath $licCache)) {
-            & curl.exe --fail --location --silent --show-error --max-time 120 --output $licCache $fonts.licenseUrl
+            & curl.exe --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-delay 3 --max-time 120 --output $licCache $fonts.licenseUrl
             if ($LASTEXITCODE -ne 0) { throw 'MiSans license download failed' }
           }
           Copy-Item -LiteralPath $licCache -Destination $licDst -Force
@@ -162,8 +162,8 @@ runs:
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
-        & node runtime/node_modules/typescript/bin/tsc --noEmit -p runtime/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log
-        & npm.cmd --prefix runtime run build 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log -Append
+        & npm.cmd --prefix runtime run build 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log
+        & node runtime/node_modules/typescript/bin/tsc --noEmit -p runtime/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log -Append
         & node shell-source/node_modules/typescript/bin/tsc --noEmit -p shell-source/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log
         & npm.cmd --prefix shell-source run build 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log -Append
         & npm.cmd --prefix shell-source run build:renderer 2>&1 | Tee-Object -FilePath ci-logs/build-renderer.log
