@@ -113,6 +113,11 @@ if (ready.service !== 'juscite' || ready.mode !== 'serve' || ready.port !== port
 const health = await get('/health', false);
 if (health.status !== 200 || health.body?.status !== 'ok' || health.body?.service !== 'juscite' || health.body?.mode !== 'serve')
   await fail(`health body wrong: ${JSON.stringify(health.body)}`);
+for (const method of ['POST', 'PUT', 'DELETE']) {
+  const bad = await fetch(`http://127.0.0.1:${port}/health`, { method });
+  if (bad.status !== 405 || bad.headers.get('allow') !== 'GET, HEAD') await fail(`/health ${method} must be 405 + Allow, got ${bad.status}`);
+}
+if ((await fetch(`http://127.0.0.1:${port}/health`, { method: 'HEAD' })).status !== 200) await fail('/health HEAD must be 200');
 await new Promise((resolve, reject) => child.send({ type: 'juscite-runtime-started' }, error => error ? reject(error) : resolve()));
 
 // 3. 401 semantics (message must contain "bearer token required")

@@ -87,7 +87,7 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
     return;
   }
   const url = new URL(req.url ?? '/', `http://${ctx.config.host}`);
-  if (url.pathname === '/health') { sendJson(res, 200, { status: 'ok', service: 'juscite', mode: 'serve' }); return; }
+  if (url.pathname === '/health') { if (req.method !== 'GET' && req.method !== 'HEAD') { res.setHeader('allow', 'GET, HEAD'); sendJson(res, 405, { code: 'method_not_allowed', message: 'GET or HEAD only' }); return; } sendJson(res, 200, { status: 'ok', service: 'juscite', mode: 'serve' }); return; }
   if (ctx.teamDelegate && url.pathname.startsWith('/api/juscite-workspace/team/')) {
     await sendDshPluginResponse(res, await ctx.teamDelegate(req, url));
     return;
