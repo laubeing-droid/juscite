@@ -2,6 +2,7 @@ import type { ChatBlock, NormalizedThread, RuntimeStatusEventPayload, UserInputQ
 import { getProvider } from '../agent/registry'
 import i18n from '../i18n'
 import { describeRuntimeError, getRuntimeErrorCode } from '../lib/format-runtime-error'
+import { canonicalErrorCauseKey } from '../lib/transport-error-message'
 import { isClawWorkspacePath, isInternalTemporaryWorkspace, normalizeWorkspaceRoot } from '../lib/workspace-path'
 import type { ClawImChannelV1 } from '@shared/app-settings'
 import type { ChatState, ChatStoreGet, ChatStoreSet } from './chat-store-types'
@@ -223,6 +224,7 @@ export function runtimeStatusText(event: RuntimeStatusEventPayload): string {
   if (event.kind === 'tool_catalog_changed') return event.message?.trim() || i18n.t('common:toolCatalogChangedStatus')
   if (event.kind === 'tool_storm_suppressed') return event.message?.trim() || i18n.t('common:toolStormSuppressedStatus', { tool: event.toolName ?? 'tool' })
   if (event.kind === 'compaction_summary_fallback') return event.message?.trim() || i18n.t('common:compactionSummaryFallbackStatus')
+  if (event.kind === 'upstream_silent_waiting') return event.message?.trim() || '上游模型服务暂未响应，仍在等待中，可随时点击停止'
   return event.message?.trim() || ''
 }
 
@@ -236,8 +238,25 @@ export function runtimeErrorPayloadToError(event: { message: string; code?: stri
 
 export function upsertRuntimeErrorBlock(blocks: ChatBlock[], block: Extract<ChatBlock, { kind: 'system' }>): ChatBlock[] {
   const index = blocks.findIndex((c) => c.kind === 'system' && c.id === block.id)
-  if (index < 0) return [...blocks, block]
-  const next = [...blocks]; next[index] = block; return next
+  if (index >= 0) {
+    const next = [...blocks]; next[index] = block; return next
+  }
+  if (block.severity === 'error') {
+    let lastUserIndex = -1
+    for (let i = blocks.length - 1; i >= 0; i -= 1) {
+      if (blocks[i]?.kind === 'user') { lastUserIndex = i; break }
+    }
+    const targetKey = canonicalErrorCauseKey(block)
+    for (let i = lastUserIndex + 1; i < blocks.length; i += 1) {
+      const candidate = blocks[i]
+      if (candidate && candidate.kind === 'system' && candidate.severity === 'error' && canonicalErrorCauseKey(candidate) === targetKey) {
+        const next = [...blocks]
+        next[i] = { ...candidate, ...block, id: candidate.id, code: block.code ?? candidate.code, detail: block.detail ?? candidate.detail }
+        return next
+      }
+    }
+  }
+  return [...blocks, block]
 }
 
 export function isTerminalTurnFailure(error: unknown): boolean {

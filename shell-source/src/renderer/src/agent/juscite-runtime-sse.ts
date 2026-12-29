@@ -24,6 +24,10 @@ function deltaFromRuntimeEvent(event: CoreRuntimeEventJson): ThreadDeltaEvent | 
 function createDeltaBatcher(sink: ThreadEventSink) {
   let pendingDeltas: ThreadDeltaEvent[] = []
   let timer: ReturnType<typeof setTimeout> | null = null
+  const clear = (): void => {
+    if (timer !== null) { clearTimeout(timer); timer = null }
+    pendingDeltas = []
+  }
   const flush = (): void => {
     if (timer !== null) { clearTimeout(timer); timer = null }
     if (pendingDeltas.length === 0) return
@@ -35,7 +39,7 @@ function createDeltaBatcher(sink: ThreadEventSink) {
     pendingDeltas.push(delta)
     if (timer === null) timer = setTimeout(flush, SSE_DELTA_FLUSH_MS)
   }
-  return { push, flush }
+  return { push, flush, clear }
 }
 
 export async function subscribeJusciteThreadEvents(
@@ -63,10 +67,11 @@ function runSseStream(
     const pendingDispatches = new Set<Promise<void>>()
     const batcher = createDeltaBatcher(sink)
 
-    const finish = (): void => {
+    const finish = (aborted = false): void => {
       if (settled) return
       settled = true
-      batcher.flush()
+      if (aborted) batcher.clear()
+      else batcher.flush()
       offData(); offEnd(); offErr()
       signal.removeEventListener('abort', onAbort)
       void Promise.allSettled([...pendingDispatches]).then(() => resolve())
@@ -98,7 +103,7 @@ function runSseStream(
       finish()
     })
     const offEnd = rendererRuntimeClient.onSseEnd(({ streamId: sid }) => { if (sid === streamId) finish() })
-    const onAbort = (): void => { void rendererRuntimeClient.stopSse(streamId); finish() }
+    const onAbort = (): void => { void rendererRuntimeClient.stopSse(streamId); finish(true) }
 
     if (signal.aborted) { onAbort(); return }
     signal.addEventListener('abort', onAbort, { once: true })

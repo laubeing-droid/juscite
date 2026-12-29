@@ -5,6 +5,7 @@ import {
   extractUnifiedDiffText,
   formatFilePathForDisplay
 } from '../../lib/diff-stats'
+import { dedupeTurnErrorBlocks } from '../../lib/transport-error-message'
 import {
   findTrailingAssistantContentStart,
   isProcessBlock,
@@ -61,7 +62,7 @@ function classifyTurnBlocks(turn: Turn, isProcessing: boolean) {
     }
     if (isProcessBlock(block)) processBlocks.push(block)
   }
-  return { processBlocks, assistantContentBlocks, latestAssistantContentBlock }
+  return { processBlocks: dedupeTurnErrorBlocks(processBlocks), assistantContentBlocks, latestAssistantContentBlock }
 }
 
 function appendLiveBlocks(

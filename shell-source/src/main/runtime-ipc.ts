@@ -1,4 +1,4 @@
-import type { ChildProcessByStdio } from 'node:child_process';
+import { execFile, type ChildProcessByStdio } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { RuntimeCrashNotice } from '../shared/channels.js';
@@ -109,18 +109,49 @@ export function requestChildSourceClaim(
   });
 }
 
+function forceKillChildTree(child: RuntimeChild): void {
+  const pid = child.pid;
+  if (process.platform === 'win32' && typeof pid === 'number' && pid > 0) {
+    try {
+      execFile('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 1_500 }, () => {});
+    } catch { /* fallback to child.kill below */ }
+  }
+  try { child.kill('SIGKILL'); } catch { /* already exited */ }
+}
+
 export async function retireChildProcess(child: RuntimeChild | null, graceMs: number): Promise<void> {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  await new Promise<void>((resolve, reject) => {
-    const done = (): void => { clearTimeout(timer); resolve(); };
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    let killSettleTimer: ReturnType<typeof setTimeout> | undefined;
+    const done = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (killSettleTimer) clearTimeout(killSettleTimer);
+      child.off('exit', done);
+      resolve();
+    };
     child.once('exit', done);
-    if (child.connected) child.send({ type: 'juscite-runtime-shutdown' });
-    else child.kill('SIGTERM');
-    const timer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null && !child.kill('SIGKILL')) {
-        reject(new Error('runtime_stop_failed: owned child did not exit'));
+    if (child.connected) {
+      try {
+        child.send({ type: 'juscite-runtime-shutdown' }, (err) => {
+          if (err && child.exitCode === null && child.signalCode === null) {
+            try { child.kill('SIGTERM'); } catch { /* ignore */ }
+          }
+        });
+      } catch {
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
       }
-    }, graceMs);
+    } else {
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+    }
+    const timer = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) { done(); return; }
+      forceKillChildTree(child);
+      killSettleTimer = setTimeout(done, 1_000);
+      killSettleTimer.unref?.();
+    }, Math.max(1, graceMs));
     timer.unref?.();
   });
 }

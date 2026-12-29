@@ -374,7 +374,7 @@ if (!app.requestSingleInstanceLock()) {
       dialog.showErrorBox('暂未退出', '本机服务尚未安全结束，请稍后重试退出。');
     });
   });
-  app.on('will-quit', () => { quickEntryController?.dispose(); clearTrayStatus(); tray?.destroy(); tray = null; files.disposeAll(); });
+  app.on('will-quit', () => { try { terminalController?.disposeAll(); } catch { /* disposed */ } try { screenCaptureController?.dispose(); } catch { /* disposed */ } quickEntryController?.dispose(); clearTrayStatus(); tray?.destroy(); tray = null; files.disposeAll(); });
   app.on('window-all-closed', () => {
     // Preserve runInBackground semantics: only minimize_to_tray stays alive in tray.
     if (settings.get().closeBehavior === 'minimize_to_tray' && process.platform !== 'darwin') return;

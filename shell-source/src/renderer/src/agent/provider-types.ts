@@ -35,7 +35,7 @@ export type ToolEventPayload = {
 }
 
 export type RuntimeStatusEventPayload = {
-  kind: 'tool_result_upload_wait' | 'tool_catalog_changed' | 'tool_storm_suppressed' | 'compaction_summary_fallback'
+  kind: 'tool_result_upload_wait' | 'tool_catalog_changed' | 'tool_storm_suppressed' | 'compaction_summary_fallback' | 'upstream_silent_waiting'
   itemId: string
   turnId?: string
   createdAt?: string

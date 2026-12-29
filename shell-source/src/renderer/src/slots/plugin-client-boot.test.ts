@@ -228,3 +228,39 @@ describe('#214 shipped anonymizer client asset mounts through the real boot wire
     expect(result.applied).toEqual(['@juscite/dsh-anonymizer-bundle/client'])
   })
 })
+
+describe('#212 plugin boot duration metrics and status subscription', () => {
+  it('records startedAt, fetchMs, adoptMs, totalMs on __JUSCITE_SLOTS_DEBUG__ and logs settled metrics', async () => {
+    vi.setSystemTime(1_000)
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    runtimeRequest.mockImplementation(async () => face(Date.now() < 4_000
+      ? { phase: 'mounting', bundles: [] }
+      : { phase: 'final', bundles: [] }))
+
+    const boot = bootPluginClientBundles()
+    expect((window as unknown as { __JUSCITE_SLOTS_DEBUG__: SlotsBootDebug }).__JUSCITE_SLOTS_DEBUG__.status).toBe('running')
+    await vi.advanceTimersByTimeAsync(4_500)
+    const result = await boot
+
+    expect(result.status).toBe('done')
+    expect(result.startedAt).toBe(1_000)
+    expect(typeof result.fetchMs).toBe('number')
+    expect(result.fetchMs).toBeGreaterThanOrEqual(3_000)
+    expect(typeof result.adoptMs).toBe('number')
+    expect(result.adoptMs).toBeGreaterThanOrEqual(0)
+    expect(typeof result.totalMs).toBe('number')
+    expect(result.totalMs).toBeGreaterThanOrEqual(result.fetchMs!)
+    expect(infoSpy).toHaveBeenCalledWith(
+      '[plugin-client-boot] settled',
+      expect.objectContaining({
+        status: 'done',
+        startedAt: 1_000,
+        fetchMs: result.fetchMs,
+        adoptMs: result.adoptMs,
+        totalMs: result.totalMs
+      })
+    )
+    infoSpy.mockRestore()
+  })
+})
+

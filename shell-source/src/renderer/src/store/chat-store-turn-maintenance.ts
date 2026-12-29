@@ -13,7 +13,7 @@ import {
 export type MaintenanceCtx = { set: ChatStoreSet; get: ChatStoreGet; sseAbortRef: { current: AbortController | null } }
 
 const INTERRUPT_PENDING_SEND_WAIT_MS = 15_000
-const INTERRUPT_PENDING_SEND_POLL_MS = 250
+const INTERRUPT_PENDING_SEND_POLL_MS = 25
 
 export function setMaintenanceError(set: ChatStoreSet, error: unknown): void {
   set({
@@ -176,10 +176,14 @@ export async function runInterrupt({ set, get, sseAbortRef }: MaintenanceCtx, op
     }
     if (!currentTurnId) { settleInterruptedTurn(set); await get().recoverActiveTurn(); return }
   }
-  sseAbortRef.current?.abort(); sseAbortRef.current = null
+  const activeAbort = sseAbortRef.current
+  sseAbortRef.current = null
   settleInterruptedTurn(set)
+  // Fire POST /interrupt immediately with zero serial awaits before it, then abort SSE non-blockingly.
+  const interruptPromise = p.interruptTurn(activeThreadId, currentTurnId, { discard: options?.discard === true, reason: 'user-stop' })
+  activeAbort?.abort()
   try {
-    await p.interruptTurn(activeThreadId, currentTurnId, { discard: options?.discard === true, reason: 'user-stop' })
+    await interruptPromise
   } catch (e) {
     const msg = formatRuntimeError(e)
     void window.dsGui.logError('interrupt', 'Failed to interrupt turn', { message: msg }).catch(() => undefined)

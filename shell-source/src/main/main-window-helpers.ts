@@ -13,6 +13,7 @@ import {
 import { McpConfigurationOwner } from './mcp-configuration.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
 import { createRendererUnresponsiveWatch } from './renderer-unresponsive-watch.js';
+import { runBoundedBeforeQuitSequence, type QuitMetrics } from './quit-sequence.js';
 import type { RuntimeSupervisor } from './runtime-client.js';
 import type { SecretStore } from './secure-store.js';
 import type { CloseBehavior, SettingsStore } from './settings.js';
@@ -270,21 +271,8 @@ export async function runBeforeQuitSequence(deps: {
   runtimeBoot: Promise<void>;
   runtime: RuntimeSupervisor;
   logs: LogSink;
-}): Promise<void> {
-  let closed = false;
-  try { await deps.maintenance.close(); closed = true; }
-  catch (error) { deps.logs.append({ category: 'backup', message: error instanceof Error ? error.message : 'backup_operation_failed' }); }
-  deps.logs.append({ category: 'boot', message: 'quit: native maintenance closed; joining runtime boot' });
-  await deps.runtimeBoot;
-  if (closed) {
-    try { deps.logs.append({ category: 'backup', message: await deps.maintenance.runExitBackup() }); }
-    catch { deps.logs.append({ category: 'backup', message: 'backup_exit_failed' }); }
-  }
-  deps.logs.append({ category: 'boot', message: 'quit: runtime boot joined; stopping runtime' });
-  await deps.runtime.stop();
-  deps.logs.append({ category: 'boot', message: 'quit: runtime stopped; closing application' });
-  try { await deps.logs.closeActiveSession(); }
-  catch { deps.logs.append({ category: 'diagnostics', message: 'journal-clean-exit-failed' }); }
+}): Promise<QuitMetrics> {
+  return runBoundedBeforeQuitSequence(deps);
 }
 
 export function startRuntimeBootPromise(deps: {

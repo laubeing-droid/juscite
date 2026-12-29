@@ -46,6 +46,16 @@ function emitItem(item: CoreTurnItemJson, sink: ThreadEventSink, child?: CoreChi
     case 'review': sink.onReview?.(reviewFromItem(item)); return
     case 'error':
       if (item.code === 'tool_catalog_changed' || item.code === 'tool_storm_suppressed') return
+      if (item.code === 'upstream_silent_waiting') {
+        sink.onRuntimeStatus?.({
+          kind: 'upstream_silent_waiting',
+          itemId: `runtime_status_${item.turnId || item.threadId || item.id}_upstream_silent_waiting`,
+          turnId: item.turnId,
+          createdAt: item.createdAt,
+          message: item.message
+        })
+        return
+      }
       sink.onError(terminalTurnError(item.message ?? 'Juscite item failed'))
       return
   }
@@ -81,6 +91,15 @@ function toolReadyFromEvent(event: CoreRuntimeEventJson): ToolEventPayload | nul
 
 function runtimeStatusFromEvent(event: CoreRuntimeEventJson): RuntimeStatusEventPayload | null {
   const turnKey = event.turnId ?? event.threadId ?? event.seq ?? Date.now()
+  if (event.kind === 'upstream_silent_waiting' || event.code === 'upstream_silent_waiting') {
+    return {
+      kind: 'upstream_silent_waiting',
+      itemId: `runtime_status_${turnKey}_upstream_silent_waiting`,
+      turnId: event.turnId,
+      createdAt: event.timestamp,
+      message: event.message ?? event.text
+    }
+  }
   if (event.kind === 'error' && event.code === 'compaction_summary_fallback') {
     return { kind: 'compaction_summary_fallback', itemId: `runtime_status_${turnKey}_compaction_summary_fallback`, turnId: event.turnId, createdAt: event.timestamp, message: event.message }
   }
@@ -119,6 +138,11 @@ function handleTerminalOrStatusEvent(event: CoreRuntimeEventJson, sink: ThreadEv
     else sink.onTurnComplete('aborted')
     return true
   }
+  if (event.kind === 'upstream_silent_waiting' || event.code === 'upstream_silent_waiting') {
+    const status = runtimeStatusFromEvent(event)
+    if (status) sink.onRuntimeStatus?.(status)
+    return true
+  }
   if (event.kind === 'turn_failed' || event.kind === 'error') {
     if (event.code === 'compaction_summary_fallback') {
       const status = runtimeStatusFromEvent(event)
@@ -143,7 +167,7 @@ export async function dispatchJusciteRuntimeEvent(
     case 'item_created': case 'item_updated': case 'item_completed': case 'tool_call_started': case 'tool_call_finished':
       if (event.item) emitItem(event.item, sink, event.child); return
     case 'tool_call_ready': { const tool = toolReadyFromEvent(event); if (tool) sink.onTool(tool); return }
-    case 'tool_result_upload_wait': case 'tool_catalog_changed': case 'tool_storm_suppressed': {
+    case 'tool_result_upload_wait': case 'tool_catalog_changed': case 'tool_storm_suppressed': case 'upstream_silent_waiting': {
       const status = runtimeStatusFromEvent(event); if (status) sink.onRuntimeStatus?.(status); return
     }
     case 'approval_requested': await handleApprovalRequest(event, sink); return

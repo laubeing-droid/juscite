@@ -1,5 +1,6 @@
 import i18n from '../i18n'
 import { redactSecrets, redactSecretText } from '@shared/secret-redaction'
+import { classifyTransportError } from './transport-error-message'
 
 type RuntimeErrorPayload = {
   code?: string
@@ -66,6 +67,8 @@ function runtimeErrorCode(payload: RuntimeErrorPayload | null, raw: string): str
   ) {
     return 'runtime_binary_not_installed'
   }
+  const transport = classifyTransportError(lowered)
+  if (transport) return transport.code
   return null
 }
 
@@ -135,6 +138,9 @@ function localizedRuntimeSummary(code: string | null, text: string): string | nu
   if (code === 'preload_bridge_missing' || lowered.includes('preload bridge missing')) {
     return i18n.t('common:preloadBridgeMissing')
   }
+
+  const transport = classifyTransportError(text)
+  if (transport) return transport.message
 
   return null
 }

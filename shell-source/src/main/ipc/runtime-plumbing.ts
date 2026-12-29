@@ -44,9 +44,12 @@ function registerRuntimeTransportHandlers({ ctx, put }: IpcRegistrarDeps): void 
     const method = typeof p.method === 'string' && p.method ? p.method.toUpperCase() : 'GET';
     const body = typeof p.body === 'string' ? p.body : undefined;
     const startedAt = Date.now();
+    const isInterrupt = method === 'POST' && /^\/v1\/threads\/[^/?#]+\/turns\/[^/?#]+\/interrupt(?:[?#]|$)/.test(p.path);
     try {
-      const offline = await ctx.maintenance?.offlineRequest(p.path, method, body);
-      if (offline) return offline;
+      if (!isInterrupt) {
+        const offline = await ctx.maintenance?.offlineRequest(p.path, method, body);
+        if (offline) return offline;
+      }
       const result = await ctx.runtime.request(p.path, method, body);
       ctx.logs.append({ category: 'req', message: `${method} ${p.path} -> ${result.status} ok=${result.ok} ${Date.now() - startedAt}ms len=${result.body.length}` });
       return result;

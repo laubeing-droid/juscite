@@ -5,7 +5,7 @@ import type {
 } from '../agent/types'
 import { upsertApprovalBlock } from '../agent/juscite-mapper'
 import i18n from '../i18n'
-import { describeRuntimeError, formatRuntimeError } from '../lib/format-runtime-error'
+import { describeRuntimeError } from '../lib/format-runtime-error'
 import type { ChatState, ChatStoreGet, ChatStoreSet } from './chat-store-types'
 import { rememberTurnModel } from './chat-store-helpers'
 import {
@@ -223,7 +223,10 @@ function handleRuntimeStatus(ctx: SinkCtx, ev: RuntimeStatusEventPayload): void 
     if (!s.busy) { base.busy = true; armBusyWatchdog(ctx.set, ctx.get) }
     const flushed = flushLiveBlocks(s)
     const baseBlocks = flushed.blocks ?? s.blocks
-    const block: ChatBlock = { kind: 'system', id: ev.itemId, createdAt: ev.createdAt ?? new Date().toISOString(), text: runtimeStatusText(ev) }
+    const block: ChatBlock = {
+      kind: 'system', id: ev.itemId, createdAt: ev.createdAt ?? new Date().toISOString(), text: runtimeStatusText(ev),
+      ...(ev.kind === 'upstream_silent_waiting' ? { code: 'upstream_silent_waiting', severity: 'warning' as const } : {})
+    }
     const idx = baseBlocks.findIndex((c) => c.kind === 'system' && c.id === ev.itemId)
     const blocks = [...baseBlocks]
     if (idx >= 0) blocks[idx] = block
@@ -306,12 +309,18 @@ function handleError(ctx: SinkCtx, err: Error): void {
   resetBusyRecoveryAttempts()
   clearBusyWatchdog()
   const state = ctx.get()
-  const message = formatRuntimeError(err)
+  const view = describeRuntimeError(err)
+  const message = view.summary
   const detail = runtimeErrorDetail(err)
   const interrupted = isInterruptSettledError(err, message)
   const insufficientBalance = isInsufficientBalanceError(err)
   const terminalTurnFailure = isTerminalTurnFailure(err)
   takePendingClawFeishuMirror(state.currentTurnId)
+  if (!interrupted && typeof window !== 'undefined' && typeof window.dsGui?.logError === 'function') {
+    void window.dsGui.logError('turn-error', err.message || message, {
+      code: view.code, threadId: state.activeThreadId, turnId: state.currentTurnId, detail
+    }).catch(() => undefined)
+  }
   ctx.set((s) => {
     const out = flushLiveBlocks(s, {
       ...finalizeTurnTiming(s),
@@ -321,7 +330,8 @@ function handleError(ctx: SinkCtx, err: Error): void {
     if (terminalTurnFailure && !interrupted && !insufficientBalance) {
       out.blocks = upsertRuntimeErrorBlock(out.blocks ?? s.blocks, {
         kind: 'system', id: `turn-error-${s.currentTurnId ?? s.currentTurnUserId ?? 'current'}`,
-        createdAt: new Date().toISOString(), text: message, ...(detail ? { detail } : {}), severity: 'error'
+        createdAt: new Date().toISOString(), text: message,
+        ...(view.code ? { code: view.code } : {}), ...(detail ? { detail } : {}), severity: 'error'
       })
     }
     if (!s.busy || interrupted || insufficientBalance || terminalTurnFailure) {

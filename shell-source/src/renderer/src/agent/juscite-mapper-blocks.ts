@@ -8,11 +8,12 @@ import type {
   CoreRuntimeEventJson, CoreTurnItemJson
 } from './juscite-contract'
 import { applyRuntimeDisclosureMeta, itemCreatedAt, toolBlockFromItem } from './juscite-mapper-tools'
+import { classifyTransportError } from '../lib/transport-error-message'
 
 const USER_INPUT_QUESTION_KINDS: readonly UserInputQuestionKind[] = ['choice', 'multi_choice', 'text', 'documents']
 const SELF_CORRECTABLE_TOOL_ERROR_CODES = new Set([
   'read_before_edit_required', 'hook_denied', 'hook_failed',
-  'approval_policy_blocked', 'budget_warning', 'compaction_summary_fallback'
+  'approval_policy_blocked', 'budget_warning', 'compaction_summary_fallback', 'upstream_silent_waiting'
 ])
 
 export function optionalApprovalText(value: unknown): string | undefined {
@@ -242,10 +243,13 @@ export function chatBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRunti
     case 'review': return reviewBlockFromItem(item)
     case 'error': {
       const message = item.message ?? 'Runtime error'
-      const detail = runtimeErrorDetail(message, item.code, item.details)
+      const redacted = redactSecretText(message)
+      const transport = classifyTransportError(redacted)
+      const effectiveCode = item.code || transport?.code
+      const detail = runtimeErrorDetail(message, effectiveCode, item.details)
       return {
-        kind: 'system', id: item.id, createdAt: itemCreatedAt(item), text: redactSecretText(message),
-        ...(item.code ? { code: item.code } : {}), ...(detail ? { detail } : {}), severity: errorSeverity(item.severity, item.code)
+        kind: 'system', id: item.id, createdAt: itemCreatedAt(item), text: transport ? transport.message : redacted,
+        ...(effectiveCode ? { code: effectiveCode } : {}), ...(detail ? { detail } : {}), severity: errorSeverity(item.severity, effectiveCode)
       }
     }
     default: return null

@@ -7,7 +7,10 @@ import { useChatStore } from '../store/chat-store'
 import { isAutoDerivedThreadTitle, recordManualThreadTitle } from '../lib/thread-title'
 import { normalizeWorkspaceKey } from '../lib/right-panel-tabs'
 import { hasNativeDsGui } from '../agent/runtime-request'
-import { retryFailedClientPlugins, type SlotsBootDebug } from '../slots/plugin-client-boot'
+import {
+  getPluginBootStatus, retryFailedClientPlugins, subscribePluginBootStatus,
+  type PluginBootStatus, type SlotsBootDebug
+} from '../slots/plugin-client-boot'
 import type { ComposerFileReference } from './chat/FloatingComposer'
 import type { ComposerFileContextEntry } from '../lib/composer-file-references'
 
@@ -178,20 +181,25 @@ export function useDeepLinkSync(applicationPage: string | null, navigationTarget
 }
 
 export function usePluginBootFailures() {
+  const [status, setStatus] = useState<PluginBootStatus>(() => getPluginBootStatus())
   const [failures, setFailures] = useState<SlotsBootDebug['failed']>([])
   const [reloading, setReloading] = useState<string[]>([])
   useEffect(() => {
     const read = (): void => {
       const debug = (window as unknown as { __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug }).__JUSCITE_SLOTS_DEBUG__
+      setStatus(debug?.status ?? 'idle')
       if (!debug || debug.status !== 'done') return
       const rows = (debug.failed ?? []).filter((r) => r.plugin !== '<boot>')
       setFailures((p) => (p.length === rows.length && p.every((r, i) => r.plugin === rows[i]!.plugin && r.error === rows[i]!.error) ? p : rows))
     }
-    read(); const poll = setInterval(read, 2000); return () => clearInterval(poll)
+    read()
+    const unsubscribe = subscribePluginBootStatus(read)
+    const poll = setInterval(read, 2000)
+    return () => { unsubscribe(); clearInterval(poll) }
   }, [])
   const reloadPlugin = useCallback(async (plugin: string) => {
     setReloading((p) => (p.includes(plugin) ? p : [...p, plugin]))
     try { await retryFailedClientPlugins() } finally { setReloading((p) => p.filter((n) => n !== plugin)) }
   }, [])
-  return { failures, reloading, reloadPlugin }
+  return { status, failures, reloading, reloadPlugin }
 }

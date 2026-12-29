@@ -9,7 +9,18 @@ import { SLOT_KEYS, clearSessionScope, listFamilyEntries, registerSlot, slotsSna
 import { installModuleLoader, materializeModule, type DshClientModule } from './dsh-module-loader'
 
 export interface ClientBundleRow { plugin: string; platform: string | null; code: string | null; error: string | null }
-export interface SlotsBootDebug { status: 'idle' | 'running' | 'done'; bundles: number; applied: string[]; failed: Array<{ plugin: string; error: string }>; snapshot: Record<SlotKey, number> }
+export type PluginBootStatus = 'idle' | 'running' | 'done'
+export interface SlotsBootDebug {
+  status: PluginBootStatus
+  bundles: number
+  applied: string[]
+  failed: Array<{ plugin: string; error: string }>
+  snapshot: Record<SlotKey, number>
+  startedAt?: number
+  fetchMs?: number
+  adoptMs?: number
+  totalMs?: number
+}
 interface Registration { name: string; scope?: 'session' | 'application'; keepAlive?: boolean; category?: string; settingsTab?: boolean; accessGate?: boolean; key?: string; id?: string; order?: number; locale?: string; label?: string | (() => string) }
 
 const APPLICATION_SCOPE_SLOTS = ['sidebar.pages', 'sidebar.identity', 'application.toolbar', 'legal-research.result.actions']
@@ -24,7 +35,22 @@ const chartRenderer = {
 const injectedPlugins = new Set<string>()
 const appliedModuleIds = new Set<string>()
 const sessionDisposers: Array<() => void> = []
+const bootListeners = new Set<() => void>()
 let bootEpoch = 0
+
+export function getPluginBootStatus(): PluginBootStatus {
+  if (typeof window === 'undefined') return 'idle'
+  return (window as unknown as { __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug }).__JUSCITE_SLOTS_DEBUG__?.status ?? 'idle'
+}
+
+export function subscribePluginBootStatus(listener: () => void): () => void {
+  bootListeners.add(listener)
+  return () => { bootListeners.delete(listener) }
+}
+
+function notifyBootListeners(): void {
+  for (const listener of [...bootListeners]) { try { listener() } catch { /* ignore */ } }
+}
 
 export function installPdfPreview(load: () => Promise<typeof import('../components/knowledge-base/PdfJsPreview')>): void {
   installModuleLoader({
@@ -44,7 +70,23 @@ function debugState(partial: Partial<SlotsBootDebug>): SlotsBootDebug {
   const w = window as unknown as { __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug }
   const next: SlotsBootDebug = { status: 'idle', bundles: 0, applied: [], failed: [], snapshot: slotsSnapshot(), ...w.__JUSCITE_SLOTS_DEBUG__, ...partial }
   w.__JUSCITE_SLOTS_DEBUG__ = next
+  if (Object.keys(partial).length > 0) notifyBootListeners()
   return next
+}
+
+function logBootMetrics(settled: SlotsBootDebug): void {
+  try {
+    console.info('[plugin-client-boot] settled', {
+      status: settled.status,
+      bundles: settled.bundles,
+      applied: settled.applied.length,
+      failed: settled.failed.length,
+      startedAt: settled.startedAt,
+      fetchMs: settled.fetchMs,
+      adoptMs: settled.adoptMs,
+      totalMs: settled.totalMs
+    })
+  } catch { /* ignore console failures */ }
 }
 
 function buildLocaleFace() {
@@ -167,20 +209,27 @@ async function fetchFinalBundleRows(deadline: number): Promise<{ rows: ClientBun
 
 export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
   const epoch = ++bootEpoch
-  debugState({ status: 'running' })
-  const { rows, lastError, mounting } = await fetchFinalBundleRows(Date.now() + 90_000)
+  const startedAt = Date.now()
+  debugState({ status: 'running', startedAt, fetchMs: undefined, adoptMs: undefined, totalMs: undefined })
+  const { rows, lastError, mounting } = await fetchFinalBundleRows(startedAt + 90_000)
+  const fetchMs = Math.max(0, Date.now() - startedAt)
   if (lastError !== null || mounting) {
     const error = lastError !== null ? `client-bundles face unreachable: ${lastError}` : 'client-bundles face stayed phase=mounting past the boot budget; no bundles adopted'
-    debugState({ status: 'done', failed: [{ plugin: '<boot>', error }] })
-    void readoptClientBundlesAfterBootBudget(epoch)
-    return debugState({})
+    const settled = debugState({ status: 'done', failed: [{ plugin: '<boot>', error }], startedAt, fetchMs, adoptMs: 0, totalMs: Math.max(0, Date.now() - startedAt) })
+    logBootMetrics(settled)
+    void readoptClientBundlesAfterBootBudget(epoch, startedAt)
+    return settled
   }
-  debugState({ status: 'done', ...(await adoptClientBundleRows(rows)), snapshot: slotsSnapshot() })
+  const adoptStartedAt = Date.now()
+  const adopted = await adoptClientBundleRows(rows)
+  const adoptMs = Math.max(0, Date.now() - adoptStartedAt)
+  const settled = debugState({ status: 'done', ...adopted, snapshot: slotsSnapshot(), startedAt, fetchMs, adoptMs, totalMs: Math.max(0, Date.now() - startedAt) })
+  logBootMetrics(settled)
   installRenderProbe()
-  return debugState({})
+  return settled
 }
 
-async function readoptClientBundlesAfterBootBudget(epoch: number): Promise<void> {
+async function readoptClientBundlesAfterBootBudget(epoch: number, startedAt: number): Promise<void> {
   for (;;) {
     await new Promise((r) => setTimeout(r, READOPT_POLL_INTERVAL_MS))
     if (epoch !== bootEpoch) return
@@ -189,7 +238,12 @@ async function readoptClientBundlesAfterBootBudget(epoch: number): Promise<void>
       if (!res.ok) continue
       const parsed = JSON.parse(res.body) as { phase?: unknown; bundles?: ClientBundleRow[] }
       if (parsed?.phase === 'mounting') continue
-      debugState({ status: 'done', ...(await adoptClientBundleRows(Array.isArray(parsed?.bundles) ? parsed.bundles : [])), snapshot: slotsSnapshot() })
+      const fetchMs = Math.max(0, Date.now() - startedAt)
+      const adoptStartedAt = Date.now()
+      const adopted = await adoptClientBundleRows(Array.isArray(parsed?.bundles) ? parsed.bundles : [])
+      const adoptMs = Math.max(0, Date.now() - adoptStartedAt)
+      const settled = debugState({ status: 'done', ...adopted, snapshot: slotsSnapshot(), startedAt, fetchMs, adoptMs, totalMs: Math.max(0, Date.now() - startedAt) })
+      logBootMetrics(settled)
       installRenderProbe()
       return
     } catch { /* retry on next poll */ }

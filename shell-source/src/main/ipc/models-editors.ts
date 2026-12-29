@@ -157,6 +157,30 @@ async function fetchModelsForEndpoint(
   } catch (error) { return { ok: false, message: errorMessage(error) }; }
 }
 
+async function probeEndpointReachability(
+  baseUrl: string,
+  options: { endpointFormat?: string; timeoutMs?: number },
+  assertOutbound: (url: string) => Promise<void>
+): Promise<{ ok: boolean; reachable: boolean; modelIds?: string[]; message?: string }> {
+  const base = baseUrl.trim();
+  if (!base) return { ok: false, reachable: false, message: 'Missing base URL.' };
+  const timeoutMs = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs)
+    ? Math.min(Math.max(Math.trunc(options.timeoutMs), 500), 10_000)
+    : 3_000;
+  const google = options.endpointFormat?.trim() === 'google';
+  try {
+    const url = google ? `${base.replace(/\/+$/, '')}/models` : upstreamOpenAiModelsUrl(base);
+    await assertOutbound(url);
+    const res = await fetch(url, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      return { ok: false, reachable: false, message: `Upstream unavailable (${res.status})` };
+    }
+    return { ok: true, reachable: true, modelIds: [] };
+  } catch (error) {
+    return { ok: false, reachable: false, message: errorMessage(error) };
+  }
+}
+
 async function fetchUpstreamModelIds(settings: Record<string, unknown>, assertOutbound: (url: string) => Promise<void>) {
   const configured = getModelProviderSettings(settings).providers.filter((p) => p.apiKey.trim() && p.baseUrl.trim());
   if (configured.length === 0) return { ok: false, modelIds: [] as string[], modelGroups: [] as ModelGroup[] };
@@ -326,9 +350,15 @@ function registerUpstreamModelsHandlers(ctx: ShellContext, put: PutFn): void {
     return shaped;
   });
   put('upstream:models-for-endpoint', async (payload) => {
-    const p = (payload ?? {}) as { baseUrl?: unknown; apiKey?: unknown; headers?: unknown; providerId?: unknown; endpointFormat?: unknown };
+    const p = (payload ?? {}) as { baseUrl?: unknown; apiKey?: unknown; headers?: unknown; providerId?: unknown; endpointFormat?: unknown; probeOnly?: unknown; timeoutMs?: unknown };
     const baseUrl = requireString(p.baseUrl, 'baseUrl').replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(baseUrl)) throw new Error('baseUrl must be http(s)');
+    if (p.probeOnly === true) {
+      return probeEndpointReachability(baseUrl, {
+        endpointFormat: typeof p.endpointFormat === 'string' ? p.endpointFormat : undefined,
+        timeoutMs: typeof p.timeoutMs === 'number' ? p.timeoutMs : undefined
+      }, (url) => assertRuntimeOutbound(ctx.runtime, url));
+    }
     let apiKey = typeof p.apiKey === 'string' ? p.apiKey : '';
     if (apiKey === SECRET_MASK) {
       const bound = getModelProviderSettings(ctx.settings.get() as Record<string, unknown>).providers.find((row) => row.id === p.providerId);

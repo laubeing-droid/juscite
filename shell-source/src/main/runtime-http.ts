@@ -23,6 +23,7 @@ export interface HttpRequestOptions {
   timeoutMs: number;
   signal?: AbortSignal;
   bodyEncoding?: 'base64';
+  freshConnection?: boolean;
   onSetCookie?: (cookies: string[]) => void;
 }
 
@@ -61,7 +62,10 @@ export function httpRequest(options: HttpRequestOptions): Promise<HttpResponseRe
   const headers = prepareRequestHeaders(options.headers, payload);
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { host: '127.0.0.1', port: options.port, path: options.path, method: options.method, headers, signal: options.signal },
+      {
+        host: '127.0.0.1', port: options.port, path: options.path, method: options.method,
+        headers, signal: options.signal, ...(options.freshConnection ? { agent: false } : {})
+      },
       (res) => {
         if (res.headers['set-cookie']) options.onSetCookie?.(res.headers['set-cookie']);
         const chunks: Buffer[] = [];
@@ -93,7 +97,12 @@ export function httpRequest(options: HttpRequestOptions): Promise<HttpResponseRe
   });
 }
 
+export function isTurnInterruptRequest(verb: string, path: string): boolean {
+  return verb === 'POST' && /^\/v1\/threads\/[^/?#]+\/turns\/[^/?#]+\/interrupt(?:[?#]|$)/.test(path);
+}
+
 export function resolveRuntimeRequestTimeout(verb: string, path: string): number {
+  if (isTurnInterruptRequest(verb, path)) return 10_000;
   if (verb === 'POST' && path === '/v1/juscite.settings.book/model-concurrency-test') return 100_000;
   if (verb === 'POST' && /^\/v1\/dsh\/plugin-api\/api\/juscite-workspace\/backup\/sync\/(list|upload|download)$/.test(path)) {
     return 130_000;
@@ -153,6 +162,7 @@ export async function sendRuntimeHttpRequest(params: {
       port: params.port, path: params.path, method: verb, headers, signal: params.signal,
       ...(hasBody ? { body: params.body as string } : {}),
       timeoutMs: resolveRuntimeRequestTimeout(verb, params.path),
+      freshConnection: isTurnInterruptRequest(verb, params.path),
       onSetCookie: (cookies) => {
         for (const cookie of cookies) {
           const pair = cookie.split(';')[0] || '';

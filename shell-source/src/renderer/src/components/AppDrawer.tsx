@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Briefcase, Clock3, FileText, Pin, PinOff, Puzzle, Scale, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { useSlotEntries } from '../slots/SlotOutlet'
+import { getPluginBootStatus, subscribePluginBootStatus, type PluginBootStatus } from '../slots/plugin-client-boot'
 import { readBrowserStorageItem, removeBrowserStorageItem, writeBrowserStorageItem } from '../lib/browser-storage'
 
 const PINNED_KEY = 'juscite.appDrawer.pinned', RECENT_KEY = 'juscite.appDrawer.recent', MAX_PINNED = 6, MAX_RECENT = 6
@@ -77,8 +78,10 @@ function DrawerRow({ entry, active, isPinned, onHover, onOpen, onTogglePin, pinL
   )
 }
 
-export function AppDrawer({ open, entries, onClose, onOpenPluginPage }: { open: boolean; entries: AppDrawerEntry[]; onClose: () => void; onOpenPluginPage?: (key: string) => void }): ReactElement | null {
+export function AppDrawer({ open, entries, onClose, onOpenPluginPage, pluginBootStatus }: { open: boolean; entries: AppDrawerEntry[]; onClose: () => void; onOpenPluginPage?: (key: string) => void; pluginBootStatus?: PluginBootStatus }): ReactElement | null {
   const { t } = useTranslation('common')
+  const subscribedBootStatus = useSyncExternalStore(subscribePluginBootStatus, getPluginBootStatus, () => 'idle' as PluginBootStatus)
+  const effectiveBootStatus = pluginBootStatus ?? subscribedBootStatus
   const [query, setQuery] = useState(''), [pinned, setPinned] = useState<string[]>(() => readIdList(PINNED_KEY)), [recent, setRecent] = useState<string[]>(() => readIdList(RECENT_KEY)), [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const { pinnedEntries, recentEntries, categorized, flatList } = useAppDrawerEntries(entries, query, pinned, recent, onOpenPluginPage)
@@ -115,6 +118,12 @@ export function AppDrawer({ open, entries, onClose, onOpenPluginPage }: { open: 
         <input ref={inputRef} value={query} onChange={(e) => { setQuery(e.target.value); setActiveIndex(0) }} placeholder={t('appDrawerSearch')} aria-label={t('appDrawerSearch')} className="h-9 min-w-0 flex-1 bg-transparent text-[14px] text-ds-ink outline-none placeholder:text-ds-faint" />
         <button type="button" onClick={onClose} aria-label={t('appDrawerClose')} title={t('appDrawerClose')} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ds-faint transition hover:bg-ds-hover hover:text-ds-ink"><X className="h-4 w-4" strokeWidth={1.8} /></button>
       </div>
+      {effectiveBootStatus === 'running' ? (
+        <div role="status" aria-live="polite" data-plugin-boot-status="running" className="flex items-center gap-2 border-b border-ds-border-muted bg-ds-subtle/60 px-3 py-2 text-[12px] text-ds-muted">
+          <span className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-ds-faint border-t-ds-ink" aria-hidden="true" />
+          <span>正在加载扩展应用…</span>
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-auto px-1.5 py-1.5" role="listbox" aria-label={t('appDrawerSearch')}>
         {!flatList.length ? <div className="px-4 py-10 text-center text-[12.5px] leading-6 text-ds-faint">{query ? t('appDrawerNoResults') : t('appDrawerEmpty')}</div> : sections.map((sec) => (
           <div key={sec.key} className="mb-2">

@@ -31,6 +31,7 @@ type Harness = {
   recoverActiveTurn: ReturnType<typeof vi.fn>
   refreshThreads: ReturnType<typeof vi.fn>
   sendMessage: ReturnType<typeof vi.fn>
+  sseAbortRef: { current: AbortController | null }
   state: ChatState
 }
 
@@ -121,13 +122,14 @@ function buildHarness(options: {
     Object.assign(state, update)
   }
   const get: ChatStoreGet = () => state
+  const sseAbortRef: { current: AbortController | null } = { current: null }
   const actions = createMaintenanceActions({
     set,
     get,
-    sseAbortRef: { current: null }
+    sseAbortRef
   })
 
-  return { actions, createThread, drainQueuedMessages, get, provider, recoverActiveTurn, refreshThreads, sendMessage, state }
+  return { actions, createThread, drainQueuedMessages, get, provider, recoverActiveTurn, refreshThreads, sendMessage, sseAbortRef, state }
 }
 
 describe('chat-store-maintenance-actions goal actions', () => {
@@ -405,3 +407,50 @@ describe('chat-store-maintenance-actions #216 interrupt during in-flight send', 
     expect(recoverActiveTurn).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('chat-store-maintenance-actions #217 interrupt fast-path', () => {
+  beforeEach(() => {
+    registryMock.getProvider.mockReset()
+  })
+
+  it('dispatches POST /interrupt immediately (<100ms) before SSE abort while SSE is active', async () => {
+    const order: string[] = []
+    let interruptDispatchedAt = 0
+    const { actions, provider, state, sseAbortRef } = buildHarness()
+    const sseController = new AbortController()
+    sseController.signal.addEventListener('abort', () => {
+      order.push('sse-abort')
+    })
+    sseAbortRef.current = sseController
+    Object.assign(state, {
+      blocks: [{ kind: 'user', id: 'user-1', text: 'streaming turn' }],
+      busy: true,
+      currentTurnId: 'turn-live-1',
+      currentTurnUserId: 'user-1',
+      liveAssistant: 'chunk 18/26',
+      liveReasoning: '',
+      queuedMessages: [],
+      turnStartedAtByUserId: { 'user-1': Date.now() - 500 },
+      turnDurationByUserId: {},
+      turnReasoningFirstAtByUserId: {},
+      turnReasoningLastAtByUserId: {}
+    })
+
+    const clickedAt = performance.now()
+    provider.interruptTurn.mockImplementation(async () => {
+      interruptDispatchedAt = performance.now()
+      order.push('post-interrupt')
+    })
+
+    await actions.interrupt()
+
+    expect(order).toEqual(['post-interrupt', 'sse-abort'])
+    expect(interruptDispatchedAt - clickedAt).toBeLessThan(100)
+    expect(sseController.signal.aborted).toBe(true)
+    expect(provider.interruptTurn).toHaveBeenCalledWith('thr_existing', 'turn-live-1', {
+      discard: false,
+      reason: 'user-stop'
+    })
+  })
+})
+

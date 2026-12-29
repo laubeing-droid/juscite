@@ -168,9 +168,9 @@ async function dispatchSendRequest(
       ...(params.quoted.length ? { quoted: params.quoted } : {}),
       ...(params.threadBusyAtSend ? { queue: true, clientRequestId: `q-${params.now}-${Math.random().toString(36).slice(2, 10)}` } : {})
     })
+    set({ currentTurnId: turnId })
     if (userMessageItemId && turnId) overrides?.onAccepted?.({ threadId: activeThreadId, turnId, messageId: userMessageItemId })
     await finalizeAcceptedSend(ctx, p, params, turnId, userMessageItemId, channel)
-    set({ currentTurnId: turnId })
     const ac = new AbortController()
     sseAbortRef.current = ac
     subscribeThreadEventsWithRecovery(p, activeThreadId, seqAtSend, buildThreadEventSink(set, get, { threadId: activeThreadId, signal: ac.signal }), ac.signal, get)

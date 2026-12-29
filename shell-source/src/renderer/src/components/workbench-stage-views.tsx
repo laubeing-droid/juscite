@@ -17,6 +17,8 @@ import { FloatingComposer } from './chat/FloatingComposer'
 import { QuotePickerDialog } from './chat/QuotePickerDialog'
 import { DevPreviewLaunchCard } from './DevPreviewLaunchCard'
 import { RuntimeBanner } from './RuntimeBanner'
+import { UpstreamOfflineBanner } from './UpstreamOfflineBanner'
+import type { UpstreamReachabilityState } from './use-upstream-reachability'
 import { ThreadTitleGenerateControl, WorkbenchBalanceChip } from './workbench-header-controls'
 import type { useWorkbenchLayout } from './workbench-layout'
 import type { useWorkbenchPlanController } from './workbench-plan-controller'
@@ -125,6 +127,7 @@ export type WorkbenchChatStageProps = {
   codeThreads: ChatState['threads']; conversationFiles: ConversationFile[]; latestDevPreviewUrl: string | null
   devPreviewBlocks: ChatBlock[]; currentSideCount: number; currentSideRunning: number; onOpenSideChat: () => void
   runtimeLogPath: string; runtimeCrashes: RuntimeCrashNotice[]; appsDrawerOpen: boolean; workspaceKey: string
+  upstreamReachability?: UpstreamReachabilityState
   workspaceArtifacts: ArtifactEntry[]; onOpenThread: (id: string) => void; onOpenConvFile: (f: ConversationFile) => void
   onDownloadArtifact: (a: { filePath: string; title: string }) => void; onSelectWorkspace: (ws: string) => void
   onPickWorkspace: () => void; onClearWorkspace: () => void; t: (k: string, v?: Record<string, unknown>) => string
@@ -187,6 +190,13 @@ export function WorkbenchChatStage(p: WorkbenchChatStageProps): ReactElement {
     <>
       {p.runtimeCrashes.map((c) => renderBanner(t('runtimeCrashBurst', { count: c.count, exitCode: c.exitCode, reason: t(c.category === 'runtime_abi_failure' ? 'runtimeCrashAbi' : 'runtimeCrashExit') }), null, c))}
       {s.error && !(s.runtimeConnection !== 'ready' && !s.activeThreadId) ? renderBanner(s.error, s.runtimeErrorDetail) : null}
+      {p.upstreamReachability?.status === 'unreachable' ? (
+        <UpstreamOfflineBanner
+          checking={p.upstreamReachability.checking}
+          onRetry={p.upstreamReachability.retry}
+          onOpenSettings={() => s.openSettings('agents')}
+        />
+      ) : null}
       <div className="flex min-h-0 flex-1">
         <div className="ds-stage-inset flex min-h-0 min-w-0 flex-1">
           <section className="ds-chat-stage ds-drag flex min-h-0 min-w-0 flex-1 flex-col">

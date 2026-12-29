@@ -33,6 +33,7 @@ import {
 } from './workbench-helpers'
 import { ThreadTitleGenerateControl, WorkbenchApplicationPage, WorkbenchBalanceChip } from './workbench-header-controls'
 import { useWorkbenchAttachments } from './use-workbench-attachments'
+import { useUpstreamReachability } from './use-upstream-reachability'
 import { useWorkbenchSend } from './use-workbench-send'
 import { WorkbenchChatStage, WorkbenchRightPane, WorkbenchSubrouteView } from './workbench-stage-views'
 
@@ -124,7 +125,14 @@ function useWorkbenchState() {
   if (s.applicationPage && currentAppEntry?.decl.keepAlive && !openedEditors.includes(s.applicationPage)) setOpenedEditors([...openedEditors, s.applicationPage])
   const retainedEditors = openedEditors.filter((k) => applicationPages.some((e) => e.decl.key === k && e.decl.keepAlive))
 
-  return { t, s, inputKey, input, setInput, selectedSkill, setSelectedSkill, mode, setMode, reasoning, setReasoning, quotePickerOpen, setQuotePickerOpen, connectPhoneOpen, setConnectPhoneOpen, appsDrawerOpen, setAppsDrawerOpen, dataComplianceSection, setDataComplianceSection, desensitizeSection, setDesensitizeSection, attachingTranscriptRef, legalResearch, boot, fx, hasMessages, conversationFiles, devPreviewBlocks, latestDevPreviewUrl, activeSkillWorkspace, workspaceKey, layout, plan, att, send, workspaceArtifacts, codeThreads, currentSides, currentAppEntry, retainedEditors }
+  const assistantBlockCount = useMemo(() => s.blocks.reduce((n, b) => n + (b.kind === 'assistant' ? 1 : 0), 0), [s.blocks])
+  const upstreamReachability = useUpstreamReachability({
+    runtimeConnection: s.runtimeConnection,
+    hasLiveOutput: Boolean(s.liveAssistant.trim() || s.liveReasoning.trim()),
+    assistantBlockCount
+  })
+
+  return { t, s, inputKey, input, setInput, selectedSkill, setSelectedSkill, mode, setMode, reasoning, setReasoning, quotePickerOpen, setQuotePickerOpen, connectPhoneOpen, setConnectPhoneOpen, appsDrawerOpen, setAppsDrawerOpen, dataComplianceSection, setDataComplianceSection, desensitizeSection, setDesensitizeSection, attachingTranscriptRef, legalResearch, boot, fx, hasMessages, conversationFiles, devPreviewBlocks, latestDevPreviewUrl, activeSkillWorkspace, workspaceKey, layout, plan, att, send, workspaceArtifacts, codeThreads, currentSides, currentAppEntry, retainedEditors, upstreamReachability }
 }
 
 function useWorkbenchNavigation(w: ReturnType<typeof useWorkbenchState>) {
@@ -203,7 +211,7 @@ export function Workbench(): ReactElement {
     <DocumentWritingProvider>
       <div ref={layout.shellRef} className={`ds-workbench-shell ds-drag relative flex h-full min-h-0 w-full min-w-0 bg-ds-main ${usesSubfeatureRadius ? 'ds-subfeature-controls' : ''}`}>
         <ActivityRail activeView={nav.sidebarView} activeRoute={s.route} appsDrawerOpen={w.appsDrawerOpen} phoneActive={w.connectPhoneOpen} onOpenWorkbench={() => { w.setAppsDrawerOpen(false); s.openApplicationPage(null); nav.startNewChat() }} onToggleAppsDrawer={() => w.setAppsDrawerOpen((o) => !o)} onOpenAutomations={() => { w.setAppsDrawerOpen(false); nav.openReset(s.openSchedule) }} onOpenPlugins={() => { w.setAppsDrawerOpen(false); nav.openReset(() => s.openPlugins(nav.sidebarView === 'claw' ? 'claw' : 'chat')) }} onTogglePhone={() => { w.setAppsDrawerOpen(false); s.openIm(); w.setConnectPhoneOpen((o) => !o) }} onOpenSettings={() => s.openSettings('general')} />
-        <AppDrawer open={w.appsDrawerOpen} entries={nav.drawerEntries} onClose={() => w.setAppsDrawerOpen(false)} onOpenPluginPage={s.openApplicationPage} />
+        <AppDrawer open={w.appsDrawerOpen} entries={nav.drawerEntries} onClose={() => w.setAppsDrawerOpen(false)} onOpenPluginPage={s.openApplicationPage} pluginBootStatus={w.boot.status} />
         <WorkbenchSidebarPane w={w} nav={nav} />
         <main className={`ds-drag ds-stage-surface relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${s.route === 'plugins' ? 'px-0' : ''}`}>
           {w.retainedEditors.map((k) => renderAppPage(k, true))}
@@ -219,6 +227,7 @@ export function Workbench(): ReactElement {
                 currentSideCount={w.currentSides.length} currentSideRunning={w.currentSides.reduce((n, sc) => n + (sc.busy ? 1 : 0), 0)}
                 onOpenSideChat={() => { const last = w.currentSides.at(-1); if (last) s.selectSideConversation(last.threadId); else s.openSideConversationDraft() }}
                 runtimeLogPath={w.fx.runtimeLogPath} runtimeCrashes={w.fx.runtimeCrashes} appsDrawerOpen={w.appsDrawerOpen}
+                upstreamReachability={w.upstreamReachability}
                 workspaceKey={w.workspaceKey} workspaceArtifacts={w.workspaceArtifacts} onOpenThread={nav.openThread} onOpenConvFile={nav.openConvFile}
                 onDownloadArtifact={nav.downloadArtifact}
                 onSelectWorkspace={(ws) => { w.setConnectPhoneOpen(false); s.setRoute('chat'); void (async () => { await s.setWorkspaceRoot(ws); if (s.activeThreadId && !w.hasMessages) await s.createThread({ workspaceRoot: ws }) })() }}

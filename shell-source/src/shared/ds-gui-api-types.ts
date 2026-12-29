@@ -122,8 +122,8 @@ export type ModelProviderModelGroup = { providerId: string; label: string; model
 export type UpstreamModelsResult =
   | { ok: true; modelIds: string[]; modelGroups?: ModelProviderModelGroup[] }
   | { ok: false; message: string }
-export type EndpointModelsResult = { ok: true; modelIds: string[] } | { ok: false; message: string }
-export type EndpointModelsOptions = { providerId?: string; endpointFormat?: string }
+export type EndpointModelsResult = { ok: true; modelIds: string[]; reachable?: boolean } | { ok: false; message: string; reachable?: boolean }
+export type EndpointModelsOptions = { providerId?: string; endpointFormat?: string; probeOnly?: boolean; timeoutMs?: number }
 export type ClawImInstallQrResult =
   | { ok: true; url: string; deviceCode: string; userCode: string; interval: number; expireIn: number }
   | { ok: false; message: string }

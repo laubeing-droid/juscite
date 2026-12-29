@@ -27,7 +27,7 @@ export const WATCHDOG_INTERVAL_MS = 15_000;
 export const WATCHDOG_FAILURE_LIMIT = 3;
 export const STARTUP_BUDGET_MS = 10_000;
 export const STARTUP_BOOT_ATTEMPTS = 2;
-export const SHUTDOWN_GRACE_MS = 15_000;
+export const SHUTDOWN_GRACE_MS = 2_500;
 
 export type RuntimeErrorCode =
   | 'runtime_offline' | 'runtime_maintenance' | 'runtime_unhealthy'
@@ -206,6 +206,7 @@ export class RuntimeSupervisor {
     this.stopWatchdog();
     this.consecutiveFailures = 0;
     this.watchdogTimer = setInterval(() => { void this.probeOnce(); }, WATCHDOG_INTERVAL_MS);
+    this.watchdogTimer.unref?.();
   }
 
   private async probeOnce(): Promise<void> {
@@ -291,12 +292,20 @@ export class RuntimeSupervisor {
     return this.shutdown;
   }
 
-  private async stopOwned(): Promise<void> {
-    const pending = this.bootPromise;
-    this.stopWatchdog();
-    for (const req of this.sseStreams.values()) req.destroy();
+  destroyAllSseStreams(): number {
+    const count = this.sseStreams.size;
+    for (const flag of this.sseStopFlags.values()) { try { flag(); } catch { /* ignore */ } }
+    for (const req of this.sseStreams.values()) { try { req.destroy(); } catch { /* ignore */ } }
     this.sseStreams.clear();
     this.sseStopFlags.clear();
+    return count;
+  }
+
+  private async stopOwned(): Promise<void> {
+    const pending = this.bootPromise;
+    this.cancelCurrentGeneration();
+    this.stopWatchdog();
+    this.destroyAllSseStreams();
     await Promise.all([this.killChild(), pending && Promise.allSettled([pending])]);
   }
 
