@@ -198,7 +198,9 @@ try {
     await api('/workbench/save', { ...concurrent, expectedRevision: concurrent.revision, title: caseA.title })
     await button('保存案件').click(); await page.getByRole('alert').filter({ hasText: /冲突|修订|更新|版本/ }).waitFor()
     verify('case-CAS', 'real stale UI write is refused without replacing the concurrent owner value', (await api('/workbench/case?id=' + caseA.id)).case.title === caseA.title)
-    await button('取消').click(); await button('刷新').click()
+    await button('取消').click()
+    await button('刷新', page.locator('[data-cases-workbench] > header')).click()
+    await page.getByRole('heading', { name: caseA.title, exact: true }).waitFor()
 
     await open('butler-deadlines'); await page.getByRole('heading', { name: '期限管理', exact: true }).waitFor()
     await button('登记期限').click()
