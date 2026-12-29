@@ -184,5 +184,5 @@ export function mountWorkflowModules(ctx, { config, registry, workbench, comms, 
   attachDraftCaseHelper(registry)
   const teamSync = mountTeamSync(ctx, { cases: registry, apiRoute, json, keychain: ctx.keychain, config })
   registry.exportSnapshotFields = (caseId) => teamSync.exportSnapshotFields(caseId)
-  mountViz(ctx, config?.viz ?? config)
+  if (config?.viz?.disabled !== true) mountViz(ctx, config?.viz ?? config)
 }

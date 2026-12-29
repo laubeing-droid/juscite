@@ -183,5 +183,5 @@ export async function apply(ctx, config) {
   for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch, brandingOptions)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
-  await mountMemory(ctx, config?.memory ?? config);
+  if (config?.memory?.disabled !== true) await mountMemory(ctx, config?.memory ?? config);
 }

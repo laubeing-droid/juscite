@@ -312,7 +312,7 @@ async function initMediaAndMaterials(ctx, config, env) {
 }
 
 export async function initWorkspaceServices(ctx, config, hooksState) {
-  mountDataProvider(ctx, config?.dataProvider ?? config)
+  if (config?.dataProvider?.disabled !== true) mountDataProvider(ctx, config?.dataProvider ?? config)
   mountProfileRoutes(ctx)
   mountProfilePreferences(ctx)
   mountCapabilitiesAndProfileImport(ctx)

@@ -133,7 +133,7 @@ export function apply(ctx, config = {}) {
   mountDeepResearch(ctx)
   mountCaseResearch(ctx)
   mountLegalResearch(ctx)
-  mountPatent(ctx, config?.patent ?? config)
-  mountCalc(ctx, config?.calc ?? { causeCatalogUrl: config?.causeCatalogUrl, calculatorTools: config?.calculatorTools, dbPath: config?.calcDbPath })
+  if (config?.patent?.disabled !== true) mountPatent(ctx, config?.patent ?? config)
+  if (config?.calc?.disabled !== true) mountCalc(ctx, config?.calc ?? { causeCatalogUrl: config?.causeCatalogUrl, calculatorTools: config?.calculatorTools, dbPath: config?.calcDbPath })
   mountCsvExportGuard(ctx)
 }

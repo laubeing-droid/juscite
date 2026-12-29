@@ -365,6 +365,7 @@ jobs:
           $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-1')
           Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
           Invoke-NodeGate 'installed lawyer recovery' @('.github/scripts/probe-installed-lawyer.mjs', $dir, 'ci-logs/lawyer') 12
+          Invoke-NodeGate 'installed 14 to 9 profile migration' @('.github/scripts/probe-installed-legacy-profile.mjs', $dir) 10
           Invoke-NodeGate 'installed business UI and exported files' @('probes/probe-candidate-business-ui.mjs', $dir) 30
           Invoke-NodeGate 'installed restart and consent' @('probes/probe-candidate-legal-consent-ui.mjs', $dir) 10
           # Ensure no stray Juscite/child process holds file locks before overwrite-upgrade.

@@ -1,6 +1,6 @@
 /** Native owner of the existing DSH manifest; bundled defaults remain immutable. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { writeFileAtomic } from './main-utils.js';
 
 export interface PluginManifest {
@@ -23,6 +23,36 @@ function read(path: string): PluginManifest {
   try { value = JSON.parse(text); } catch { throw failure('plugins_manifest_invalid'); }
   return checked(value);
 }
+// Only the native owner can identify a row it installed. An arbitrary plugin
+// named 'memory' or a user-redirection is never a migration candidate.
+const mergedDomains = new Map<string, [string, string]>([
+  ['calc', ['legal', 'calc']], ['patent', ['legal', 'patent']],
+  ['viz', ['cases', 'viz']], ['data-provider', ['workspace', 'dataProvider']],
+  ['memory', ['knowledge', 'memory']],
+]);
+
+function migrateMergedDomains(value: PluginManifest, known: Set<string>): boolean {
+  const before = value.plugins.length;
+  value.plugins = value.plugins.filter(row => {
+    const key = row.bundledSource;
+    if (!key || known.has(key) || row.installedSource !== row.source || basename(row.source) !== key) return true;
+    const mapping = mergedDomains.get(key);
+    if (!mapping || !known.has(mapping[0])) return true;
+    const [owner, section] = mapping;
+    const target = value.plugins.find(item => item.bundledSource === owner && item.source === item.installedSource);
+    // Never forward private settings to a user-supplied replacement.
+    if (target && (row.disabled || Object.keys(row.config ?? {}).length)) {
+      target.config ??= {};
+      const current = target.config[section];
+      if (current == null || (typeof current === 'object' && !Array.isArray(current))) {
+        target.config[section] = { ...row.config, ...current, ...(row.disabled ? { disabled: true } : {}) };
+      }
+    }
+    return false;
+  });
+  return value.plugins.length !== before;
+}
+
 export class PluginManifestOwner {
   readonly path: string;
   private readonly explicit: boolean;
@@ -57,6 +87,12 @@ export class PluginManifestOwner {
         const source = resolve(dirname(this.options.bundledPath), row.source);
         if (value.plugins.some(existing => existing.bundledSource === row.source || resolve(existing.source).toLowerCase() === source.toLowerCase())) continue;
         value.plugins.push({ ...row, source, bundledSource: row.source, installedSource: source });
+        changed = true;
+      }
+      if (migrateMergedDomains(value, known)) {
+        // Retain the original private configuration, including conflicts. An
+        // unsuccessful backup must never result in a partial profile update.
+        writeFileAtomic(this.path + '.before-domain-merge-' + Date.now(), readFileSync(this.path, 'utf8'), { mode: 0o600, uniqueTmp: true });
         changed = true;
       }
       if (changed) this.write(value);
