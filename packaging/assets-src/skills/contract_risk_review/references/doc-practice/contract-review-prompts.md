@@ -448,7 +448,7 @@ export function buildAggregateSystemPrompt() {
 - 如果审查尺度为"强势"，谈判指引应更激进；"弱势"则更务实
 
 JSON 输出格式示例：
-{"findings":[{"riskLevel":"high","riskType":"违约金","headline":"违约金过高","problem":"合同第5条约定的逾期交货违约金为每日千分之三...","suggestion":"建议下调违约基准参照至每日万分之五","revisedText":"若乙方逾期交货，每逾期一日，按逾期交货部分货款的万分之五向甲方支付违约金","paragraphId":"P3","evidence":{"source":"原文摘录","confidence":"high"}}]}`;
+{"findings":[{"riskLevel":"high","riskType":"违约金","headline":"违约金过高","problem":"合同第5条约定的逾期交货违约金为每日千分之三...","suggestion":"建议下调违约金标准至每日万分之五","revisedText":"若乙方逾期交货，每逾期一日，按逾期交货部分货款的万分之五向甲方支付违约金","paragraphId":"P3","evidence":{"source":"原文摘录","confidence":"high"}}]}`;
 }
 /**
  * 构建风险汇总的 User Prompt

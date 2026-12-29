@@ -23,10 +23,26 @@ function zip(parts) {
 }
 
 export function calculationWorkbook(record,word=false) {
+  const { result } = record
+  const references = result.law_references ?? []
+  const basis = result.basis ?? result.ref?.source
+  const primary = result.total_yuan ?? result.cap_total_yuan ?? result.interest_yuan ??
+    result.due_date ?? result.due ?? result.result?.due ?? result.words ?? result.reading ??
+    result.entitlement_days ?? result.days ?? (result.toolId ? JSON.stringify(result.result) : '')
+  const unit = result.currency ? '币种 ' + result.currency + '，未换汇'
+    : result.due_date || result.due ? '日期'
+    : result.words || result.reading || result.toolId ? '详见完整结果'
+    : result.total_yuan == null && result.interest_yuan == null && (result.entitlement_days != null || result.days != null) ? '天'
+    : '金额单位元'
+  const origin = typeof basis === 'string' ? basis : basis?.name || result.scale?.source ||
+    result.toolId || references[0]?.title || result.lawRef || ''
   const rows = [['计算底稿', '值', '说明'], ['计算器', record.method, '结果仅为所选规则试算'], ['记录时间', record.created_at, '本机保存'],
-    ['主要结果', record.result.total_yuan ?? record.result.due_date ?? record.result.result?.due ?? '', record.result.currency ? '币种 '+record.result.currency+'，未换汇' : '金额单位元；日期按结果合同'],
-    ['依据', record.result.basis?.name ?? record.result.ref?.source?.name ?? '', record.result.basis?.url ?? ''],
+    ['主要结果', primary, unit],
+    ['依据', origin, basis?.url || result.scale?.reference || references[0]?.url || ''],
     ['输入', JSON.stringify(record.params), '原始输入，便于复核'], ['完整结果', JSON.stringify(record.result), '包含计算步骤、来源及限制']]
+  for (const ref of references) {
+    rows.push(['条文定位', ref.title, ref.articles], ['原文', ref.url || '', ref.local_path || ref.local_missing || ''])
+  }
   for (const [index, step] of (record.result.breakdown ?? []).entries()) rows.push([`计算步骤 ${index + 1}`, JSON.stringify(step), ''])
   for (const note of record.result.notes ?? []) rows.push(['说明', note, ''])
   if (word) {

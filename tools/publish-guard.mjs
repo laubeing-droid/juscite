@@ -228,6 +228,14 @@ function selftestBrandAndNarrative(c) {
   r = commit('chore: scanner only');
   expect('扫描词表文件自身可提交', r.status === 0, tail(r));
   rejected('旧叙述词字面命中被拒', 'narr.md', 'guideline ' + k('金', '标准') + ' inside\n', /旧叙述词：jinbiaozhun/);
+  const amounts = ['违约', '违 约', '租', '滞纳', '优待', '补偿', '抚恤', '褒扬', '保险', '养老', '补助', '退役', '注册资', '出让']
+    .map(noun => noun + k('金', '标准')).join('、');
+  const edition = k('原', '版');
+  put('amounts.md', amounts + '。印制人民币的' + edition + '、原模。同种文字的' + edition + '、修订版出版图书。');
+  r = commit('test: monetary terminology');
+  expect('金额后面可以接标准', r.status === 0, tail(r));
+  rejected('非条文语境的版本称谓仍拒绝', 'edition.md', '同种文字的' + edition + '下载', /旧叙述词：yuanban/);
+  rejected('金额后面的独立旧词仍拒绝', 'mixed.md', amounts + '。' + k('金', '标准'), /旧叙述词：jinbiaozhun/);
   rejected(k('逆', '向') + '工程形态被拒', 'nx.md', '进行' + k('逆', '向') + '工程验证\n', /旧叙述词：nixiang/);
   rejected(k('逆', '向') + '分析形态被拒', 'nx.md', '进行' + k('逆', '向') + '分析验证\n', /旧叙述词：nixiang/);
   rejected('句尾逆向形态被拒', 'nx.md', '历史' + k('逆', '向'), /旧叙述词：nixiang/);

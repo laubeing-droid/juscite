@@ -1,0 +1,70 @@
+// Independent expectations for #126 and #144. Never derive a result from the calculator under test.
+export const source = '合成统计数值，仅用于测试'
+export const cases = [
+  ['double-full-partial', 'labor.double_wage', { monthly_wage_yuan: '8000', full_months: 3, partial_workdays: 5, month_workdays: 20 }, { total_yuan: '26000.00' }],
+  ['noncompete-floor', 'labor.non_compete', { monthly_wage_yuan: '6000', minimum_wage_yuan: '2500', minimum_wage_yuan_source: source, months: 12 }, { total_yuan: '30000.00' }],
+  ['fractional-overtime', 'labor.overtime_parameters', { monthly_wage_yuan: '8700', weekday_hours: '1.5', rest_hours: '2', holiday_hours: '0.5' }, { total_yuan: '387.50' }],
+  ['piece-rate', 'labor.piece_rate', { unit_price_yuan: '10', extra_units: '20', multiplier_percent: '150', multiplier_source: source }, { total_yuan: '300.00' }],
+  ['comprehensive', 'labor.special_overtime', { system: 'comprehensive', monthly_wage_yuan: '8700', cycle_hours: '180', cycle_standard_hours: '168', holiday_hours: '8', extra_multiplier_percent: '150', holiday_multiplier_percent: '300', rule_source: source }, { total_yuan: '1500.00' }],
+  ['leave-new', 'annual_leave', { cumulative_years: 8, mode: 'new', date: '2026-03-15' }, { entitlement_days: 4 }],
+  ['leave-exit-unit-tenure', 'annual_leave', { cumulative_years: 10, mode: 'termination', unit_start_date: '2026-03-01', date: '2026-06-30', taken_days: 1 }, { entitlement_days: 3, remaining_days: 2 }],
+  ['leave-paid', 'annual_leave', { cumulative_years: 20, monthly_wage_yuan: '8700', taken_days: 10 }, { total_300_percent_yuan: '6000.00', extra_200_percent_yuan: '4000.00' }],
+  ['injury-grade8-corrected', 'work_injury.disability', { grade: 8, monthly_wage_yuan: '8000', regional_avg_wage_yuan: '6000', regional_avg_wage_yuan_source: source }, { months: 11, total_yuan: '88000.00' }],
+  ['injury-wage-floor-minimum', 'work_injury.disability', { grade: 6, monthly_wage_yuan: '1000', regional_avg_wage_yuan: '6000', regional_avg_wage_yuan_source: source, minimum_wage_yuan: '2500', minimum_wage_yuan_source: source }, { total_yuan: '57600.00', monthly_allowance_trial_yuan: '2500.00' }],
+  ['injury-local-explicit', 'work_injury.disability', { grade: 10, monthly_wage_yuan: '8000', regional_avg_wage_yuan: '6000', regional_avg_wage_yuan_source: source, local_base_yuan: '6000', local_medical_months: 6, local_employment_months: 12, retirement_discount_percent: '50', regional_policy_source: source }, { local_medical_trial_yuan: '36000.00', local_employment_trial_yuan: '36000.00' }],
+  ['nursing', 'work_injury.nursing', { regional_avg_wage_yuan: '6000', regional_avg_wage_yuan_source: source, level: 'partial', months: 12 }, { total_yuan: '21600.00' }],
+  ['suspension', 'work_injury.suspension', { monthly_wage_yuan: '8000', months: '3.5' }, { total_yuan: '28000.00' }],
+  ['death-three-parts', 'work_injury.death', { monthly_wage_yuan: '8000', regional_avg_wage_yuan: '6000', regional_avg_wage_yuan_source: source, national_income_yuan: '50000', national_income_yuan_source: source, dependents: [{ relation: 'spouse' }, { relation: 'other' }, { relation: 'other', orphan_or_solitary: true }] }, { total_yuan: '1036000.00', pension_allocation_required: true }],
+  ['personal-age61', 'personal_injury.compensation', { age: 61, annual_income_yuan: '50000', annual_income_yuan_source: source, disability_percent: '10', medical_yuan: '10000', lost_income_yuan: '3000' }, { total_yuan: '108000.00', compensation_years: 19 }],
+  ['personal-age75-death', 'personal_injury.compensation', { age: 75, death: true, annual_income_yuan: '50000', annual_income_yuan_source: source, regional_avg_wage_yuan: '6000', regional_avg_wage_yuan_source: source }, { total_yuan: '286000.00' }],
+  ['dependency-year-cap-after-coefficient', 'personal_injury.compensation', { age: 40, annual_income_yuan: '0', annual_income_yuan_source: source, disability_percent: '50', annual_living_expense_yuan: '10000', annual_living_expense_yuan_source: source, dependents: [{ age: 17, providers: 1 }, { age: 17, providers: 1 }, { age: 17, providers: 1 }] }, { total_yuan: '10000.00' }],
+  ['traffic-at-fault', 'traffic.allocate', { accident_date: '2026-01-01', at_fault: true, responsibility_percent: '50', death_disability_yuan: '200000', medical_yuan: '30000', property_yuan: '4000' }, { total_yuan: '217000.00' }],
+  ['traffic-no-fault', 'traffic.allocate', { accident_date: '2020-09-19', at_fault: false, responsibility_percent: '0', death_disability_yuan: '200000', medical_yuan: '30000', property_yuan: '4000' }, { total_yuan: '19900.00' }],
+  ['tax-progressive', 'tax.annual', { taxable_income_yuan: '100000' }, { total_yuan: '7480.00' }],
+  ['tax-highest', 'tax.annual', { taxable_income_yuan: '1000000' }, { total_yuan: '268080.00' }],
+  ['mortgage-principal', 'loan.repayment', { principal_yuan: '1200', annual_rate_percent: '12', months: 3, mode: 'equal_principal', rate_source: source }, { total_yuan: '1224.00', first_payment_yuan: '412.00' }],
+  ['mortgage-zero', 'loan.repayment', { principal_yuan: '1000', annual_rate_percent: '0', months: 3, mode: 'equal_payment', rate_source: source }, { total_yuan: '1000.00', first_payment_yuan: '333.33' }],
+  ['deposit', 'deposit.simple', { principal_yuan: '10000', annual_rate_percent: '1', days: 365, rate_source: source }, { interest_yuan: '100.00', total_yuan: '10100.00' }],
+  ['lawyer-parameterized', 'lawyer.quote', { amount_yuan: '200000', rate_source: source, bands: [{ up_to_yuan: '100000', rate_percent: '5' }, { up_to_yuan: null, rate_percent: '3' }], uplift_percent: '50' }, { total_yuan: '12000.00' }],
+  ['sentence-caller-basis', 'sentence.term', { start_date: '2026-01-01', months: 12, credit_days: 10, counting_source: source }, { due_date: '2026-12-21' }],
+  ['date-leap', 'date.difference', { start_date: '2024-02-28', end_date: '2024-03-01' }, { days: 2, inclusive_days: 3 }],
+  ['execution-progressive', 'court_fee.execution', { amount_yuan: '100000' }, { total_yuan: '1400.00' }],
+  ['execution-flat', 'court_fee.execution', { no_amount: true, flat_fee_yuan: '80', flat_fee_yuan_source: source }, { total_yuan: '80.00' }],
+  ['public-notice', 'court_fee.public_notice', {}, { total_yuan: '100.00' }],
+].map(([id, target, input, expected]) => ({ id, target, input, expected }))
+// Independent arithmetic fixtures for the existing Q03 and transport adapters.
+// Original 23 and prior pure 30 remain untouched; this fills catalog coverage.
+export const adapterCases = [
+  ['courtfee', 'court_fee.court_fee', { amount_yuan: '100000' }, { total_yuan: '2300.00' }],
+  ['preservation', 'court_fee.preservation', { amount_yuan: '100000' }, { total_yuan: '1020.00' }],
+  ['fee-share', 'court_fee.share', { amount_yuan: '100000', preservation_amount_yuan: '100000', parties: [{ name: '甲', amount_yuan: '60000' }, { name: '乙', amount_yuan: '40000' }] }, { total_yuan: '3320.00' }],
+  ['payment-order', 'court_fee.payment_order', { amount_yuan: '100000' }, { total_yuan: '766.67' }],
+  ['segmented', 'interest.segmented', { principal_yuan: '100000', segments: [{ from: '2025-01-01', to: '2026-01-01', annual_rate_percent: '3', rate_source: source }] }, { total_yuan: '3000.00' }],
+  ['reference', 'interest.reference', { principal_yuan: '100000', start_date: '2020-04-20', end_date: '2020-07-29', era: 'LPR', tenor: '1y' }, { total_yuan: '1054.79' }],
+  ['four-times', 'loan.lpr_four_times', { principal_yuan: '100000', contract_date: '2020-04-20', days: 365 }, { interest_yuan: '15400.00', total_yuan: '115400.00' }],
+  ['penalty', 'civil.penalty', { base_yuan: '100000', per: 'day', day_rate_percent: '0.01', days: 30 }, { total_yuan: '300.00' }],
+  ['delay', 'interest.delay', { principal_yuan: '100000', days: 100 }, { total_yuan: '1750.00' }],
+  ['contingency', 'lawyer.contingency_fee', { amount_yuan: '1000000', case_type: '财产争议' }, { cap_total_yuan: '180000.00' }],
+  ['severance', 'labor.severance', { monthly_wage_yuan: '8000', hire_date: '2020-01-01', end_date: '2025-01-01' }, { total_yuan: '40000.00' }],
+  ['arrears', 'labor.wage_arrears', { owed_yuan: '8000', paid_yuan: '5000' }, { total_yuan: '3000.00' }],
+  ['period', 'period.generic', { start: '2026-03-02', rule: { unit: 'day', n: 15, from: 'next', skip: false, law: source } }, { due: '2026-03-17' }],
+  ['amount-words', 'amount.words', { amount_yuan: '0' }, { words: '零元整' }],
+  ['legacy-overtime', 'labor.overtime', { monthly_wage_yuan: '8700', weekday_hours: 2 }, { total_yuan: '150.00' }],
+].map(([id, target, input, expected]) => ({ id: `adapter-${id}`, target, input, expected }))
+export const additionalCases = [
+    {id:'divorce',target:'court_fee.divorce',input:{base_fee_source:source,rule_source:source,base_fee_yuan:'200',property_division_amount_yuan:'300000',brackets:[{up_to_yuan:'200000',rate_percent:'0'},{up_to_yuan:null,rate_percent:'0.5'}]},expected:{total_yuan:'700.00'}},
+    {id:'rate',target:'regular_rate_overtime',input:{currency:'USD',hourly_nonexcluded:[{category:'工资',component_yuan:'22',hours:'50'}],bonuses:[],ot_hours:'10',paid_posture:'paid',premium_multiplier_percent:'150',multiplier_source:source},expected:{total_yuan:'110.00'}},
+    {id:'scenario',target:'lawyer.quote_scenarios',input:{amount_yuan:'100000',rate_source:source,difficulty:'normal',bands:[{up_to_yuan:'10000',fixed_yuan:'10000'},...['200000','500000','1000000','2500000','5000000','10000000',null].map(up_to_yuan=>({up_to_yuan,rate_percent:'10'}))]},expected:{target_yuan:'18000.00',total_yuan:'13200.00'}},
+    { id: 'date-interval', target: 'date.interval', input: { start_date: '2024-03-01', end_date: '2024-02-28' }, expected: { days: -2, direction: 'backward' } },
+    {id:'explicit-days',target:'interest.day_count',input:{principal_yuan:'1000',segments:[{from:'2024-01-01',to:'2024-12-31',annual_rate_percent:'5',rate_source:'合成约定'}],year_days:'actual',date_inclusion:'both'},expected:{days:366,total_yuan:'1050.00'}},
+    {id:'execution',target:'interest.execution',input:{cases:[{caseId:'A',label:'合成案',principal_yuan:'1000',fee_yuan:'100',rate_segments:[{from:'2024-01-01',to:'2024-01-31',annual_rate_percent:'0',rate_source:'合成零息'}],delay_days_from:'2024-01-01',delay_days_to:'2024-01-31',delay_rate_locked:'1.75'}],year_days:'365',delay_basis:'fees_first',
+      repayments:[{date:'2024-01-01',amount_cents:'20000',caseId:'A'}]},expected:{total_yuan:'904.73',unallocated_yuan:'0.00'}},
+    { id: 'amount-reading', target: 'amount.reading', input: { amount_yuan: '-320' }, expected: { reading: '负三百二十' } },
+  ]
+
+// Public #113 fixtures for methods otherwise covered only by the private #104 file.
+export const publicCases = [...cases, ...adapterCases, ...additionalCases,
+    { id: 'int-001', target: 'interest.simple', input: { principal_yuan: '100000.00', annual_rate_percent: '3.85', days: 365, rate_source: '合成基准 3.85%（rate_source 具名纪律）' }, expected: { interest_yuan: '3850.00' } },
+    { id: 'prd-001', target: 'period.add_days', input: { start_date: '2026-11-20', days: 15 }, expected: { due_date: '2026-12-05' } },
+    { id: 'prd-002', target: 'period.add_months', input: { start_date: '2024-01-31', months: 1 }, expected: { due_date: '2024-02-29' } },
+]

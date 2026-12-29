@@ -982,7 +982,7 @@
     },
     {
      "key": "f014",
-     "label": "约定的逾期支付物业费违约基准参照",
+     "label": "约定的逾期支付物业费违约金标准",
      "section": "事实与理由",
      "required": false,
      "type": "string"
@@ -5465,7 +5465,7 @@
     },
     {
      "key": "t022",
-     "label": "7. 对逾期支付物业费违 约基准参照有无异议",
+     "label": "7. 对逾期支付物业费违 约金标准有无异议",
      "section": "table",
      "required": false,
      "type": "string"

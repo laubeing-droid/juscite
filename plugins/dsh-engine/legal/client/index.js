@@ -2243,9 +2243,13 @@ function ScenarioField({ field: spec, value, onChange }) {
 }
 var blank = { kind: "step_increment", currency: "CNY", brackets: [], verified: false };
 var kinds2 = [["step_increment", "\u6B65\u8FDB"], ["progressive_percent", "\u7D2F\u8FDB\u767E\u5206\u6BD4"], ["fixed", "\u5B9A\u989D"]];
-function FeeTable({ call: call3, run, submit, busy }) {
-  const [list, setList] = useState8([]), [draft, set] = useState8(blank), [error, report] = useState8("");
+function FeeTable({ call: call3, run, submit, busy, invalidate }) {
+  const [list, setList] = useState8([]), [draft, setDraft] = useState8(blank), [error, report] = useState8("");
   const [amount, amountChange] = useState8(""), [date, dateChange] = useState8("");
+  const set = (next) => {
+    invalidate();
+    setDraft(next);
+  };
   const load = async () => setList((await call3("fee-scales")).scales);
   useEffect8(() => {
     load().catch((e) => report(e.message));
@@ -2297,8 +2301,14 @@ function FeeTable({ call: call3, run, submit, busy }) {
     h6("label", null, h6("input", { type: "checkbox", checked: draft.verified, onChange: (e) => set({ ...draft, verified: e.target.checked }) }), "\u5DF2\u6838\u5BF9\u516C\u544A\u6570\u503C\uFF0C\u9002\u7528\u6027\u53E6\u6838"),
     button3("\u4FDD\u5B58\u8D39\u7387\u8868", save, busy),
     button3("\u53D6\u6D88\u7F16\u8F91", () => set(blank), busy),
-    field2("\u8BD5\u7B97\u65E5\u671F", date, dateChange, "date"),
-    field2("\u8BA1\u8D39\u91D1\u989D", amount, amountChange),
+    field2("\u8BD5\u7B97\u65E5\u671F", date, (v) => {
+      invalidate();
+      dateChange(v);
+    }, "date"),
+    field2("\u8BA1\u8D39\u91D1\u989D", amount, (v) => {
+      invalidate();
+      amountChange(v);
+    }),
     button3(
       "\u6309\u4FDD\u5B58\u7248\u672C\u8BD5\u7B97",
       () => submit({ scale_id: draft.id, revision: draft.revision, amount_yuan: amount, date }),
@@ -2306,7 +2316,7 @@ function FeeTable({ call: call3, run, submit, busy }) {
     )
   );
 }
-function InstalledTools({ call: call3, run, submit, busy, activeThreadId }) {
+function InstalledTools({ call: call3, run, submit, busy, activeThreadId, invalidate }) {
   const [tools, setTools] = useState8([]), [id, choose] = useState8(""), [params, set] = useState8({}), [error, report] = useState8("");
   useEffect8(() => {
     call3("tools-catalog").then((r) => setTools(r.tools)).catch((e) => report(e.message));
@@ -2315,6 +2325,7 @@ function InstalledTools({ call: call3, run, submit, busy, activeThreadId }) {
   const schema = tool?.inputSchema ?? {};
   const [confirm, ask] = useState8(false);
   const clear = () => {
+    invalidate();
     ask(false);
     choose("");
     set({});
@@ -2329,6 +2340,7 @@ function InstalledTools({ call: call3, run, submit, busy, activeThreadId }) {
     await submit({ tool_id: id, params: args, confirmed: true, threadId: activeThreadId, turnId: confirm });
   });
   const review = () => run(async () => {
+    invalidate();
     if (!activeThreadId) throw Error("\u8BF7\u4ECE\u5F53\u524D\u8FD0\u884C\u7684\u4F1A\u8BDD\u8FDB\u5165\u8BA1\u7B97\u5668");
     const thread = await call3("/v1/threads/" + encodeURIComponent(activeThreadId));
     if (thread.id !== activeThreadId || !thread.runningTurnId) throw Error("\u5F53\u524D\u4F1A\u8BDD\u65E0\u8FD0\u884C\u56DE\u5408\uFF0C\u8BF7\u5728\u524D\u53F0\u56DE\u5408\u4E2D\u590D\u6838");
@@ -2349,6 +2361,7 @@ function InstalledTools({ call: call3, run, submit, busy, activeThreadId }) {
       null,
       h6("p", null, tool.description),
       Object.entries(schema.properties || {}).map(([key2, s]) => field2(key2 + " \xB7 " + (s.description || s.type) + (s.type === "string" ? "" : "\uFF08JSON\uFF09"), params[key2], (v) => {
+        invalidate();
         ask(false);
         set({ ...params, [key2]: v });
       })),
@@ -2754,7 +2767,7 @@ var API2 = "/v1/dsh/plugin-api/api/juscite-calc/";
 var style = `.jc-calc{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background);font:inherit}.jc-calc *{box-sizing:border-box}.jc-calc button,.jc-calc input,.jc-calc select,.jc-calc textarea{font:inherit;color:inherit;border:1px solid var(--ds-border);background:var(--ds-panel);border-radius:6px;padding:8px 10px;min-height:36px}.jc-calc button{cursor:pointer}.jc-calc button:disabled{opacity:.5;cursor:default}.jc-calc button:focus-visible,.jc-calc input:focus-visible,.jc-calc textarea:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jc-calc .jc-muted{color:var(--ds-text-muted);line-height:1.6}.jc-calc .jc-layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;margin-top:22px}.jc-calc .jc-groups{display:flex;flex-direction:column;gap:5px}.jc-calc .jc-groups button{text-align:left;border-color:transparent;background:transparent}.jc-calc button[aria-pressed=true],.jc-calc button[aria-selected=true]{color:var(--ds-accent);background:var(--ds-accent-soft);border-color:var(--ds-accent)}.jc-calc .jc-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 18px}.jc-calc label{display:flex;flex-direction:column;gap:7px;line-height:1.5}.jc-calc .jc-wide{grid-column:1/-1}.jc-calc .jc-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.jc-calc .jc-primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}.jc-calc .jc-result{border-top:2px solid var(--ds-accent);margin-top:24px;padding-top:20px}.jc-calc .jc-values{display:flex;gap:28px;flex-wrap:wrap;font-variant-numeric:tabular-nums}.jc-calc .jc-values b{display:block;font-size:24px;line-height:1.5;font-weight:550}.jc-calc table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.jc-calc td,.jc-calc th{text-align:left;vertical-align:top;border-bottom:1px solid var(--ds-border);padding:10px 8px;line-height:1.6}.jc-calc th{font-weight:500;color:var(--ds-text-muted)}.jc-calc .jc-rate{display:flex;gap:22px;align-items:center;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--ds-border)}.jc-calc .jc-alert{color:var(--ds-danger);padding:12px 0;white-space:pre-wrap}.jc-calc .jc-law{white-space:pre-wrap;max-height:360px;overflow:auto;padding:16px;border:1px solid var(--ds-border);border-radius:6px}.jc-calc h1{font-size:24px;font-weight:550;margin:0}.jc-calc h2{font-size:18px;font-weight:550}.jc-calc a{color:var(--ds-accent)}@media(max-width:850px){.jc-calc{padding:16px}.jc-calc .jc-layout{grid-template-columns:1fr;gap:18px}.jc-calc .jc-groups{flex-direction:row;overflow-x:auto}.jc-calc .jc-groups button{white-space:nowrap}.jc-calc .jc-fields{grid-template-columns:1fr}}`;
 var financeStyle = `.jc-calc .jc-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding:22px 0;border-block:1px solid var(--ds-border);margin:20px 0}.jc-calc .jc-metrics strong{display:block;font-size:28px;font-weight:550;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:7px 0}.jc-calc .jc-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}.jc-calc figure{margin:20px 0}.jc-calc .jc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.jc-calc .jc-form{padding:20px;border:1px solid var(--ds-border);border-radius:8px;margin:20px 0}.jc-calc .jc-chart{width:100%;height:auto;max-height:270px;overflow:visible}.jc-calc progress{accent-color:var(--ds-accent);width:100%;height:10px}@media(max-width:1000px){.jc-calc .jc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.jc-calc .jc-charts{grid-template-columns:1fr}}@media(max-width:520px){.jc-calc .jc-metrics{grid-template-columns:1fr}}`;
 var labels3 = { simplified_half_yuan: "\u7B80\u6613\u7A0B\u5E8F\u51CF\u534A\uFF08\u5143\uFF09", total_yuan: "\u5408\u8BA1\uFF08\u5143\uFF09", interest_yuan: "\u5229\u606F\uFF08\u5143\uFF09", n_yuan: "\u8865\u507F\u8BD5\u7B97\uFF08\u5143\uFF09", plus_one_yuan: "\u4EE3\u901A\u77E5\u91D1\u8BD5\u7B97\uFF08\u5143\uFF09", overtime_yuan: "\u52A0\u73ED\u8D39\uFF08\u5143\uFF09", due_date: "\u8BD5\u7B97\u65E5\u671F", due: "\u5C4A\u6EE1\u65E5\u671F", cap_total_yuan: "\u5206\u6BB5\u4E0A\u9650\u5408\u8BA1\uFF08\u5143\uFF09", words: "\u4EBA\u6C11\u5E01\u5927\u5199", days: "\u65E5\u6570", inclusive_days: "\u542B\u9996\u5C3E\u65E5\u6570", months: "\u8865\u52A9\u6708\u6570", monthly_yuan: "\u6BCF\u6708\u91D1\u989D\uFF08\u5143\uFF09", annual_days: "\u5168\u5E74\u5E74\u4F11\u5047\u5929\u6570", entitlement_days: "\u6298\u7B97\u5E94\u4F11\u5929\u6570", remaining_days: "\u672A\u4F11\u5929\u6570", total_300_percent_yuan: "\u542B\u6B63\u5E38\u5DE5\u8D44300%\uFF08\u5143\uFF09", extra_200_percent_yuan: "\u53E6\u4ED8200%\u5DEE\u989D\uFF08\u5143\uFF09", compensation_yuan: "\u6B8B\u75BE/\u6B7B\u4EA1\u8D54\u507F\u91D1\uFF08\u5143\uFF09", compensation_years: "\u8D54\u507F\u5E74\u6570", wage_base_yuan: "\u672C\u4EBA\u5DE5\u8D44\u57FA\u6570\uFF08\u5143\uFF09", monthly_allowance_trial_yuan: "\u6708\u4F24\u6B8B\u6D25\u8D34\u8BD5\u7B97\uFF08\u5143\uFF09", funeral_yuan: "\u4E27\u846C\u8865\u52A9\uFF08\u5143\uFF09", lump_sum_yuan: "\u4E00\u6B21\u6027\u5DE5\u4EA1\u8865\u52A9\uFF08\u5143\uFF09", first_payment_yuan: "\u9996\u671F\u8FD8\u6B3E\uFF08\u5143\uFF09", annual_rate_percent: "\u5E74\u5229\u7387\uFF08%\uFF09", local_medical_trial_yuan: "\u5730\u65B9\u533B\u7597\u8865\u52A9\u8BD5\u7B97\uFF08\u5143\uFF09", local_employment_trial_yuan: "\u5730\u65B9\u5C31\u4E1A\u8865\u52A9\u8BD5\u7B97\uFF08\u5143\uFF09", extra_one_times_yuan: "\u989D\u5916\u4E00\u500D\uFF08\u5143\uFF09", full_two_times_yuan: "\u4E24\u500D\u5408\u8BA1\uFF08\u5143\uFF09", dependent_living_expenses_yuan: "\u88AB\u6276\u517B\u4EBA\u751F\u6D3B\u8D39\uFF08\u5143\uFF09", principal_yuan: "\u672C\u91D1\uFF08\u5143\uFF09", amount_yuan: "\u91D1\u989D\uFF08\u5143\uFF09", rate_percent: "\u5E74\u5229\u7387\uFF08%\uFF09", start_date: "\u8D77\u59CB\u65E5", end_date: "\u622A\u6B62\u65E5", month: "\u671F\u6B21", payment_yuan: "\u672C\u671F\u8FD8\u6B3E\uFF08\u5143\uFF09", balance_yuan: "\u4F59\u989D\uFF08\u5143\uFF09", claim_yuan: "\u627F\u62C5\u6807\u7684\u989D\uFF08\u5143\uFF09", share_yuan: "\u5206\u644A\u8D39\u7528\uFF08\u5143\uFF09", name: "\u540D\u79F0", label: "\u9879\u76EE", expression: "\u8BA1\u7B97\u5F0F", tier: "\u65F6\u6BB5", hours: "\u5C0F\u65F6", multiplier_percent: "\u500D\u7387\uFF08%\uFF09", segment_yuan: "\u533A\u6BB5\u91D1\u989D\uFF08\u5143\uFF09", loss_yuan: "\u635F\u5931\uFF08\u5143\uFF09", compulsory_yuan: "\u4EA4\u5F3A\u9669\u8D54\u4ED8\uFF08\u5143\uFF09", excess_by_responsibility_yuan: "\u8D85\u989D\u6309\u8D23\u4EFB\u6BD4\u4F8B\uFF08\u5143\uFF09", taxable_segment_yuan: "\u672C\u6863\u7A0E\u57FA\uFF08\u5143\uFF09" };
-var METHOD_TITLES = { "lawyer.quote_scenarios": "\u5F8B\u5E08\u8D39\u62A5\u4EF7\u60C5\u666F", "court_fee.divorce": "\u79BB\u5A5A\u6848\u4EF6\u53D7\u7406\u8D39", regular_rate_overtime: "\u6B63\u5E38\u65F6\u85AA\u4E0E\u52A0\u73ED\u5DEE\u989D", "fee_scale.calculate": "\u8D39\u7387\u8868\u8BD5\u7B97", "tool.invoke": "\u5DF2\u88C5\u8BA1\u7B97\u5DE5\u5177", "court_fee.court_fee": "\u8D22\u4EA7\u6848\u4EF6\u53D7\u7406\u8D39", "court_fee.preservation": "\u4FDD\u5168\u7533\u8BF7\u8D39", "court_fee.share": "\u53D7\u7406\u8D39\u4E0E\u4FDD\u5168\u8D39\u5206\u644A", "court_fee.execution": "\u6267\u884C\u7533\u8BF7\u8D39", "court_fee.payment_order": "\u652F\u4ED8\u4EE4\u7533\u8BF7\u8D39", "court_fee.public_notice": "\u516C\u793A\u50AC\u544A\u7533\u8BF7\u8D39", "interest.segmented": "\u6240\u7ED9\u65E5\u671F\u4E0E\u5229\u7387\u5206\u6BB5\u8BA1\u606F", "interest.simple": "\u5177\u540D\u5229\u7387\u5355\u5229", "interest.reference": "\u6309\u5DF2\u6838LPR/\u57FA\u51C6\u8282\u70B9\u5206\u6BB5", "loan.lpr_four_times": "\u5408\u540C\u65E5LPR\u56DB\u500D\u9010\u7B14\u8BD5\u7B97", "personal_injury.compensation": "\u4EBA\u8EAB\u635F\u5BB3\u9879\u76EE\u8BD5\u7B97", "traffic.allocate": "\u4EA4\u5F3A\u9669\u4E0E\u8D85\u989D\u8D23\u4EFB\u5206\u5C42", "civil.penalty": "\u8FDD\u7EA6\u91D1\u8BD5\u7B97", "interest.delay": "\u8FDF\u5EF6\u5C65\u884C\u52A0\u500D\u90E8\u5206\u5229\u606F", "lawyer.contingency_fee": "\u98CE\u9669\u4EE3\u7406\u6536\u8D39\u4E0A\u9650", "lawyer.quote": "\u5177\u540D\u5206\u6BB5\u5F8B\u5E08\u8D39\u62A5\u4EF7", "work_injury.disability": "\u5DE5\u4F24\u4F24\u6B8B\u8865\u52A9\u4E0E\u5730\u65B9\u9879\u76EE", "work_injury.death": "\u5DE5\u4EA1\u8865\u52A9\u53CA\u4F9B\u517B\u4EB2\u5C5E", "work_injury.nursing": "\u751F\u6D3B\u62A4\u7406\u8D39", "work_injury.suspension": "\u505C\u5DE5\u7559\u85AA\u671F\u5DE5\u8D44", "labor.severance": "\u7ECF\u6D4E\u8865\u507FN/N+1/2N", "labor.wage_arrears": "\u6B20\u85AA\u5DEE\u989D", "labor.double_wage": "\u672A\u7B7E\u5408\u540C\u4E8C\u500D\u5DE5\u8D44\u5DEE\u989D", "labor.non_compete": "\u7ADE\u4E1A\u9650\u5236\u8865\u507F\u53C2\u8003", "labor.overtime_parameters": "\u6807\u51C6\u5DE5\u65F6\u52A0\u73ED\u5DE5\u8D44", "labor.special_overtime": "\u5177\u540D\u7279\u6B8A\u5DE5\u65F6\u5468\u671F\u8BD5\u7B97", "labor.piece_rate": "\u8BA1\u4EF6\u989D\u5916\u62A5\u916C", annual_leave: "\u5E74\u4F11\u5047\u6298\u7B97\u4E0E\u672A\u4F11\u62A5\u916C", "period.generic": "\u6240\u9009\u89C4\u5219\u81EA\u7136\u65E5/\u5DE5\u4F5C\u65E5\u671F\u95F4", "period.add_days": "\u7EAF\u65E5\u5386\u52A0\u65E5", "period.add_months": "\u7EAF\u65E5\u5386\u52A0\u6708", "tax.annual": "\u5C45\u6C11\u7EFC\u5408\u6240\u5F97\u5E74\u5EA6\u7A0E\u989D", "loan.repayment": "\u7B49\u989D\u672C\u606F/\u7B49\u989D\u672C\u91D1", "deposit.simple": "\u5B58\u6B3E\u5355\u5229", "sentence.term": "\u5DF2\u6838\u5211\u671F\u4E0E\u6298\u62B5\u65E5\u671F", "date.interval": "\u65E5\u671F\u95F4\u9694", "amount.reading": "\u91D1\u989D\u666E\u901A\u8BFB\u6CD5", "date.difference": "\u65E5\u5386\u65E5\u671F\u5DEE", "amount.words": "\u4EBA\u6C11\u5E01\u91D1\u989D\u5927\u5199" };
+var METHOD_TITLES = { "interest.execution": "\u6267\u884C\u5229\u606F\u4E0E\u6E05\u507F\u5206\u914D", "interest.day_count": "\u5206\u6BB5\u8BA1\u606F\u4E0E\u65E5\u6570\u8BA1\u7B97", "lawyer.quote_scenarios": "\u5F8B\u5E08\u8D39\u62A5\u4EF7\u60C5\u666F", "court_fee.divorce": "\u79BB\u5A5A\u6848\u4EF6\u53D7\u7406\u8D39", regular_rate_overtime: "\u6B63\u5E38\u65F6\u85AA\u4E0E\u52A0\u73ED\u5DEE\u989D", "fee_scale.calculate": "\u8D39\u7387\u8868\u8BD5\u7B97", "tool.invoke": "\u5DF2\u88C5\u8BA1\u7B97\u5DE5\u5177", "court_fee.court_fee": "\u8D22\u4EA7\u6848\u4EF6\u53D7\u7406\u8D39", "court_fee.preservation": "\u4FDD\u5168\u7533\u8BF7\u8D39", "court_fee.share": "\u53D7\u7406\u8D39\u4E0E\u4FDD\u5168\u8D39\u5206\u644A", "court_fee.execution": "\u6267\u884C\u7533\u8BF7\u8D39", "court_fee.payment_order": "\u652F\u4ED8\u4EE4\u7533\u8BF7\u8D39", "court_fee.public_notice": "\u516C\u793A\u50AC\u544A\u7533\u8BF7\u8D39", "interest.segmented": "\u6240\u7ED9\u65E5\u671F\u4E0E\u5229\u7387\u5206\u6BB5\u8BA1\u606F", "interest.simple": "\u5177\u540D\u5229\u7387\u5355\u5229", "interest.reference": "\u6309\u5DF2\u6838LPR/\u57FA\u51C6\u8282\u70B9\u5206\u6BB5", "loan.lpr_four_times": "\u5408\u540C\u65E5LPR\u56DB\u500D\u9010\u7B14\u8BD5\u7B97", "personal_injury.compensation": "\u4EBA\u8EAB\u635F\u5BB3\u9879\u76EE\u8BD5\u7B97", "traffic.allocate": "\u4EA4\u5F3A\u9669\u4E0E\u8D85\u989D\u8D23\u4EFB\u5206\u5C42", "civil.penalty": "\u8FDD\u7EA6\u91D1\u8BD5\u7B97", "interest.delay": "\u8FDF\u5EF6\u5C65\u884C\u52A0\u500D\u90E8\u5206\u5229\u606F", "lawyer.contingency_fee": "\u98CE\u9669\u4EE3\u7406\u6536\u8D39\u4E0A\u9650", "lawyer.quote": "\u5177\u540D\u5206\u6BB5\u5F8B\u5E08\u8D39\u62A5\u4EF7", "work_injury.disability": "\u5DE5\u4F24\u4F24\u6B8B\u8865\u52A9\u4E0E\u5730\u65B9\u9879\u76EE", "work_injury.death": "\u5DE5\u4EA1\u8865\u52A9\u53CA\u4F9B\u517B\u4EB2\u5C5E", "work_injury.nursing": "\u751F\u6D3B\u62A4\u7406\u8D39", "work_injury.suspension": "\u505C\u5DE5\u7559\u85AA\u671F\u5DE5\u8D44", "labor.severance": "\u7ECF\u6D4E\u8865\u507FN/N+1/2N", "labor.wage_arrears": "\u6B20\u85AA\u5DEE\u989D", "labor.double_wage": "\u672A\u7B7E\u5408\u540C\u4E8C\u500D\u5DE5\u8D44\u5DEE\u989D", "labor.non_compete": "\u7ADE\u4E1A\u9650\u5236\u8865\u507F\u53C2\u8003", "labor.overtime_parameters": "\u6807\u51C6\u5DE5\u65F6\u52A0\u73ED\u5DE5\u8D44", "labor.special_overtime": "\u5177\u540D\u7279\u6B8A\u5DE5\u65F6\u5468\u671F\u8BD5\u7B97", "labor.piece_rate": "\u8BA1\u4EF6\u989D\u5916\u62A5\u916C", annual_leave: "\u5E74\u4F11\u5047\u6298\u7B97\u4E0E\u672A\u4F11\u62A5\u916C", "period.generic": "\u6240\u9009\u89C4\u5219\u81EA\u7136\u65E5/\u5DE5\u4F5C\u65E5\u671F\u95F4", "period.add_days": "\u7EAF\u65E5\u5386\u52A0\u65E5", "period.add_months": "\u7EAF\u65E5\u5386\u52A0\u6708", "tax.annual": "\u5C45\u6C11\u7EFC\u5408\u6240\u5F97\u5E74\u5EA6\u7A0E\u989D", "loan.repayment": "\u7B49\u989D\u672C\u606F/\u7B49\u989D\u672C\u91D1", "deposit.simple": "\u5B58\u6B3E\u5355\u5229", "sentence.term": "\u5DF2\u6838\u5211\u671F\u4E0E\u6298\u62B5\u65E5\u671F", "date.interval": "\u65E5\u671F\u95F4\u9694", "amount.reading": "\u91D1\u989D\u666E\u901A\u8BFB\u6CD5", "date.difference": "\u65E5\u5386\u65E5\u671F\u5DEE", "amount.words": "\u4EBA\u6C11\u5E01\u91D1\u989D\u5927\u5199" };
 var methodTitle = (id) => METHOD_TITLES[id] || id;
 var kindName = { income: "\u6536\u5165", expense: "\u652F\u51FA", advance: "\u57AB\u4ED8\u6B3E" };
 var sourceName = { manual: "\u624B\u5DE5\u767B\u8BB0", consultation: "\u6CD5\u5F8B\u54A8\u8BE2\u8D39", case: "\u6848\u4EF6\u4EE3\u7406\u8D39", advance: "\u57AB\u4ED8\u6B3E", other: "\u5176\u4ED6\u6765\u6E90" };
@@ -2846,7 +2859,13 @@ function CalcResultView({ record, busy, exportRecord, showLaw, copyText }) {
     value.trace && h9("ol", null, value.trace.map((line2, i) => h9("li", { key: i }, line2))),
     h9("h2", null, "\u4F9D\u636E\u4E0E\u53E3\u5F84"),
     (value.law_references || []).map((ref2) => h9("div", { key: ref2.title, style: { marginBottom: 10 } }, button5(`${ref2.local_missing ? "\u672C\u673A\u7F3A\u6587" : citationMissing(ref2) ? "\u65E7\u5F15\u7528\u5F85\u5B9A\u4F4D" : ref2.local_reference ? "\u672C\u673A\u653F\u7B56\u539F\u6587" : "\u672C\u673A\u6CD5\u6761"} \xB7 ${ref2.title}`, () => showLaw(ref2), busy || Boolean(citationMissing(ref2))), h9("span", { className: "jc-muted", style: { marginLeft: 10 } }, ref2.articles), ref2.url && h9("a", { href: ref2.url, target: "_blank", rel: "noreferrer", style: { marginLeft: 10 } }, "\u5B98\u65B9\u539F\u6587"), ref2.local_reference && h9("p", { className: "jc-muted" }, "\u653F\u7B56\u53C2\u8003\u8D44\u6599\uFF0C\u672A\u5165 LCCC\uFF1B\u4EC5\u4F5C\u539F\u6587\u67E5\u9605\uFF0C\u4E0D\u4F5C\u6548\u529B\u6216\u4E2A\u6848\u9002\u7528\u8BA4\u8BC1\u3002"), ref2.local_document && h9("p", { className: "jc-muted" }, `\u955C\u50CF\u7248\u672C\uFF1A\u516C\u5E03 ${ref2.local_document.promulgated_on || "\u672A\u8F7D"}\uFF1B\u65BD\u884C ${ref2.local_document.effective_on || "\u672A\u8F7D"}\u3002\u9002\u7528\u7248\u672C\u8BF7\u53E6\u6838\u3002`), citationMissing(ref2) && h9("p", { className: "jc-muted" }, citationMissing(ref2)))),
-    !value.law_references?.length && h9("p", { className: "jc-muted" }, value.basis?.name || value.ref?.source?.name || "\u6309\u6240\u7ED9\u53C2\u6570\u8FDB\u884C\u7B97\u672F\uFF1B\u89C4\u5219\u9002\u7528\u4E0E\u4E8B\u5B9E\u7531\u5F8B\u5E08\u786E\u8BA4\u3002"),
+    !value.law_references?.length && h9(
+      "p",
+      { className: "jc-muted" },
+      value.basis?.name || value.ref?.source?.name || "\u6309\u6240\u7ED9\u53C2\u6570\u8FDB\u884C\u7B97\u672F\uFF1B\u89C4\u5219\u9002\u7528\u4E0E\u4E8B\u5B9E\u7531\u5F8B\u5E08\u786E\u8BA4\u3002",
+      value.basis?.articles && " \xB7 " + value.basis.articles,
+      value.basis?.url?.startsWith("https://") && h9("a", { href: value.basis.url, target: "_blank", rel: "noreferrer", style: { marginLeft: 10 } }, "\u5B98\u65B9\u539F\u6587")
+    ),
     value.rate_reference && h9("p", { className: "jc-muted" }, `\u5408\u540C\u65E5\u53C2\u8003\uFF1A${value.rate_reference.published_on} \u4E00\u5E74\u671FLPR ${value.rate_reference.rate_percent}%\uFF1B\u56DB\u500D\u5E74\u7387${value.annual_rate_percent}%\u3002\u6B64\u9879\u4E0D\u81EA\u52A8\u8BA4\u5B9A\u53F8\u6CD5\u4FDD\u62A4\u4E0A\u9650\u9002\u7528\u3002`),
     value.conflict_disclosure && h9("p", { className: "jc-muted" }, value.conflict_disclosure),
     (value.notes || []).map((n, i) => h9("p", { key: i, className: "jc-muted" }, n)),
@@ -2896,6 +2915,22 @@ function CalculatorPage({ activeThreadId } = {}) {
       setBusy(false);
     }
   };
+  const revision = useRef6(0);
+  const invalidate = () => {
+    revision.current++;
+    setResult(null);
+    setLaw(null);
+    setBatch([]);
+    setNotice("");
+  };
+  const editValues = (next) => {
+    invalidate();
+    setValues(next);
+  };
+  const editLoans = (next) => {
+    invalidate();
+    setLoans(next);
+  };
   const choose = (id) => {
     const entry = catalog.methods.find((r) => r.id === id);
     setMethod(id);
@@ -2918,22 +2953,23 @@ function CalculatorPage({ activeThreadId } = {}) {
     setNotice("\u5E95\u7A3F\u5DF2\u5BFC\u51FA");
   });
   const submit = async (params) => {
-    if (["interest.execution", "interest.day_count"].includes(method)) setResult(null);
+    invalidate();
+    const submitted = revision.current;
     if (method.startsWith("court_fee.") || method === "fee_scale.calculate") {
       if (values.cause_id) params.cause_id = values.cause_id;
       if (values.court_id) params.court_id = values.court_id;
     }
     const value = await call2("calculate", { method, params, ...caseId ? { case_id: caseId } : {} });
-    setResult({ ...value, method, params });
-    setLaw(null);
+    if (submitted === revision.current) setResult({ ...value, method, params });
     await refreshHistory();
-    setNotice("\u8BD5\u7B97\u5DF2\u4FDD\u5B58\u5230\u672C\u673A");
+    if (submitted === revision.current) setNotice("\u8BD5\u7B97\u5DF2\u4FDD\u5B58\u5230\u672C\u673A");
   };
   const calculate = () => run(() => submit(Object.fromEntries(fields.map((f) => [f.key, fieldValue(f, values[f.key])]).filter(([, v]) => v !== void 0))));
   const calculateBatch = () => run(async () => {
+    invalidate();
+    const submitted = revision.current;
     stopped.current = false;
     const out = [];
-    setBatch([]);
     for (const [index, input3] of loans.entries()) {
       if (stopped.current) break;
       const params = { principal_yuan: input3.principal_yuan, contract_date: input3.contract_date, days: Number(input3.days) };
@@ -2942,22 +2978,25 @@ function CalculatorPage({ activeThreadId } = {}) {
       } catch (e) {
         out.push({ params, index, error: e.message });
       }
+      if (submitted !== revision.current) break;
       setBatch([...out]);
     }
     await refreshHistory();
-    setNotice(stopped.current ? `\u5DF2\u505C\u6B62\u540E\u7EED\u8BD5\u7B97\uFF0C\u5B8C\u6210\u7684${out.length}\u7B14\u4FDD\u7559\u672C\u673A\u5E95\u7A3F` : `\u5DF2\u9010\u7B14\u5904\u7406${out.length}\u7B14`);
+    if (submitted === revision.current) setNotice(stopped.current ? `\u5DF2\u505C\u6B62\u540E\u7EED\u8BD5\u7B97\uFF0C\u5B8C\u6210\u7684${out.length}\u7B14\u4FDD\u7559\u672C\u673A\u5E95\u7A3F` : `\u5DF2\u9010\u7B14\u5904\u7406${out.length}\u7B14`);
   });
   const showLaw = (ref2) => run(async () => {
+    const submitted = revision.current;
     setLaw(null);
     if (citationMissing(ref2)) throw Error(citationMissing(ref2));
     const text = await call2(ref2.local_path);
+    if (submitted !== revision.current) return;
     if (text.capped || text.missing?.length || !text.articles?.length) throw Error(`\u672C\u673A\u7F3A\u5C11\u300A${ref2.title}\u300B\u6240\u5F15\u5B8C\u6574\u6761\u6587\uFF0C\u8BF7\u6838\u5BF9\u6CD5\u6E90\u955C\u50CF\u53CA\u9002\u7528\u7248\u672C\u3002`);
     setLaw({ title: text.BT || ref2.title, articles: text.articles, policy: text.kind === "policy_reference", source: text.source, documentNo: text.documentNo, note: text.note });
     setNotice(text.kind === "policy_reference" ? "\u5DF2\u8BFB\u53D6\u672C\u673A\u653F\u7B56\u53C2\u8003\u539F\u6587\uFF1B\u672A\u5165 LCCC\uFF0C\u4E0D\u4EE3\u8868\u6548\u529B\u6216\u4E2A\u6848\u9002\u7528\u5DF2\u6838" : "\u5DF2\u8BFB\u53D6\u6240\u5F15\u672C\u673A\u6761\u6587\uFF1B\u955C\u50CF\u7248\u672C\u4E0D\u4EE3\u8868\u4E2A\u6848\u9002\u7528\u5DF2\u6838");
   });
   const choices = { ...["interest.execution", "interest.day_count"].includes(method) ? { year_days: [["360", "360"], ["365", "365"], ["actual", "\u5B9E\u9645\u5E74\u65E5\u6570"]], delay_basis: [["fees_first", "\u5148\u8D39\u606F\u672C"], ["principal_first", "\u5148\u672C\u606F\u8D39"]], date_inclusion: [["both", "\u542B\u9996\u5C3E"], ["neither", "\u5747\u4E0D\u542B"], ["start", "\u4EC5\u542B\u9996\u65E5"]] } : {}, difficulty: [["simple", "\u7B80\u5355"], ["normal", "\u4E00\u822C"], ["hard", "\u56F0\u96BE"]], paid_posture: [["paid", "\u5DF2\u4ED8"], ["unpaid", "\u672A\u4ED8"]] };
-  const renderField = (field6) => choices[field6.key] ? h9("label", { key: field6.key }, field6.label, h9("select", { "aria-label": field6.label, value: values[field6.key] || "", onChange: (e) => setValues({ ...values, [field6.key]: e.target.value }) }, h9("option", { value: "" }, "\u8BF7\u9009\u62E9"), choices[field6.key].map(([id, l]) => h9("option", { key: id, value: id }, l)))) : field6.type === "json" ? h9("fieldset", { key: field6.key, className: "jc-wide", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14 } }, h9("legend", null, field6.label), h9(StructuredField, { field: field6, method, value: values[field6.key], onChange: (v) => setValues({ ...values, [field6.key]: v }) })) : h9("label", { key: field6.key }, field6.label, field6.type === "boolean" ? h9("input", { type: "checkbox", checked: values[field6.key] === true, onChange: (e) => setValues({ ...values, [field6.key]: e.target.checked }), "aria-label": field6.label, style: { alignSelf: "flex-start", width: 18 } }) : h9("input", { type: field6.type === "date" ? "date" : "text", value: values[field6.key] ?? "", placeholder: typeof field6.example === "object" ? JSON.stringify(field6.example) : String(field6.example), "aria-label": field6.label, disabled: busy, onChange: (e) => {
-    setValues({ ...values, [field6.key]: e.target.value });
+  const renderField = (field6) => choices[field6.key] ? h9("label", { key: field6.key }, field6.label, h9("select", { "aria-label": field6.label, value: values[field6.key] || "", onChange: (e) => editValues({ ...values, [field6.key]: e.target.value }) }, h9("option", { value: "" }, "\u8BF7\u9009\u62E9"), choices[field6.key].map(([id, l]) => h9("option", { key: id, value: id }, l)))) : field6.type === "json" ? h9("fieldset", { key: field6.key, className: "jc-wide", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14 } }, h9("legend", null, field6.label), h9(StructuredField, { field: field6, method, value: values[field6.key], onChange: (v) => editValues({ ...values, [field6.key]: v }) })) : h9("label", { key: field6.key }, field6.label, field6.type === "boolean" ? h9("input", { type: "checkbox", checked: values[field6.key] === true, onChange: (e) => editValues({ ...values, [field6.key]: e.target.checked }), "aria-label": field6.label, style: { alignSelf: "flex-start", width: 18 } }) : h9("input", { type: field6.type === "date" ? "date" : "text", value: values[field6.key] ?? "", placeholder: typeof field6.example === "object" ? JSON.stringify(field6.example) : String(field6.example), "aria-label": field6.label, disabled: busy, onChange: (e) => {
+    editValues({ ...values, [field6.key]: e.target.value });
     if (group2 === "date") {
       setResult(null);
       setNotice("");
@@ -2996,8 +3035,7 @@ function CalculatorPage({ activeThreadId } = {}) {
       historyRequest.current++;
       setHistory([]);
       setCaseId(e.target.value);
-      setResult(null);
-      setBatch([]);
+      invalidate();
     }, "aria-label": "\u5173\u8054\u6848\u4EF6" }, h9("option", { value: "" }, "\u4E0D\u5173\u8054\u6848\u4EF6\uFF08\u5386\u53F2\u663E\u793A\u5168\u90E8\uFF09"), cases.map((r) => h9("option", { key: r.id, value: r.id }, r.title))))),
     error && h9("div", { role: "alert", className: "jc-alert" }, error),
     notice && h9("p", { role: "status", className: "jc-muted" }, notice),
@@ -3013,16 +3051,14 @@ function CalculatorPage({ activeThreadId } = {}) {
         "main",
         null,
         h9("label", { style: { marginBottom: 18 } }, "\u8BA1\u7B97\u9879\u76EE", h9("select", { value: method, "aria-label": "\u8BA1\u7B97\u9879\u76EE", disabled: busy, onChange: (e) => choose(e.target.value) }, catalog.groups.find((i) => i.id === group2)?.methods.map((id) => h9("option", { key: id, value: id }, methodTitle(id))))),
-        (method.startsWith("court_fee.") || method === "fee_scale.calculate") && h9(DirectoryFields, { catalog, values, setValues }),
-        method === "fee_scale.calculate" ? h9(FeeTable, { call: call2, run, busy, submit: (p) => run(() => submit(p)) }) : method === "tool.invoke" ? h9(InstalledTools, { key: JSON.stringify([activeThreadId, caseId]), call: call2, run, busy, submit, activeThreadId }) : method === "loan.lpr_four_times" ? h9("section", null, h9("p", { className: "jc-muted" }, "\u5404\u7B14\u6309\u5408\u540C\u6210\u7ACB\u65E5\u7684\u4E00\u5E74\u671F LPR \u5206\u522B\u8BD5\u7B97\u56DB\u500D\u5E74\u7387\uFF1B\u6CD5\u5F8B\u9002\u7528\u53E6\u884C\u786E\u8BA4\u3002"), loans.map((loan, i) => h9("div", { key: i, className: "jc-fields", style: { marginBottom: 18 } }, [["principal_yuan", "\u672C\u91D1\uFF08\u5143\uFF09", "100000.00"], ["contract_date", "\u5408\u540C\u6210\u7ACB\u65E5", "2025-05-20"], ["days", "\u8BD5\u7B97\u65E5\u6570", "365"]].map(([k, l, ex]) => h9("label", { key: k }, `${i + 1} \xB7 ${l}`, h9("input", { "aria-label": `\u7B2C${i + 1}\u7B14${l}`, type: k === "contract_date" ? "date" : "text", value: loan[k] || "", placeholder: ex, onChange: (e) => setLoans(loans.map((r, j) => j === i ? { ...r, [k]: e.target.value } : r)) }))), button5("\u5220\u9664\u672C\u7B14", () => setLoans(loans.filter((_, j) => j !== i)), busy || loans.length === 1))), h9("div", { className: "jc-actions" }, button5("\u589E\u52A0\u4E00\u7B14", () => setLoans([...loans, {}]), busy), button5("\u9010\u7B14\u8BD5\u7B97\u5E76\u4FDD\u5B58", calculateBatch, busy, { className: "jc-primary" }), busy && button5("\u505C\u6B62\u540E\u7EED\u8BD5\u7B97", () => {
+        (method.startsWith("court_fee.") || method === "fee_scale.calculate") && h9(DirectoryFields, { catalog, values, setValues: editValues }),
+        method === "fee_scale.calculate" ? h9(FeeTable, { call: call2, run, busy, invalidate, submit: (p) => run(() => submit(p)) }) : method === "tool.invoke" ? h9(InstalledTools, { key: JSON.stringify([activeThreadId, caseId]), call: call2, run, busy, invalidate, submit, activeThreadId }) : method === "loan.lpr_four_times" ? h9("section", null, h9("p", { className: "jc-muted" }, "\u5404\u7B14\u6309\u5408\u540C\u6210\u7ACB\u65E5\u7684\u4E00\u5E74\u671F LPR \u5206\u522B\u8BD5\u7B97\u56DB\u500D\u5E74\u7387\uFF1B\u6CD5\u5F8B\u9002\u7528\u53E6\u884C\u786E\u8BA4\u3002"), loans.map((loan, i) => h9("div", { key: i, className: "jc-fields", style: { marginBottom: 18 } }, [["principal_yuan", "\u672C\u91D1\uFF08\u5143\uFF09", "100000.00"], ["contract_date", "\u5408\u540C\u6210\u7ACB\u65E5", "2025-05-20"], ["days", "\u8BD5\u7B97\u65E5\u6570", "365"]].map(([k, l, ex]) => h9("label", { key: k }, `${i + 1} \xB7 ${l}`, h9("input", { "aria-label": `\u7B2C${i + 1}\u7B14${l}`, type: k === "contract_date" ? "date" : "text", value: loan[k] || "", placeholder: ex, onChange: (e) => editLoans(loans.map((r, j) => j === i ? { ...r, [k]: e.target.value } : r)) }))), button5("\u5220\u9664\u672C\u7B14", () => editLoans(loans.filter((_, j) => j !== i)), busy || loans.length === 1))), h9("div", { className: "jc-actions" }, button5("\u589E\u52A0\u4E00\u7B14", () => editLoans([...loans, {}]), busy), button5("\u9010\u7B14\u8BD5\u7B97\u5E76\u4FDD\u5B58", calculateBatch, busy, { className: "jc-primary" }), busy && button5("\u505C\u6B62\u540E\u7EED\u8BD5\u7B97", () => {
           stopped.current = true;
         }, false)), batch.map((r) => h9("section", { key: r.index }, h9("h2", null, `\u7B2C${r.index + 1}\u7B14`), r.error ? h9("p", { role: "alert", className: "jc-alert" }, r.error) : h9(CalcResultView, { record: r, busy, exportRecord, showLaw, copyText })))) : h9("form", { onSubmit: (e) => {
           e.preventDefault();
           calculate();
         } }, h9("div", { className: "jc-fields" }, fields.map(renderField)), h9("div", { className: "jc-actions", style: { marginTop: 20 } }, h9("button", { type: "submit", className: "jc-primary", disabled: busy }, busy ? "\u6B63\u5728\u8BD5\u7B97\u2026" : "\u8BD5\u7B97\u5E76\u4FDD\u5B58"), button5("\u53D6\u6D88\u7F16\u8F91", () => {
-          setValues(emptyForm(fields));
-          setResult(null);
-          setLaw(null);
+          editValues(emptyForm(fields));
           setError("");
           setNotice("\u8F93\u5165\u5DF2\u53D6\u6D88\uFF0C\u672A\u751F\u6210\u65B0\u5E95\u7A3F");
         }, busy))),

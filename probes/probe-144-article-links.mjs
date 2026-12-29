@@ -19,7 +19,7 @@ if (!args.includes('--worker')) {
   mkdirSync(join(repo, 'probes/out'), { recursive: true }); const root = mkdtempSync(join(repo, 'probes/out/p144-article-links-'))
   for (const sub of ['home/AppData/Roaming', 'home/AppData/Local', 'tmp', 'dsh']) mkdirSync(join(root, sub), { recursive: true })
   const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
-  Object.assign(env, { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), APPDATA: join(root, 'home/AppData/Roaming'), LOCALAPPDATA: join(root, 'home/AppData/Local'), TEMP: join(root, 'tmp'), TMP: join(root, 'tmp'), DSH_HOME: join(root, 'dsh'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_SKIP_LOCAL_ENV: '1' })
+  Object.assign(env, { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), APPDATA: join(root, 'home/AppData/Roaming'), LOCALAPPDATA: join(root, 'home/AppData/Local'), TEMP: join(root, 'tmp'), TMP: join(root, 'tmp'), DSH_HOME: join(root, 'dsh'), JUSCITE_DATA_DIR: join(root, 'data'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_SKIP_LOCAL_ENV: '1' })
   console.log('ARTIFACTS=' + root)
   // Same public CSV reader budget as probe-144-laws-mirror; not an R startup budget.
   const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--worker', root, '--runtime-dir', dist, '--calc-root', calc, '--legal-root', legal, '--mirror-root', mirror], { cwd: root, env, windowsHide: true, stdio: 'inherit', timeout: 180000 })

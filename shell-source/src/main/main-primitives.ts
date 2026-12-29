@@ -2,12 +2,12 @@ import {
   app, BrowserWindow, desktopCapturer, dialog, ipcMain, net, Notification, screen, session, shell, systemPreferences,
   type DownloadItem, type Session, type WebContents
 } from 'electron';
-import { accessSync, appendFileSync, existsSync, rmSync, unlinkSync } from 'node:fs';
+import { accessSync, appendFileSync, existsSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { prepareDataRoot, resolveBackupDir, type DataRoot } from './data-root.js';
 import {
-  completedDownloadPath, filenameOf, findCompletedDownloadIdByPath, probeAndSaveExternalDownload, registerCompletedDownload
+  completedDownloadPath, probeAndSaveExternalDownload, registerCompletedDownload
 } from './download.js';
 import type { ShellContext } from './ipc.js';
 import type { LogSink } from './logs.js';
@@ -166,14 +166,15 @@ export function installAudioOnlyPermissions(
   ses.setPermissionCheckHandler((webContents, permission, _origin, details) => audioMediaAllowed(webContents, permission, details));
 }
 
-function attachDownloadProgressHandlers(
+function handleSessionWillDownload(
   item: DownloadItem,
-  targetPath: string,
-  fileName: string,
   liveWindow: () => BrowserWindow | null,
   logs: LogSink
 ): void {
-  item.setSavePath(targetPath);
+  // Electron owns the picker and partial download. Its suggested filename
+  // includes blob exports' download attribute. The user may rename it.
+  const fileName = item.getFilename();
+  item.setSaveDialogOptions({ title: '另存为', filters: [{ name: '所有文件', extensions: ['*'] }] });
   const total = item.getTotalBytes();
   item.on('updated', (_u, state) => {
     const win = liveWindow();
@@ -184,46 +185,25 @@ function attachDownloadProgressHandlers(
     const win = liveWindow();
     if (win && !win.isDestroyed()) win.setProgressBar(-1);
     if (state === 'completed') {
-      registerCompletedDownload(targetPath);
+      const targetPath = item.getSavePath();
+      if (!targetPath) {
+        logs.append({ category: 'download', message: 'completed download has no save path' });
+        return;
+      }
+      const id = registerCompletedDownload(targetPath);
       if (Notification.isSupported() && process.platform === 'win32') {
         const notice = new Notification({ title: '下载完成', body: fileName });
         notice.on('click', () => {
-          const id = findCompletedDownloadIdByPath(targetPath);
-          const found = id ? completedDownloadPath(id) : null;
+          const found = completedDownloadPath(id);
           if (found) void shell.showItemInFolder(found);
         });
         notice.show();
       }
       logs.append({ category: 'download', message: `download completed: ${fileName} (${item.getReceivedBytes()} bytes)` });
     } else {
-      try { unlinkSync(targetPath); } catch { /* absent */ }
+      // A canceled destination may be an existing user document.
       logs.append({ category: 'download', message: `download ${state}: ${fileName}` });
     }
-  });
-}
-
-function handleSessionWillDownload(
-  item: DownloadItem,
-  liveWindow: () => BrowserWindow | null,
-  logs: LogSink
-): void {
-  const headers = new Headers();
-  const responseHeaders = (item as unknown as { getResponseHeaders(): Record<string, string[]> | undefined }).getResponseHeaders() ?? {};
-  for (const [key, values] of Object.entries(responseHeaders)) {
-    for (const value of Array.isArray(values) ? values : [values]) headers.append(key, String(value));
-  }
-  const fileName = filenameOf({ headers }, item.getURL());
-  const pickWindow = liveWindow();
-  void dialog.showSaveDialog(pickWindow && !pickWindow.isDestroyed() ? pickWindow : {
-    title: '另存为',
-    defaultPath: fileName,
-    filters: [{ name: '所有文件', extensions: ['*'] }]
-  }).then((choice) => {
-    if (choice.canceled || !choice.filePath) { item.cancel(); return; }
-    attachDownloadProgressHandlers(item, choice.filePath, fileName, liveWindow, logs);
-  }).catch((error) => {
-    item.cancel();
-    logs.append({ category: 'download', message: `save dialog failed: ${error instanceof Error ? error.message : String(error)}` });
   });
 }
 

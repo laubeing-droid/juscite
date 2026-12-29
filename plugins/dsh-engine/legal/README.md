@@ -9,7 +9,7 @@
 | id | 原文来源与日期 | 计算器精确段落 |
 |---|---|---|
 | mohrss-non-compete-2025-40 | [中国政府网客户端](https://app.www.gov.cn/govdata/gov/202509/13/536638/article.html)，注明人社部网站；人社厅发〔2025〕40号，落款2025-09-04、转载2025-09-13 | 第十三条及其续段 p023/p024；全文25条、38个原始HTML段落 |
-| mobilling-ref-fees-2021-87 | [会宁县人民政府官方转载](https://www.huining.gov.cn/xxgk/bmxxgk/sfj/fdzdgknr/ggflfw/art/2023/art_5cf50fe642b742a0a9c44dc2cca25826.html)，注明司法部官网；司发通〔2021〕87号，落款2021-12-28、转载2022-04-05 | （六）风险代理收费金额 p011；全文16个子项、25个HTML段落 |
+| moj-lawyer-fees-2021-87 | [会宁县人民政府官方转载](https://www.huining.gov.cn/xxgk/bmxxgk/sfj/fdzdgknr/ggflfw/art/2023/art_5cf50fe642b742a0a9c44dc2cca25826.html)，注明司法部官网；司发通〔2021〕87号，落款2021-12-28、转载2022-04-05 | （六）风险代理收费金额 p011；全文16个子项、25个HTML段落 |
 
 `reference-materials.json` 从2026-12-04实际取得的两篇UTF-8 HTML中按 `p.textContent` 确定性抽出正文，解码HTML实体、移除内联标签、连续空白折为一个空格；未生成补句。资源记录原始字节SHA-256/提取规则/来源。司法部原站本轮302循环，故不把其转载说成原站抓取成功。政策本身为官方公开文件；保留原机关及来源，不把它们重新许可成自有撰写的政策。生效与个案适用未认证，特别不把“自发布之日施行”替换为猜测的日期。
 

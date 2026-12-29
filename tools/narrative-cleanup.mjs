@@ -14,9 +14,17 @@ const tracked = execFileSync('git', ['-C', repo, '-c', 'core.quotepath=false', '
 // 排除二进制/锁文件/内部文档/构建产物；四份闸规则文件自身是尺子不是灰尘（与 publish-rules.json exemptContent 同口径）
 const skip = /(\.lock$|\.png$|\.jpg$|\.woff|\.ttf|\.node$|\.exe$|\.dll$|\.whl$|\.onnx$|\.pdf$|^docs\/internal\/|^docs\/absorption\/|^docs\/archaeology\/|^docs\/archive-0\.2\.0\/|^docs\/audit\/|^docs\/bug-hunt\/|node_modules|pnpm-lock|\.svg$|^tools\/(narrative-cleanup\.mjs|publish-guard\.mjs|publish-rules\.json|scrub-words\.json)$)/;
 
+// A legal amount followed by 标准 is a different word boundary. Keep the
+// replacement and publication checks on the same rule.
+const wordRules = JSON.parse(readFileSync(new URL('./scrub-words.json', import.meta.url), 'utf8'))
+  .rules;
+function narrativeRule(id) {
+  const rule = wordRules.find(row => row.id === id);
+  return [new RegExp(rule.re, 'g'), rule.to];
+}
 const replacements = [
   // 原版→技术储备（安全：名词→名词，语境兼容）
-  [/原版/g, '技术储备原型'],
+  narrativeRule('yuanban'),
   // 上游原件→技术储备
   [/上游原件/g, '技术储备'],
   // 换皮→适配改造
@@ -28,7 +36,7 @@ const replacements = [
   // 逆向→拆解分析（逆向工程→拆解分析工程）；\n?$ 对齐 JS/Python 的 $ 语义分叉（JS 的 $ 不吃文末换行）
   [/逆向(?=[工分]|\n?$)/g, '拆解分析'],
   // 金标准→基准参照
-  [/金标准/g, '基准参照'],
+  narrativeRule('jinbiaozhun'),
   // 组员跑路→成员交接
   [/组员跑路/g, '成员交接'],
 ];

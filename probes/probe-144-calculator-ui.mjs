@@ -20,6 +20,7 @@ import { Router } from '../runtime/dist/server/router.js'
 import { mountLawLibraryModule } from '../runtime/dist/modules/law-library.js'
 import { LPR_SOURCE_URL, rateData } from '../plugins/dsh-engine/legal/calc/rates.js'
 import { CALCULATOR_GROUPS, sources } from '../plugins/dsh-engine/legal/calc/calculators.js'
+import { checkCalculatorNavigation } from './calculator-contract.mjs'
 import { makeChecks } from './rig.mjs'
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..'), shell = join(repo, 'shell-source')
 const installedShell = shell
@@ -96,6 +97,8 @@ try {
   const expectedGroups = CALCULATOR_GROUPS.length + 2
   const actualGroups = await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').count()
   check('groups', `all ${expectedGroups} calculator navigation groups (14 domains + 2 extensions) are real navigation buttons`, actualGroups === expectedGroups, `actual=${actualGroups} expected=${expectedGroups}`)
+  const catalog = await nativeFetch(process.env.JUSCITE_RUNTIME_URL + '/v1/dsh/plugin-api/api/juscite-calc/catalog')
+  await checkCalculatorNavigation(page, await catalog.json())
   check('lpr-bar', 'same calc source provides both LPR terms and publication date', (await page.getByLabel('LPR最新报价').innerText()).includes('2026-11-20') && (await page.getByLabel('LPR最新报价').innerText()).includes('3.50%'))
   await page.getByLabel('关联案件', { exact: true }).selectOption(caseA)
   await page.getByLabel('诉讼标的额（元）', { exact: true }).fill('100000.00'); await page.getByRole('button', { name: '试算并保存', exact: true }).click(); await page.getByRole('status').filter({ hasText: '试算已保存' }).waitFor()
@@ -113,6 +116,10 @@ try {
   await page.getByLabel('关联案件', { exact: true }).selectOption(caseA); await page.getByRole('button', { name: '查看底稿', exact: true }).click(); await page.getByText('2300.00', { exact: true }).waitFor()
   check('reopen', 'worksheet reopens saved inputs/result', await page.getByLabel('诉讼标的额（元）', { exact: true }).inputValue() === '100000.00')
   await page.screenshot({ path: join(root, 'calculator-light.png'), fullPage: true })
+  await page.getByLabel('诉讼标的额（元）', { exact: true }).fill('200000')
+  check('edited-worksheet', 'editing a reopened worksheet removes its stale result and export actions',
+    await page.getByLabel('试算结果', { exact: true }).count() === 0 &&
+    await page.getByRole('button', { name: /导出 (XLSX|DOCX) 底稿/ }).count() === 0)
   await page.getByRole('button', { name: '民间借贷', exact: true }).click(); await page.getByLabel('计算项目', { exact: true }).selectOption('loan.lpr_four_times')
   for (const [key, value] of [['本金（元）','100000.00'],['合同成立日','2025-05-20'],['试算日数','365']]) await page.getByLabel('第1笔' + key, { exact: true }).fill(value)
   await page.getByRole('button', { name: '增加一笔', exact: true }).click()

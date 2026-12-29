@@ -9,7 +9,9 @@ export function readReferenceMaterial(query) {
   if ([...query.keys()].some(key => !['id', 'paragraphs'].includes(key) || query.getAll(key).length !== 1)) fail('reference_query_invalid', '政策资料只接受单一 id 与可选 paragraphs 参数')
   const id = query.get('id')
   if (!id) fail('reference_id_required', '请指定政策资料 id')
-  const material = materials.find(row => row.id === id)
+  // Existing local histories persisted these two spellings during separate renames.
+  const canonical = ['mocourt-dir-fees-2021-87', 'mobilling-ref-fees-2021-87'].includes(id) ? 'moj-lawyer-fees-2021-87' : id
+  const material = materials.find(row => row.id === canonical)
   if (!material) fail('reference_material_not_found', '未找到指定的本机政策资料', 404)
   if (material.kind === 'source_navigation') {
     if (query.has('paragraphs')) fail('reference_paragraph_not_found', '导航不承载正文，无法读取段落', 404)

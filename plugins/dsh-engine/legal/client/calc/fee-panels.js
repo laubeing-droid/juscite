@@ -37,9 +37,10 @@ export function ScenarioField({field:spec,value,onChange}) {
 
 const blank = {kind:'step_increment',currency:'CNY',brackets:[],verified:false}
 const kinds = [['step_increment','步进'],['progressive_percent','累进百分比'],['fixed','定额']]
-export function FeeTable({call,run,submit,busy}) {
-  const [list,setList]=useState([]),[draft,set]=useState(blank),[error,report]=useState('')
+export function FeeTable({call,run,submit,busy,invalidate}) {
+  const [list,setList]=useState([]),[draft,setDraft]=useState(blank),[error,report]=useState('')
   const [amount,amountChange]=useState(''),[date,dateChange]=useState('')
+  const set=next=>{invalidate();setDraft(next)}
   const load=async()=>setList((await call('fee-scales')).scales)
   useEffect(()=>{load().catch(e=>report(e.message))},[])
   const change=patch=>set({...draft,...patch,verified:false})
@@ -64,18 +65,18 @@ export function FeeTable({call,run,submit,busy}) {
     !fixed && button('增加档位',()=>change({brackets:[...draft.brackets,{from_yuan:draft.brackets.at(-1)?.up_to_yuan??draft.base_up_to_yuan??'0',up_to_yuan:null}]})),
     h('label',null,h('input',{type:'checkbox',checked:draft.verified,onChange:e=>set({...draft,verified:e.target.checked})}),'已核对公告数值，适用性另核'),
     button('保存费率表',save,busy),button('取消编辑',()=>set(blank),busy),
-    field('试算日期',date,dateChange,'date'),field('计费金额',amount,amountChange),
+    field('试算日期',date,v=>{invalidate();dateChange(v)},'date'),field('计费金额',amount,v=>{invalidate();amountChange(v)}),
     button('按保存版本试算',()=>submit({scale_id:draft.id,revision:draft.revision,amount_yuan:amount,date}),
       busy||!draft.id||!draft.verified||!list.some(s=>JSON.stringify(s)===JSON.stringify(draft))))
 }
 
-export function InstalledTools({call,run,submit,busy,activeThreadId}) {
+export function InstalledTools({call,run,submit,busy,activeThreadId,invalidate}) {
   const [tools,setTools]=useState([]),[id,choose]=useState(''),[params,set]=useState({}),[error,report]=useState('')
   useEffect(()=>{call('tools-catalog').then(r=>setTools(r.tools)).catch(e=>report(e.message))},[])
   const tool=tools.find(t=>t.toolId===id)
   const schema=tool?.inputSchema??{}
   const [confirm,ask]=useState(false)
-  const clear=()=>{ask(false);choose('');set({})}
+  const clear=()=>{invalidate();ask(false);choose('');set({})}
   const send=()=>run(async()=>{
     const args={}
     for (const [key,value] of Object.entries(params)) {
@@ -86,6 +87,7 @@ export function InstalledTools({call,run,submit,busy,activeThreadId}) {
     await submit({tool_id:id,params:args,confirmed:true,threadId:activeThreadId,turnId:confirm})
   })
   const review=()=>run(async()=>{
+    invalidate()
     if (!activeThreadId) throw Error('请从当前运行的会话进入计算器')
     const thread=await call('/v1/threads/'+encodeURIComponent(activeThreadId))
     if (thread.id!==activeThreadId || !thread.runningTurnId) throw Error('当前会话无运行回合，请在前台回合中复核')
@@ -96,7 +98,7 @@ export function InstalledTools({call,run,submit,busy,activeThreadId}) {
     !tools.length && h('p',null,'当前无获准的计算工具；团队线程归属无法核验时不开放。'),
     select('已装计算工具',id,tools.map(t=>[t.toolId,t.name]),id=>{clear();choose(id)}),
     tool && h('div',null,h('p',null,tool.description),
-      Object.entries(schema.properties||{}).map(([key,s])=>field(key+' · '+(s.description||s.type)+(s.type==='string'?'':'（JSON）'),params[key],v=>{ask(false);set({...params,[key]:v})})),
+      Object.entries(schema.properties||{}).map(([key,s])=>field(key+' · '+(s.description||s.type)+(s.type==='string'?'':'（JSON）'),params[key],v=>{invalidate();ask(false);set({...params,[key]:v})})),
       confirm && h('pre',null,JSON.stringify({tool:id,thread:activeThreadId,turn:confirm,params},null,2)),
       confirm ? button('确认调用并保存底稿',send,busy) : button('复核参数',review,busy),
       button('取消调用',clear,busy)))
