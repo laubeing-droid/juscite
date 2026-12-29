@@ -67,6 +67,9 @@ function Invoke-Gate {
   }
   ("### {0}: {1} {2}`n{3}" -f $Name, $Exe, ($ArgList -join ' '), $text) | Set-Content -Encoding UTF8 -LiteralPath $logF
   $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() })
+  if ($Name -eq 'installed business UI and exported files' -or $Name -eq 'app-dir business UI') {
+    $lines | Where-Object { $_ -match '^S165_SPLITTERS=\[[0-9,\[\]]{1,160}$' } | ForEach-Object { Write-Host "::notice::$_" }
+  }
   $tail = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
   if ($exit -ne 0 -and $Name -match '^app-dir |^installed |^gate.ps1|^verify.ps1|^ZIP |^full candidate') {
     if ($Name -match '^app-dir |^installed ') {

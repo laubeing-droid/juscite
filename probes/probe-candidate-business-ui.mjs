@@ -651,6 +651,10 @@ try {
       }, { name, tabLeaves, tabReturns, afterTab, afterShiftTab, min, max }))
     }
     writeFileSync(join(root, 's165-splitters.json'), JSON.stringify({ viewport: await page.evaluate(() => ({ innerWidth, innerHeight, devicePixelRatio })), splitters: splitterProof }, null, 2))
+    // Preserve the numeric range and keyboard observations without logging page contents.
+    const nativeSize = await page.evaluate(() => [innerWidth, innerHeight])
+    const ranges = splitterProof.map(r => [r.min, r.max, r.value, r.tabLeaves, r.tabReturns, r.controlsExists, r.focused, r.focusOutline].map(Number))
+    console.log('S165_SPLITTERS=' + JSON.stringify([nativeSize, ...ranges]))
     verify('s165-keyboard-splitters', 'both actual separators accept Tab/Shift-Tab, arrows and Home/End with real range, pane linkage and visible focus', splitterProof.every(row => row.tabLeaves && row.tabReturns && row.max > row.min && row.value === row.max && row.controlsExists && row.focused && row.focusOutline))
     // Leave room for the workspace tree on smaller desktops after testing both maxima.
     await page.getByRole('separator', { name: '项目与会话栏宽度', exact: true }).press('Home')

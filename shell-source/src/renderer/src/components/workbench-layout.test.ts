@@ -68,6 +68,18 @@ describe('workbench native-width layout and keyboard splitters', () => {
     expect(resizeWorkbenchPane(1024, 256, 493, collapsed, 'right', 'Home')?.right).toBe(320)
   })
 
+  it('allows the inspector to grow after the project pane used all the spare space', () => {
+    const width = 1164
+    const leftMax = resizeWorkbenchPane(width, 256, 320, both, 'left', 'End')!
+    expect(leftMax).toEqual({ left: 309, right: 320 })
+    expect(resizeWorkbenchPane(width, leftMax.left, leftMax.right, both, 'right', 'ArrowLeft'))
+      .toEqual({ left: 293, right: 336 })
+    const rightMax = resizeWorkbenchPane(width, leftMax.left, leftMax.right, both, 'right', 'End')!
+    expect(rightMax).toEqual({ left: 224, right: 405 })
+    expect(width - 48 - 4 - rightMax.left - 3 - rightMax.right).toBe(480)
+    expect(resizeWorkbenchPane(width, rightMax.left, rightMax.right, both, 'left', 'End')).toEqual(leftMax)
+  })
+
   it('leaves Tab, Escape and typing to their normal focus and input actions', () => {
     for (const key of ['Tab', 'Escape', 'a', 'ArrowUp']) {
       expect(resizeWorkbenchPane(1600, 256, 560, both, 'left', key)).toBeNull()

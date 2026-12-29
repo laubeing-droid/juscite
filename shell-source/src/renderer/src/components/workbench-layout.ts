@@ -38,7 +38,7 @@ function fitSingleSide(usableWidth: number, target: number, min: number, max: nu
 
 export function fitWorkbenchWidths(
   containerWidth: number, leftWidth: number, rightWidth: number,
-  panels: { leftPanelVisible: boolean; rightPanelVisible: boolean }
+  panels: { leftPanelVisible: boolean; rightPanelVisible: boolean }, priority: 'left' | 'right' = 'left'
 ): { left: number; right: number } {
   const handle = (panels.leftPanelVisible ? LEFT_RESIZE_HANDLE_WIDTH : 0) + (panels.rightPanelVisible ? RIGHT_RESIZE_HANDLE_WIDTH : 0)
   const usable = Math.max(0, containerWidth - ACTIVITY_RAIL_WIDTH - handle)
@@ -50,15 +50,12 @@ export function fitWorkbenchWidths(
   const avail = Math.max(SIDEBAR_HARD_MIN * 2, safe - MAIN_MIN_WIDTH)
   const lFloor = avail - SIDEBAR_HARD_MIN >= LEFT_PANEL_MIN ? LEFT_PANEL_MIN : SIDEBAR_HARD_MIN
   const rFloor = avail - SIDEBAR_HARD_MIN >= RIGHT_PANEL_MIN ? RIGHT_PANEL_MIN : SIDEBAR_HARD_MIN
-  let nextLeft = clampWidth(leftWidth, lFloor, LEFT_PANEL_MAX), nextRight = clampWidth(rightWidth, rFloor, RIGHT_PANEL_MAX)
-  if (nextLeft + nextRight > avail) {
-    const overflow = nextLeft + nextRight - avail, rShrink = Math.min(overflow, nextRight - rFloor)
-    nextRight -= rShrink
-    if (overflow - rShrink > 0) nextLeft = Math.max(lFloor, nextLeft - (overflow - rShrink))
-  }
-  nextLeft = clampWidth(nextLeft, lFloor, Math.max(lFloor, Math.min(LEFT_PANEL_MAX, avail - rFloor)))
-  nextRight = clampWidth(nextRight, rFloor, Math.max(rFloor, Math.min(RIGHT_PANEL_MAX, avail - nextLeft)))
-  return { left: nextLeft, right: nextRight }
+  // Reserve both minima and the work area. Either handle can reclaim spare
+  // width from the other pane, even after the other handle reached End.
+  const left = clampWidth(leftWidth, lFloor, Math.max(lFloor, Math.min(LEFT_PANEL_MAX, avail - rFloor)))
+  const right = clampWidth(rightWidth, rFloor, Math.max(rFloor, Math.min(RIGHT_PANEL_MAX, avail - lFloor)))
+  if (priority === 'right') return { left: Math.max(lFloor, Math.min(left, avail - right)), right }
+  return { left, right: Math.max(rFloor, Math.min(right, avail - left)) }
 }
 
 export function resizeWorkbenchPane(
@@ -68,7 +65,7 @@ export function resizeWorkbenchPane(
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return null
   const cur = pane === 'left' ? leftWidth : rightWidth
   const target = key === 'Home' ? 0 : key === 'End' ? Number.MAX_SAFE_INTEGER : cur + (key === 'ArrowRight' ? 16 : -16) * (pane === 'left' ? 1 : -1)
-  return fitWorkbenchWidths(containerWidth, pane === 'left' ? target : leftWidth, pane === 'right' ? target : rightWidth, panels)
+  return fitWorkbenchWidths(containerWidth, pane === 'left' ? target : leftWidth, pane === 'right' ? target : rightWidth, panels, pane)
 }
 
 function startColumnDrag(
@@ -189,18 +186,26 @@ export function useWorkbenchLayout({ activeThreadId, latestAutoOpenDevPreviewUrl
   return {
     beginLeftResize: (ev: ReactPointerEvent<HTMLDivElement>) => {
       if (w.leftSidebarCollapsed || ev.button !== 0) return
-      startColumnDrag(ev, shellRef, (cw, dx) => { const n = fitWorkbenchWidths(cw, leftSidebarWidth + dx, rightSidebarWidth, { leftPanelVisible: true, rightPanelVisible: rightPanelVisible && !w.rightPanelOverlay }); w.setLeftSidebarWidth(n.left); if (n.right !== rightSidebarWidth) w.setRightSidebarWidth(n.right) })
+      startColumnDrag(ev, shellRef, (cw, dx) => {
+        const n = fitWorkbenchWidths(cw, leftSidebarWidth + dx, rightSidebarWidth, resizePanels)
+        w.setLeftSidebarWidth(n.left)
+        if (resizePanels.rightPanelVisible) w.setRightSidebarWidth(n.right)
+      })
     },
     beginRightResize: (ev: ReactPointerEvent<HTMLDivElement>) => {
       if (ev.button !== 0 || !rightPanelVisible || w.rightPanelOverlay) return
-      startColumnDrag(ev, shellRef, (cw, dx) => { const n = fitWorkbenchWidths(cw, leftSidebarWidth, rightSidebarWidth - dx, { leftPanelVisible: !w.leftSidebarCollapsed, rightPanelVisible: true }); if (n.left !== leftSidebarWidth) w.setLeftSidebarWidth(n.left); w.setRightSidebarWidth(n.right) })
+      startColumnDrag(ev, shellRef, (cw, dx) => {
+        const n = fitWorkbenchWidths(cw, leftSidebarWidth, rightSidebarWidth - dx, resizePanels, 'right')
+        if (resizePanels.leftPanelVisible) w.setLeftSidebarWidth(n.left)
+        w.setRightSidebarWidth(n.right)
+      })
     },
     resizeLeftWithKeyboard: (ev: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('left', ev),
     resizeRightWithKeyboard: (ev: ReactKeyboardEvent<HTMLDivElement>) => resizeWithKeyboard('right', ev),
     leftResizeMin: fitWorkbenchWidths(w.containerWidth, 0, rightSidebarWidth, resizePanels).left,
     leftResizeMax: fitWorkbenchWidths(w.containerWidth, LEFT_PANEL_MAX, rightSidebarWidth, resizePanels).left,
     rightResizeMin: fitWorkbenchWidths(w.containerWidth, leftSidebarWidth, 0, resizePanels).right,
-    rightResizeMax: fitWorkbenchWidths(w.containerWidth, leftSidebarWidth, RIGHT_PANEL_MAX, resizePanels).right,
+    rightResizeMax: fitWorkbenchWidths(w.containerWidth, leftSidebarWidth, RIGHT_PANEL_MAX, resizePanels, 'right').right,
     containerWidth: w.containerWidth, leftSidebarCollapsed: w.leftSidebarCollapsed, leftSidebarWidth, rightSidebarWidth, rightPanelVisible, rightPanelOverlay: w.rightPanelOverlay, shellRef,
     rightPanelMode: tabs.rightPanelMode, rightPanelTab: tabs.activeTab as RightPanelTab | null, rightPanelTabs: tabs.rightPanelTabs,
     setRightPanelTabs: tabs.setRightPanelTabs, setFilePreviewTarget: tabs.setFilePreviewTarget, setRightSidebarWidth: w.setRightSidebarWidth, openTabOfType: tabs.openTabOfType,
