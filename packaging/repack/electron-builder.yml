@@ -24,6 +24,9 @@ win:
 nsis:
   oneClick: false
   perMachine: false
+  # Our updater opens the downloaded NSIS installer directly. Do not let
+  # electron-builder inject electron-updater's helper into --prepackaged.
+  packElevateHelper: false
   allowToChangeInstallationDirectory: true
   include: installer.nsh
   artifactName: Juscite-Setup-${version}-${arch}.${ext}

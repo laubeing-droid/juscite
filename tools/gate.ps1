@@ -127,6 +127,16 @@ function Step-ELayer {
   # （S0 起唯一供体）；version 文件须 == stack-lock electron.packagedVersion（fail-closed，
   # .electron-dist 旧层 35.7.5 从此不入链）。
   Write-Output '=== [elayer] electron dist -> app-dir 电子层落位（供体=shell-source\node_modules\electron\dist，#165 SR1） ==='
+  # Old electron-builder runs left this specific helper in the staging tree.
+  # Refuse unknown bytes instead of deleting an unrelated executable.
+  $helper = Join-Path $appDir 'resources\elevate.exe'
+  if (Test-Path -LiteralPath $helper) {
+    if ((Get-Sha256Hex $helper) -ne '9b1fbf0c11c520ae714af8aa9af12cfd48503eedecd7398d8992ee94d1b4dc37') {
+      Write-Fail "unknown elevation helper in staging: $helper (use a clean output tree)"
+    }
+    Remove-Item -LiteralPath $helper -Force
+    Write-Output 'removed retired electron-updater helper from prior build'
+  }
   $donor = Join-Path $repoRoot 'shell-source\node_modules\electron\dist'
   if (-not (Test-Path -LiteralPath (Join-Path $donor 'electron.exe'))) { Write-Fail "electron donor dist missing: $donor (先 npm ci shell-source 并补齐 dist)" }
   # stack-lock.json 为无 BOM UTF-8；PS 5.1 Get-Content 默认 ANSI 会读成乱码炸 JSON——
@@ -335,6 +345,9 @@ function Step-Eb {
     & node $ebCli --prepackaged $appDir 2>&1 | Tee-Object -FilePath $log
   } finally { Pop-Location }
   if ($LASTEXITCODE -ne 0) { Write-Fail "electron-builder failed: exit $LASTEXITCODE (log: $log)" }
+  if (Test-Path -LiteralPath (Join-Path $appDir 'resources\elevate.exe')) {
+    Write-Fail 'NSIS mutated the application tree with an unused elevation helper'
+  }
   Write-Pass "eb ok (NSIS rebuilt from app-dir; log: $log)"
 }
 
