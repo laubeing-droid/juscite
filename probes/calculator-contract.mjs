@@ -83,6 +83,14 @@ export async function checkCalculatorRecords(call, root, readOriginal) {
     assert.deepEqual(JSON.parse(cell('完整结果')), result, method)
     assert.ok(Object.values(expected).map(String).includes(cell('主要结果')), method + ' / 主要结果')
     assert.ok(cell('依据')?.trim(), method + ' / 依据')
+    if (method === 'work_injury.death') {
+      assert.equal(cell('抚恤金月合计'), '8800.00')
+      assert.equal(cell('抚恤金月上限'), '8000.00')
+      assert.ok(rows.some(row => row[0] === '抚恤金月上限' && row[2].includes('超过上限，须依法分配')))
+      assert.deepEqual(rows.filter(row => /^(配偶|其他供养亲属) /.test(row[0])).map(row => row[1]), ['3200.00', '2400.00', '3200.00'])
+    }
+    if (method === 'interest.segmented') assert.equal(cell('本息合计'), '103000.00')
+    if (method === 'lawyer.quote') assert.equal(cell('上浮前费用'), '8000.00')
     const title = statutes[method] ?? statutes[method.split('.')[0]]
     if (title) assert.equal(result.law_references[0]?.title, title, method)
     if (method === 'traffic.allocate') assert.match(result.basis.url, /^https:\/\/www\.nfra\.gov\.cn\//)

@@ -2766,7 +2766,65 @@ var { useState: useState11, useEffect: useEffect11, useRef: useRef6 } = import_r
 var API2 = "/v1/dsh/plugin-api/api/juscite-calc/";
 var style = `.jc-calc{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background);font:inherit}.jc-calc *{box-sizing:border-box}.jc-calc button,.jc-calc input,.jc-calc select,.jc-calc textarea{font:inherit;color:inherit;border:1px solid var(--ds-border);background:var(--ds-panel);border-radius:6px;padding:8px 10px;min-height:36px}.jc-calc button{cursor:pointer}.jc-calc button:disabled{opacity:.5;cursor:default}.jc-calc button:focus-visible,.jc-calc input:focus-visible,.jc-calc textarea:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jc-calc .jc-muted{color:var(--ds-text-muted);line-height:1.6}.jc-calc .jc-layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;margin-top:22px}.jc-calc .jc-groups{display:flex;flex-direction:column;gap:5px}.jc-calc .jc-groups button{text-align:left;border-color:transparent;background:transparent}.jc-calc button[aria-pressed=true],.jc-calc button[aria-selected=true]{color:var(--ds-accent);background:var(--ds-accent-soft);border-color:var(--ds-accent)}.jc-calc .jc-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 18px}.jc-calc label{display:flex;flex-direction:column;gap:7px;line-height:1.5}.jc-calc .jc-wide{grid-column:1/-1}.jc-calc .jc-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.jc-calc .jc-primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}.jc-calc .jc-result{border-top:2px solid var(--ds-accent);margin-top:24px;padding-top:20px}.jc-calc .jc-values{display:flex;gap:28px;flex-wrap:wrap;font-variant-numeric:tabular-nums}.jc-calc .jc-values b{display:block;font-size:24px;line-height:1.5;font-weight:550}.jc-calc table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.jc-calc td,.jc-calc th{text-align:left;vertical-align:top;border-bottom:1px solid var(--ds-border);padding:10px 8px;line-height:1.6}.jc-calc th{font-weight:500;color:var(--ds-text-muted)}.jc-calc .jc-rate{display:flex;gap:22px;align-items:center;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--ds-border)}.jc-calc .jc-alert{color:var(--ds-danger);padding:12px 0;white-space:pre-wrap}.jc-calc .jc-law{white-space:pre-wrap;max-height:360px;overflow:auto;padding:16px;border:1px solid var(--ds-border);border-radius:6px}.jc-calc h1{font-size:24px;font-weight:550;margin:0}.jc-calc h2{font-size:18px;font-weight:550}.jc-calc a{color:var(--ds-accent)}@media(max-width:850px){.jc-calc{padding:16px}.jc-calc .jc-layout{grid-template-columns:1fr;gap:18px}.jc-calc .jc-groups{flex-direction:row;overflow-x:auto}.jc-calc .jc-groups button{white-space:nowrap}.jc-calc .jc-fields{grid-template-columns:1fr}}`;
 var financeStyle = `.jc-calc .jc-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding:22px 0;border-block:1px solid var(--ds-border);margin:20px 0}.jc-calc .jc-metrics strong{display:block;font-size:28px;font-weight:550;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:7px 0}.jc-calc .jc-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px}.jc-calc figure{margin:20px 0}.jc-calc .jc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.jc-calc .jc-form{padding:20px;border:1px solid var(--ds-border);border-radius:8px;margin:20px 0}.jc-calc .jc-chart{width:100%;height:auto;max-height:270px;overflow:visible}.jc-calc progress{accent-color:var(--ds-accent);width:100%;height:10px}@media(max-width:1000px){.jc-calc .jc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.jc-calc .jc-charts{grid-template-columns:1fr}}@media(max-width:520px){.jc-calc .jc-metrics{grid-template-columns:1fr}}`;
-var labels3 = { simplified_half_yuan: "\u7B80\u6613\u7A0B\u5E8F\u51CF\u534A\uFF08\u5143\uFF09", total_yuan: "\u5408\u8BA1\uFF08\u5143\uFF09", interest_yuan: "\u5229\u606F\uFF08\u5143\uFF09", n_yuan: "\u8865\u507F\u8BD5\u7B97\uFF08\u5143\uFF09", plus_one_yuan: "\u4EE3\u901A\u77E5\u91D1\u8BD5\u7B97\uFF08\u5143\uFF09", overtime_yuan: "\u52A0\u73ED\u8D39\uFF08\u5143\uFF09", due_date: "\u8BD5\u7B97\u65E5\u671F", due: "\u5C4A\u6EE1\u65E5\u671F", cap_total_yuan: "\u5206\u6BB5\u4E0A\u9650\u5408\u8BA1\uFF08\u5143\uFF09", words: "\u4EBA\u6C11\u5E01\u5927\u5199", days: "\u65E5\u6570", inclusive_days: "\u542B\u9996\u5C3E\u65E5\u6570", months: "\u8865\u52A9\u6708\u6570", monthly_yuan: "\u6BCF\u6708\u91D1\u989D\uFF08\u5143\uFF09", annual_days: "\u5168\u5E74\u5E74\u4F11\u5047\u5929\u6570", entitlement_days: "\u6298\u7B97\u5E94\u4F11\u5929\u6570", remaining_days: "\u672A\u4F11\u5929\u6570", total_300_percent_yuan: "\u542B\u6B63\u5E38\u5DE5\u8D44300%\uFF08\u5143\uFF09", extra_200_percent_yuan: "\u53E6\u4ED8200%\u5DEE\u989D\uFF08\u5143\uFF09", compensation_yuan: "\u6B8B\u75BE/\u6B7B\u4EA1\u8D54\u507F\u91D1\uFF08\u5143\uFF09", compensation_years: "\u8D54\u507F\u5E74\u6570", wage_base_yuan: "\u672C\u4EBA\u5DE5\u8D44\u57FA\u6570\uFF08\u5143\uFF09", monthly_allowance_trial_yuan: "\u6708\u4F24\u6B8B\u6D25\u8D34\u8BD5\u7B97\uFF08\u5143\uFF09", funeral_yuan: "\u4E27\u846C\u8865\u52A9\uFF08\u5143\uFF09", lump_sum_yuan: "\u4E00\u6B21\u6027\u5DE5\u4EA1\u8865\u52A9\uFF08\u5143\uFF09", first_payment_yuan: "\u9996\u671F\u8FD8\u6B3E\uFF08\u5143\uFF09", annual_rate_percent: "\u5E74\u5229\u7387\uFF08%\uFF09", local_medical_trial_yuan: "\u5730\u65B9\u533B\u7597\u8865\u52A9\u8BD5\u7B97\uFF08\u5143\uFF09", local_employment_trial_yuan: "\u5730\u65B9\u5C31\u4E1A\u8865\u52A9\u8BD5\u7B97\uFF08\u5143\uFF09", extra_one_times_yuan: "\u989D\u5916\u4E00\u500D\uFF08\u5143\uFF09", full_two_times_yuan: "\u4E24\u500D\u5408\u8BA1\uFF08\u5143\uFF09", dependent_living_expenses_yuan: "\u88AB\u6276\u517B\u4EBA\u751F\u6D3B\u8D39\uFF08\u5143\uFF09", principal_yuan: "\u672C\u91D1\uFF08\u5143\uFF09", amount_yuan: "\u91D1\u989D\uFF08\u5143\uFF09", rate_percent: "\u5E74\u5229\u7387\uFF08%\uFF09", start_date: "\u8D77\u59CB\u65E5", end_date: "\u622A\u6B62\u65E5", month: "\u671F\u6B21", payment_yuan: "\u672C\u671F\u8FD8\u6B3E\uFF08\u5143\uFF09", balance_yuan: "\u4F59\u989D\uFF08\u5143\uFF09", claim_yuan: "\u627F\u62C5\u6807\u7684\u989D\uFF08\u5143\uFF09", share_yuan: "\u5206\u644A\u8D39\u7528\uFF08\u5143\uFF09", name: "\u540D\u79F0", label: "\u9879\u76EE", expression: "\u8BA1\u7B97\u5F0F", tier: "\u65F6\u6BB5", hours: "\u5C0F\u65F6", multiplier_percent: "\u500D\u7387\uFF08%\uFF09", segment_yuan: "\u533A\u6BB5\u91D1\u989D\uFF08\u5143\uFF09", loss_yuan: "\u635F\u5931\uFF08\u5143\uFF09", compulsory_yuan: "\u4EA4\u5F3A\u9669\u8D54\u4ED8\uFF08\u5143\uFF09", excess_by_responsibility_yuan: "\u8D85\u989D\u6309\u8D23\u4EFB\u6BD4\u4F8B\uFF08\u5143\uFF09", taxable_segment_yuan: "\u672C\u6863\u7A0E\u57FA\uFF08\u5143\uFF09" };
+var labels3 = {
+  principal_plus_interest_yuan: "\u672C\u606F\u5408\u8BA1\uFF08\u5143\uFF09",
+  before_uplift_yuan: "\u4E0A\u6D6E\u524D\u8D39\u7528\uFF08\u5143\uFF09",
+  pension_uncapped_monthly_yuan: "\u629A\u6064\u91D1\u6708\u5408\u8BA1\uFF08\u9650\u989D\u524D\uFF0C\u5143\uFF09",
+  pension_maximum_monthly_yuan: "\u629A\u6064\u91D1\u6708\u4E0A\u9650\uFF08\u5143\uFF09",
+  simplified_half_yuan: "\u7B80\u6613\u7A0B\u5E8F\u51CF\u534A\uFF08\u5143\uFF09",
+  total_yuan: "\u5408\u8BA1\uFF08\u5143\uFF09",
+  interest_yuan: "\u5229\u606F\uFF08\u5143\uFF09",
+  n_yuan: "\u8865\u507F\u8BD5\u7B97\uFF08\u5143\uFF09",
+  plus_one_yuan: "\u4EE3\u901A\u77E5\u91D1\u8BD5\u7B97\uFF08\u5143\uFF09",
+  overtime_yuan: "\u52A0\u73ED\u8D39\uFF08\u5143\uFF09",
+  due_date: "\u8BD5\u7B97\u65E5\u671F",
+  due: "\u5C4A\u6EE1\u65E5\u671F",
+  cap_total_yuan: "\u5206\u6BB5\u4E0A\u9650\u5408\u8BA1\uFF08\u5143\uFF09",
+  words: "\u4EBA\u6C11\u5E01\u5927\u5199",
+  days: "\u65E5\u6570",
+  inclusive_days: "\u542B\u9996\u5C3E\u65E5\u6570",
+  months: "\u8865\u52A9\u6708\u6570",
+  monthly_yuan: "\u6BCF\u6708\u91D1\u989D\uFF08\u5143\uFF09",
+  annual_days: "\u5168\u5E74\u5E74\u4F11\u5047\u5929\u6570",
+  entitlement_days: "\u6298\u7B97\u5E94\u4F11\u5929\u6570",
+  remaining_days: "\u672A\u4F11\u5929\u6570",
+  total_300_percent_yuan: "\u542B\u6B63\u5E38\u5DE5\u8D44300%\uFF08\u5143\uFF09",
+  extra_200_percent_yuan: "\u53E6\u4ED8200%\u5DEE\u989D\uFF08\u5143\uFF09",
+  compensation_yuan: "\u6B8B\u75BE/\u6B7B\u4EA1\u8D54\u507F\u91D1\uFF08\u5143\uFF09",
+  compensation_years: "\u8D54\u507F\u5E74\u6570",
+  wage_base_yuan: "\u672C\u4EBA\u5DE5\u8D44\u57FA\u6570\uFF08\u5143\uFF09",
+  monthly_allowance_trial_yuan: "\u6708\u4F24\u6B8B\u6D25\u8D34\u8BD5\u7B97\uFF08\u5143\uFF09",
+  funeral_yuan: "\u4E27\u846C\u8865\u52A9\uFF08\u5143\uFF09",
+  lump_sum_yuan: "\u4E00\u6B21\u6027\u5DE5\u4EA1\u8865\u52A9\uFF08\u5143\uFF09",
+  first_payment_yuan: "\u9996\u671F\u8FD8\u6B3E\uFF08\u5143\uFF09",
+  annual_rate_percent: "\u5E74\u5229\u7387\uFF08%\uFF09",
+  local_medical_trial_yuan: "\u5730\u65B9\u533B\u7597\u8865\u52A9\u8BD5\u7B97\uFF08\u5143\uFF09",
+  local_employment_trial_yuan: "\u5730\u65B9\u5C31\u4E1A\u8865\u52A9\u8BD5\u7B97\uFF08\u5143\uFF09",
+  extra_one_times_yuan: "\u989D\u5916\u4E00\u500D\uFF08\u5143\uFF09",
+  full_two_times_yuan: "\u4E24\u500D\u5408\u8BA1\uFF08\u5143\uFF09",
+  dependent_living_expenses_yuan: "\u88AB\u6276\u517B\u4EBA\u751F\u6D3B\u8D39\uFF08\u5143\uFF09",
+  principal_yuan: "\u672C\u91D1\uFF08\u5143\uFF09",
+  amount_yuan: "\u91D1\u989D\uFF08\u5143\uFF09",
+  rate_percent: "\u5E74\u5229\u7387\uFF08%\uFF09",
+  start_date: "\u8D77\u59CB\u65E5",
+  end_date: "\u622A\u6B62\u65E5",
+  month: "\u671F\u6B21",
+  payment_yuan: "\u672C\u671F\u8FD8\u6B3E\uFF08\u5143\uFF09",
+  balance_yuan: "\u4F59\u989D\uFF08\u5143\uFF09",
+  claim_yuan: "\u627F\u62C5\u6807\u7684\u989D\uFF08\u5143\uFF09",
+  share_yuan: "\u5206\u644A\u8D39\u7528\uFF08\u5143\uFF09",
+  name: "\u540D\u79F0",
+  label: "\u9879\u76EE",
+  expression: "\u8BA1\u7B97\u5F0F",
+  tier: "\u65F6\u6BB5",
+  hours: "\u5C0F\u65F6",
+  multiplier_percent: "\u500D\u7387\uFF08%\uFF09",
+  segment_yuan: "\u533A\u6BB5\u91D1\u989D\uFF08\u5143\uFF09",
+  loss_yuan: "\u635F\u5931\uFF08\u5143\uFF09",
+  compulsory_yuan: "\u4EA4\u5F3A\u9669\u8D54\u4ED8\uFF08\u5143\uFF09",
+  excess_by_responsibility_yuan: "\u8D85\u989D\u6309\u8D23\u4EFB\u6BD4\u4F8B\uFF08\u5143\uFF09",
+  taxable_segment_yuan: "\u672C\u6863\u7A0E\u57FA\uFF08\u5143\uFF09"
+};
 var METHOD_TITLES = { "interest.execution": "\u6267\u884C\u5229\u606F\u4E0E\u6E05\u507F\u5206\u914D", "interest.day_count": "\u5206\u6BB5\u8BA1\u606F\u4E0E\u65E5\u6570\u8BA1\u7B97", "lawyer.quote_scenarios": "\u5F8B\u5E08\u8D39\u62A5\u4EF7\u60C5\u666F", "court_fee.divorce": "\u79BB\u5A5A\u6848\u4EF6\u53D7\u7406\u8D39", regular_rate_overtime: "\u6B63\u5E38\u65F6\u85AA\u4E0E\u52A0\u73ED\u5DEE\u989D", "fee_scale.calculate": "\u8D39\u7387\u8868\u8BD5\u7B97", "tool.invoke": "\u5DF2\u88C5\u8BA1\u7B97\u5DE5\u5177", "court_fee.court_fee": "\u8D22\u4EA7\u6848\u4EF6\u53D7\u7406\u8D39", "court_fee.preservation": "\u4FDD\u5168\u7533\u8BF7\u8D39", "court_fee.share": "\u53D7\u7406\u8D39\u4E0E\u4FDD\u5168\u8D39\u5206\u644A", "court_fee.execution": "\u6267\u884C\u7533\u8BF7\u8D39", "court_fee.payment_order": "\u652F\u4ED8\u4EE4\u7533\u8BF7\u8D39", "court_fee.public_notice": "\u516C\u793A\u50AC\u544A\u7533\u8BF7\u8D39", "interest.segmented": "\u6240\u7ED9\u65E5\u671F\u4E0E\u5229\u7387\u5206\u6BB5\u8BA1\u606F", "interest.simple": "\u5177\u540D\u5229\u7387\u5355\u5229", "interest.reference": "\u6309\u5DF2\u6838LPR/\u57FA\u51C6\u8282\u70B9\u5206\u6BB5", "loan.lpr_four_times": "\u5408\u540C\u65E5LPR\u56DB\u500D\u9010\u7B14\u8BD5\u7B97", "personal_injury.compensation": "\u4EBA\u8EAB\u635F\u5BB3\u9879\u76EE\u8BD5\u7B97", "traffic.allocate": "\u4EA4\u5F3A\u9669\u4E0E\u8D85\u989D\u8D23\u4EFB\u5206\u5C42", "civil.penalty": "\u8FDD\u7EA6\u91D1\u8BD5\u7B97", "interest.delay": "\u8FDF\u5EF6\u5C65\u884C\u52A0\u500D\u90E8\u5206\u5229\u606F", "lawyer.contingency_fee": "\u98CE\u9669\u4EE3\u7406\u6536\u8D39\u4E0A\u9650", "lawyer.quote": "\u5177\u540D\u5206\u6BB5\u5F8B\u5E08\u8D39\u62A5\u4EF7", "work_injury.disability": "\u5DE5\u4F24\u4F24\u6B8B\u8865\u52A9\u4E0E\u5730\u65B9\u9879\u76EE", "work_injury.death": "\u5DE5\u4EA1\u8865\u52A9\u53CA\u4F9B\u517B\u4EB2\u5C5E", "work_injury.nursing": "\u751F\u6D3B\u62A4\u7406\u8D39", "work_injury.suspension": "\u505C\u5DE5\u7559\u85AA\u671F\u5DE5\u8D44", "labor.severance": "\u7ECF\u6D4E\u8865\u507FN/N+1/2N", "labor.wage_arrears": "\u6B20\u85AA\u5DEE\u989D", "labor.double_wage": "\u672A\u7B7E\u5408\u540C\u4E8C\u500D\u5DE5\u8D44\u5DEE\u989D", "labor.non_compete": "\u7ADE\u4E1A\u9650\u5236\u8865\u507F\u53C2\u8003", "labor.overtime_parameters": "\u6807\u51C6\u5DE5\u65F6\u52A0\u73ED\u5DE5\u8D44", "labor.special_overtime": "\u5177\u540D\u7279\u6B8A\u5DE5\u65F6\u5468\u671F\u8BD5\u7B97", "labor.piece_rate": "\u8BA1\u4EF6\u989D\u5916\u62A5\u916C", annual_leave: "\u5E74\u4F11\u5047\u6298\u7B97\u4E0E\u672A\u4F11\u62A5\u916C", "period.generic": "\u6240\u9009\u89C4\u5219\u81EA\u7136\u65E5/\u5DE5\u4F5C\u65E5\u671F\u95F4", "period.add_days": "\u7EAF\u65E5\u5386\u52A0\u65E5", "period.add_months": "\u7EAF\u65E5\u5386\u52A0\u6708", "tax.annual": "\u5C45\u6C11\u7EFC\u5408\u6240\u5F97\u5E74\u5EA6\u7A0E\u989D", "loan.repayment": "\u7B49\u989D\u672C\u606F/\u7B49\u989D\u672C\u91D1", "deposit.simple": "\u5B58\u6B3E\u5355\u5229", "sentence.term": "\u5DF2\u6838\u5211\u671F\u4E0E\u6298\u62B5\u65E5\u671F", "date.interval": "\u65E5\u671F\u95F4\u9694", "amount.reading": "\u91D1\u989D\u666E\u901A\u8BFB\u6CD5", "date.difference": "\u65E5\u5386\u65E5\u671F\u5DEE", "amount.words": "\u4EBA\u6C11\u5E01\u91D1\u989D\u5927\u5199" };
 var methodTitle = (id) => METHOD_TITLES[id] || id;
 var kindName = { income: "\u6536\u5165", expense: "\u652F\u51FA", advance: "\u57AB\u4ED8\u6B3E" };
@@ -2849,6 +2907,26 @@ function CalcResultView({ record, busy, exportRecord, showLaw, copyText }) {
     value.scale && h9("p", null, value.scale.jurisdiction + " \xB7 " + value.scale.as_of + " \u81F3 " + (value.scale.expires_on || "\u65E0\u5230\u671F\u65E5")),
     value.steps && h9("details", null, h9("summary", null, "\u56FA\u5B9A\u62A5\u4EF7\u5206\u6863"), value.steps.map((s, i) => h9("p", { key: i }, s.segment_yuan + " \u5143 \xB7 " + s.expression + " \xB7 " + s.amount_yuan + " \u5143"))),
     h9("div", { className: "jc-values" }, scalars.map(([k, v]) => h9("div", { key: k }, h9("span", { className: "jc-muted" }, k === "total_yuan" && value.currency ? "\u5408\u8BA1\uFF08" + value.currency + "\uFF09" : labels3[k]), h9("b", null, String(v))))),
+    record.method === "work_injury.death" && Array.isArray(value.dependents) && value.dependents.length > 0 && h9(
+      "section",
+      { "aria-label": "\u4F9B\u517B\u4EB2\u5C5E\u629A\u6064\u91D1" },
+      h9("h3", null, "\u4F9B\u517B\u4EB2\u5C5E\u629A\u6064\u91D1\uFF08\u9650\u989D\u524D\uFF09"),
+      h9("ol", null, value.dependents.map((person, index) => h9(
+        "li",
+        { key: index },
+        person.relation === "spouse" ? "\u914D\u5076" : "\u5176\u4ED6\u4F9B\u517B\u4EB2\u5C5E",
+        " \xB7 ",
+        person.percent,
+        "% \xB7 ",
+        person.monthly_yuan,
+        " \u5143/\u6708"
+      ))),
+      value.pension_allocation_required && h9(
+        "p",
+        { className: "jc-alert", role: "alert" },
+        "\u629A\u6064\u91D1\u6708\u5408\u8BA1\u8D85\u8FC7\u4E0A\u9650\uFF0C\u987B\u4F9D\u6CD5\u5206\u914D\u3002\u4EE5\u4E0A\u5206\u9879\u4E3A\u9650\u989D\u524D\u8BD5\u7B97\u91D1\u989D\u3002"
+      )
+    ),
     record.method === "date.interval" && h9("div", null, h9("p", null, { forward: "\u6B63\u5411", backward: "\u53CD\u5411", same: "\u540C\u65E5" }[value.direction] + " \xB7 \u76F8\u9694 " + Math.abs(value.days) + " \u5929\uFF0C\u542B " + value.weeks + " \u4E2A\u6574\u5468"), h9("p", null, "\u6309\u8F83\u65E9\u65E5\u671F\u8D77\u7B97\uFF0C\u6EE1 " + value.years + " \u5E74 " + value.remainingMonths + " \u4E2A\u6708\uFF08\u5171 " + value.months + " \u4E2A\u6574\u6708\uFF0C\u7EA6 " + Number(value.yearsApprox.toFixed(3)) + " \u5E74\uFF09"), h9("p", { className: "jc-muted" }, "\u5929\u6570\u4E0D\u662F\u6CD5\u5F8B\u671F\u9650\uFF0C\u671F\u9650\u8BA1\u7B97\u6309\u6CD5\u5B9A\u89C4\u5219\u53E6\u7B97\u3002")),
     value.reading && h9("div", { className: "jc-actions" }, h9("b", null, "\u666E\u901A\u8BFB\u6CD5 \xB7 " + value.reading), copyText("\u666E\u901A\u8BFB\u6CD5", value.reading)),
     value.words && copyText("\u8D22\u52A1\u5927\u5199", value.words),

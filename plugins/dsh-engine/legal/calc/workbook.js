@@ -40,6 +40,16 @@ export function calculationWorkbook(record,word=false) {
     ['主要结果', primary, unit],
     ['依据', origin, basis?.url || result.scale?.reference || references[0]?.url || ''],
     ['输入', JSON.stringify(record.params), '原始输入，便于复核'], ['完整结果', JSON.stringify(record.result), '包含计算步骤、来源及限制']]
+  if (result.principal_plus_interest_yuan != null) rows.push(['本息合计', result.principal_plus_interest_yuan, '元'])
+  if (result.before_uplift_yuan != null) rows.push(['上浮前费用', result.before_uplift_yuan, '元'])
+  if (record.method === 'work_injury.death' && result.pension_uncapped_monthly_yuan != null) {
+    rows.push(['抚恤金月合计', result.pension_uncapped_monthly_yuan, '限额前，元/月'],
+      ['抚恤金月上限', result.pension_maximum_monthly_yuan, result.pension_allocation_required ? '超过上限，须依法分配' : '元/月'])
+    for (const [index, person] of (result.dependents ?? []).entries()) {
+      const relation = person.relation === 'spouse' ? '配偶' : '其他供养亲属'
+      rows.push([relation + ' ' + (index + 1), person.monthly_yuan, person.percent + '%，限额前，元/月'])
+    }
+  }
   for (const ref of references) {
     rows.push(['条文定位', ref.title, ref.articles], ['原文', ref.url || '', ref.local_path || ref.local_missing || ''])
   }
