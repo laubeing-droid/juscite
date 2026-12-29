@@ -39,3 +39,20 @@ if lawyer.is_file():
     doc = (out / 'lawyer/lawyer-opinion.docx').read_bytes()
     assert data['syntheticOnly'] and hashlib.sha256(doc).hexdigest() == data['deliverySha256']
     notice('synthetic recovery', {k: data[k] for k in ['phases', 'restoredRevision', 'sourceSha256', 'deliverySha256', 'bytes']})
+for folder in ['installed', 'overwrite']:
+    d = out / folder
+    if not (d/'delta.json').exists():
+        continue
+    delta = json.loads((d/'delta.json').read_text())
+    notice(folder + ' counts',{key: len(v) for key,v in delta.items()})
+    notice(folder + ' sample',{key: [(len(p),p) for p in v[:6]] for key,v in delta.items()})
+    manifest = (d/'payload.txt').read_text().splitlines()
+    for file in delta['missing'][:3]:
+        found=[line.split('  ',1)[1] for line in manifest if line.split('  ',1)[1].lower()==file.lower()]
+        if found:
+            notice('case',found)
+for name in ['installed_lawyer_recovery', 'installed_business_UI_and_exported_files']:
+    log = out / (name+'.log')
+    if log.exists():
+        msg=log.read_text(encoding='utf-8-sig',errors='replace')
+        notice('UI '+name, [s.strip()[:250] for s in msg.splitlines() if re.search(r'intercepts pointer events|Timeout \d+ms|locator resolved to|element is (?:visible|not visible)|(?:PROBE-CANDIDATE-BUSINESS-UI: )\d+ FAILED|unexpected value|strict mode violation',s) and not re.search(r'(?i)(?:token|cookie|password|bearer|api.?key|auth|headers|https?://|secret)',s)][:8])
