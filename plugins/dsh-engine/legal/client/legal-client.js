@@ -90,10 +90,10 @@ function SourceConsoleToolbar({ sourceConsole }) {
     h('p', { role: 'status', className: 'mt-1 text-ds-muted' }, openError ? '控制台打开失败，请重试' : sourceStatus[status] ?? (state?.enabled && state.lastClaimDate ? '上次确认领取 ' + state.lastClaimDate : '')))
 }
 
-function SourceConsolePage(props) {
+function SourceConsolePage({ lawApi, navigationTarget, onNavigateApplication, ...rest }) {
   const sourceConsole = React.useMemo(createSourceConsole, [])
   React.useEffect(() => sourceConsole.mount(), [sourceConsole])
-  return h('div', { className: 'flex h-full min-h-0 flex-col overflow-auto' }, h(SourceConsoleToolbar, { sourceConsole }), h(DeliveryLookup, { lawApi: props.lawApi }), h(LawLibraryView, props))
+  return h('div', { className: 'flex h-full min-h-0 flex-col overflow-auto' }, h(SourceConsoleToolbar, { sourceConsole }), h(DeliveryLookup, { lawApi }), h(LawLibraryView, { ...rest, lawApi, navigationTarget, onNavigateApplication }))
 }
 
 function LegalLibraryEntries() {

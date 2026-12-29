@@ -11,6 +11,7 @@
  *   4. 保留完整 XML `<>&"'` 转义与中文文本可编辑 `<a:t>` 节点。
  */
 import JSZip from 'jszip'
+import { DEFAULT_DOC_AUTHOR } from './shared/constants.js'
 import { nowIso, xmlEscape } from './shared/utils.js'
 
 export { xmlEscape }
@@ -138,12 +139,12 @@ ${slides.map((_, i) => `  <Override PartName="/ppt/slides/slide${i + 1}.xml" Con
 </Types>`)
   zip.file('docProps/core.xml', `${XML_HDR}
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-  <dc:title>${xmlEscape(safeTitle)}</dc:title><dc:creator>Juscite</dc:creator><cp:lastModifiedBy>Juscite</cp:lastModifiedBy>
+  <dc:title>${xmlEscape(safeTitle)}</dc:title><dc:creator>${DEFAULT_DOC_AUTHOR}</dc:creator><cp:lastModifiedBy>${DEFAULT_DOC_AUTHOR}</cp:lastModifiedBy>
   <dcterms:created xsi:type="dcterms:W3CDTF">${stamp}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${stamp}</dcterms:modified>
 </cp:coreProperties>`)
   zip.file('docProps/app.xml', `${XML_HDR}
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
-  <Application>Juscite</Application><PresentationFormat>On-screen Show (16:9)</PresentationFormat><Slides>${slides.length}</Slides>
+  <Application>${DEFAULT_DOC_AUTHOR}</Application><PresentationFormat>On-screen Show (16:9)</PresentationFormat><Slides>${slides.length}</Slides>
 </Properties>`)
   zip.file('ppt/presentation.xml', `${XML_HDR}
 <p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">

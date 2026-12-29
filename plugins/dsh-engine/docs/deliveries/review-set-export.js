@@ -6,19 +6,19 @@ import JSZip from 'jszip'
 import { applyDocxEdits } from '../upstream/mike/docx-edit-engine.mjs'
 import { extractTrackedChangeIds, readDocxParagraphTexts, resolveTrackedChange } from '../upstream/mike/docx-tracked-changes.mjs'
 import { executeDocsReview } from '../tools.js'
+import { DEFAULT_DOC_AUTHOR, DEFAULT_REVIEW_AUTHOR } from '../shared/constants.js'
 import { docsError, xmlEscape } from '../shared/utils.js'
 
 export const REVIEW_RENDERER_VERSION = 'docs-review-deliveries/1'
 export const REVIEW_SET_KINDS = ['redline', 'clean', 'opinion']
-export const REVIEW_AUTHOR = 'juscite'
+export const REVIEW_AUTHOR = DEFAULT_REVIEW_AUTHOR
 const REVIEW_INTERNAL_PART_NS = new Set([
   'https://juscite.app/review/1', 'https://vaquill.ai/review/1',
   'https://juscite.app/negotiation/1', 'https://vaquill.ai/negotiation/1',
   'https://juscite.app/governance/1', 'https://vaquill.ai/governance/1',
 ])
-const DELIVERY_DOC_AUTHOR = 'Juscite'
-const DELIVERY_CORE_PROPS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>${DELIVERY_DOC_AUTHOR}</dc:creator><cp:lastModifiedBy>${DELIVERY_DOC_AUTHOR}</cp:lastModifiedBy></cp:coreProperties>`
-const DELIVERY_APP_PROPS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>${DELIVERY_DOC_AUTHOR}</Application><Company>${DELIVERY_DOC_AUTHOR}</Company></Properties>`
+const DELIVERY_CORE_PROPS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>${DEFAULT_DOC_AUTHOR}</dc:creator><cp:lastModifiedBy>${DEFAULT_DOC_AUTHOR}</cp:lastModifiedBy></cp:coreProperties>`
+const DELIVERY_APP_PROPS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>${DEFAULT_DOC_AUTHOR}</Application><Company>${DEFAULT_DOC_AUTHOR}</Company></Properties>`
 const DELIVERY_DOC_PROPS_OVERRIDES = [
   { part: 'docProps/core.xml', contentType: 'application/vnd.openxmlformats-package.core-properties+xml', relType: 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties' },
   { part: 'docProps/app.xml', contentType: 'application/vnd.openxmlformats-officedocument.extended-properties+xml', relType: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties' },

@@ -15,6 +15,8 @@ export const WORKER_TIMEOUT_MS = 120_000
 export const TOOLS_WORKER_TIMEOUT_MS = 5 * 60 * 1000
 
 export const DOCX_READONLY_HINT = '完整编辑请用文书页'
+export const DEFAULT_REVIEW_AUTHOR = 'juscite'
+export const DEFAULT_DOC_AUTHOR = 'Juscite'
 
 export const WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
 export const DATE_PATTERN_RE = /\d{4}[年/-]\d{1,2}[月/-]\d{1,2}日?/

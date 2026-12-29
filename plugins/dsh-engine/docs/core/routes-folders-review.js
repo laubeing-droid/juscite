@@ -10,6 +10,7 @@ import { createDocActionsService } from '../actions.js'
 import { createWopiService } from '../wopi.js'
 import { extractJudgment } from '../review.js'
 import { completeTurn } from '../upstream/juscite/pi-adapter.js'
+import { DEFAULT_REVIEW_AUTHOR } from '../shared/constants.js'
 import { str, docsError } from '../shared/utils.js'
 import { docsErrorNamed } from './schemas.js'
 import { buildTrackedDocx, safeExportName } from './zip-docx.js'
@@ -179,7 +180,8 @@ async function handleReviewRevisions(request, { docs, json }) {
   }
   const cleanExport = kept.length === 0 && input.allowCleanExport === true
   if (!kept.length && !cleanExport) throw docsErrorNamed('所选修订无一可落痕（缺条款/跨段/定位缺失）：首版不导出且明示', 400, 'review_export_empty')
-  const payload = buildTrackedDocx({ ...input, edits: kept }), filename = safeExportName(input.filename, cleanExport ? '文档导出' : '合同所选修订', 'docx')
+  const author = input.author === undefined || input.author === null || (typeof input.author === 'string' && !input.author.trim()) ? DEFAULT_REVIEW_AUTHOR : input.author
+  const payload = buildTrackedDocx({ ...input, author, edits: kept }), filename = safeExportName(input.filename, cleanExport ? '文档导出' : '合同所选修订', 'docx')
   if (request.signal.aborted) throw docsError('导出已取消', 400)
   mkdirSync(docs.exportRoot(), { recursive: true })
   const outPath = join(docs.exportRoot(), filename)

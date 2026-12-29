@@ -3,6 +3,7 @@
  * 来源登记见 plugins/dsh-engine/PROVENANCE.md P06-W52 节。
  */
 import { createRequire } from 'node:module'
+import { DEFAULT_DOC_AUTHOR } from './shared/constants.js'
 import { docsError, nowIso, xmlEscape as baseXmlEscape } from './shared/utils.js'
 
 const MAX_SHEETS = 32, MAX_COLUMNS = 256, MAX_ROWS = 50_000, MAX_CELLS = 200_000, MAX_CELL_CHARS = 32_767, MAX_TITLE_CHARS = 200
@@ -128,12 +129,12 @@ ${normalizedSheets.map((_, i) => `  <Override PartName="/xl/worksheets/sheet${i 
 </Relationships>`)
   zip.file('docProps/core.xml', `${XML_HDR}
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-  <dc:title>${xmlEscape(title)}</dc:title><dc:creator>Juscite</dc:creator><cp:lastModifiedBy>Juscite</cp:lastModifiedBy>
+  <dc:title>${xmlEscape(title)}</dc:title><dc:creator>${DEFAULT_DOC_AUTHOR}</dc:creator><cp:lastModifiedBy>${DEFAULT_DOC_AUTHOR}</cp:lastModifiedBy>
   <dcterms:created xsi:type="dcterms:W3CDTF">${stamp}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${stamp}</dcterms:modified>
 </cp:coreProperties>`)
   zip.file('docProps/app.xml', `${XML_HDR}
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
-  <Application>Juscite</Application>
+  <Application>${DEFAULT_DOC_AUTHOR}</Application>
 </Properties>`)
   zip.file('xl/workbook.xml', `${XML_HDR}
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">

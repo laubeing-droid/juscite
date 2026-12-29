@@ -2,7 +2,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
-import { WINDOWS_RESERVED_RE } from '../shared/constants.js'
+import { DEFAULT_DOC_AUTHOR, DEFAULT_REVIEW_AUTHOR, WINDOWS_RESERVED_RE } from '../shared/constants.js'
 import { str, docsError } from '../shared/utils.js'
 
 export function safeExportName(filename, fallbackBase, extension = 'md') {
@@ -106,10 +106,10 @@ export function documentXml(content) {
 
 const DOCX_CORE_PROPS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">'
-  + '<dc:creator>Juscite</dc:creator><cp:lastModifiedBy>Juscite</cp:lastModifiedBy></cp:coreProperties>'
+  + `<dc:creator>${DEFAULT_DOC_AUTHOR}</dc:creator><cp:lastModifiedBy>${DEFAULT_DOC_AUTHOR}</cp:lastModifiedBy></cp:coreProperties>`
 const DOCX_APP_PROPS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
-  + '<Application>Juscite</Application><Company>Juscite</Company></Properties>'
+  + `<Application>${DEFAULT_DOC_AUTHOR}</Application><Company>${DEFAULT_DOC_AUTHOR}</Company></Properties>`
 
 export function buildDocx(content, bodyXml) {
   return buildZip([
@@ -137,7 +137,8 @@ export function buildDocx(content, bodyXml) {
 
 export function buildTrackedDocx(input = {}) {
   if (!input || typeof input !== 'object') throw docsError('请提供合同修订对象', 400)
-  const { text, edits, author, date = '2000-01-01T00:00:00Z' } = input
+  const { text, edits, author: rawAuthor, date = '2000-01-01T00:00:00Z' } = input
+  const author = rawAuthor === undefined || rawAuthor === null || (typeof rawAuthor === 'string' && !rawAuthor.trim()) ? DEFAULT_REVIEW_AUTHOR : rawAuthor
   if (typeof text !== 'string' || !text.trim() || text.length > 500_000) throw docsError('合同全文须为1至500000字符', 400)
   if (!Array.isArray(edits) || edits.some((e) => !e || typeof e !== 'object') || typeof author !== 'string' || !author.trim()) throw docsError('请提供所选修订及审阅署名', 400)
   if (!author.isWellFormed() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(author)) throw docsError('修订署名含Word XML不支持的字符', 400)

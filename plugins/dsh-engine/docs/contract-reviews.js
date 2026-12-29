@@ -1,5 +1,6 @@
 // P03-W10（A0177/U0231/A0182）：docs 插件合同 Track Changes 审查流水线服务。
 import { randomUUID } from 'node:crypto'
+import { DEFAULT_REVIEW_AUTHOR } from './shared/constants.js'
 import { fail, nowIso, str } from './shared/utils.js'
 
 const STANCES = ['C', 'D']
@@ -131,7 +132,7 @@ async function acceptProposal(db, docs, docx, input) {
   if (row.base_revision !== expectedRevision) fail(`任务基于 r${row.base_revision} 建档，请求基线 r${expectedRevision} 不符；拒绝跨版本接受`, 409)
   const issue = issuesOf(db, row.id).find((it) => it.id === String(input.proposalId))
   if (!issue) fail('建议不存在或已被处置，请刷新核对', 404)
-  const result = await docx.edit({ document_id: row.document_id, expected_revision: expectedRevision, author: 'Juscite Review', edits: [toEdit(issue)] })
+  const result = await docx.edit({ document_id: row.document_id, expected_revision: expectedRevision, author: DEFAULT_REVIEW_AUTHOR, edits: [toEdit(issue)] })
   if (result.status === 'not_applied') fail(`建议未能应用：${result.errors?.[0]?.reason || '原文未唯一定位（可能已修改或出现多处）'}；请人工定位后处置（本条建议保留）`, 409)
   markProposals(db, row.id, [issue.id], 'accepted')
   return { ok: true, revision: result.revision, proposalId: issue.id, changeIds: result.changes?.[0]?.wIds ?? [] }
@@ -146,7 +147,7 @@ async function acceptProposals(db, docs, docx, input) {
   const known = new Map(issuesOf(db, row.id).map((it) => [it.id, it]))
   const unknown = wanted.filter((id) => !known.has(id))
   if (unknown.length) fail(`以下建议不存在或已处置：${unknown.join(', ')}`, 404)
-  const result = await docx.edit({ document_id: row.document_id, expected_revision: expectedRevision, author: 'Juscite Review', edits: wanted.map((id) => toEdit(known.get(id))) })
+  const result = await docx.edit({ document_id: row.document_id, expected_revision: expectedRevision, author: DEFAULT_REVIEW_AUTHOR, edits: wanted.map((id) => toEdit(known.get(id))) })
   const applied = result.changes ?? [], failed = result.errors ?? []
   const appliedIds = applied.map((c) => wanted[c.index]).filter(Boolean)
   markProposals(db, row.id, appliedIds, 'accepted')

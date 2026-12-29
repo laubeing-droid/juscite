@@ -7,10 +7,18 @@ import { ensureSignatureViewsSchema } from '../signatures.js'
 import { nowIso } from '../shared/utils.js'
 import { DEFAULT_TEMPLATES, extractPlaceholders, newDocsId } from './schemas.js'
 
+const nonEmpty = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : '')
+
 export function resolveDbPath(config) {
-  if (typeof config?.dbPath === 'string' && config.dbPath.trim() !== '') return config.dbPath
-  if (typeof process.env.JUSCITE_DOCS_DB === 'string' && process.env.JUSCITE_DOCS_DB !== '') return process.env.JUSCITE_DOCS_DB
-  return join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'data', 'juscite-docs', 'docs.db')
+  const explicit = nonEmpty(config?.dbPath)
+  if (explicit) return explicit
+  const envDb = nonEmpty(process.env.JUSCITE_DOCS_DB)
+  if (envDb) return envDb
+  const dshHome = nonEmpty(process.env.DSH_HOME)
+  if (dshHome) return join(dshHome, 'data', 'juscite-docs', 'docs.db')
+  const dataDir = nonEmpty(config?.dataDir) || nonEmpty(process.env.JUSCITE_DATA_DIR) || nonEmpty(process.env.JUSCITE_USER_DATA_DIR)
+  if (dataDir) return join(dataDir, 'dsh', 'juscite-docs', 'docs.db')
+  return join(homedir(), '.dsh', 'data', 'juscite-docs', 'docs.db')
 }
 
 const CORE_TABLES_DDL = `

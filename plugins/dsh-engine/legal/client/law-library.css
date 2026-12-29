@@ -26,6 +26,7 @@
 
 /* 页头 */
 .juscite-law-library .legal-data-head { display: flex; flex-direction: column; gap: 4px; }
+.juscite-law-library .legal-data-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .juscite-law-library .legal-data-head h1 { margin: 0; font-size: 20px; }
 .juscite-law-library .legal-data-head .legal-data-description { color: var(--jll-muted); margin: 0; }
 
@@ -113,6 +114,7 @@
 .juscite-law-library .legal-detail-info-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .juscite-law-library .legal-detail-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
 .juscite-law-library .legal-detail-meta b { color: var(--jll-muted); font-weight: normal; margin-right: 4px; }
+.juscite-law-library .legal-detail-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .juscite-law-library .legal-source-button {
   display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--jll-border);
   background: transparent; border-radius: 6px; padding: 4px 10px; color: var(--jll-accent); white-space: nowrap;

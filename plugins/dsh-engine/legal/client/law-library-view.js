@@ -64,14 +64,23 @@ function Highlight({ text, query, detail = false }) {
   return t.jsx(t.Fragment, { children: out })
 }
 
-function LawLibraryHeader({ st, disabled, onUpdate }) {
+function BackToCaseButton({ caseId, onBack }) {
+  if (!caseId || typeof onBack !== 'function') return null
+  return t.jsxs('button', {
+    type: 'button', className: 'legal-source-button legal-back-case-button', 'data-action': 'back-to-case', 'data-case-id': caseId,
+    onClick: onBack, title: `返回来源案件 ${caseId}`,
+    children: [t.jsx(Icon, { name: 'chevL', size: 13 }), '返回案件'],
+  })
+}
+
+function LawLibraryHeader({ st, disabled, onUpdate, sourceCaseId, onBackToCase }) {
   const titleText = st.updatePhase === 'available' ? `发现镜像更新 ${st.latestVersion || ''} · ${fmtBytes(st.updateBytes)}` : st.updatePhase === 'downloading' ? `正在下载镜像更新 ${st.updatePercent ?? 0}%` : st.updatePhase === 'installing' ? '正在安全安装' : st.updatePhase === 'checking' ? '正在检查镜像更新' : st.updatePhase === 'error' ? st.error || '镜像更新检查失败' : `本机法规镜像${st.complete === false ? '不完整' : '就绪'} · 指纹 ${st.dataVersion || '—'}`
   const subText = st.updatePhase === 'available' ? '点击经官方哈希链核对后安装' : st.updatePhase === 'downloading' ? `${fmtBytes(st.updateDownloadedBytes) || '0 KB'} / ${fmtBytes(st.updateBytes) || '未知大小'}` : st.updatePhase === 'installing' ? '正在校验并原子替换，请保持应用开启' : st.updatePhase === 'checking' ? '正在连接更新服务' : st.updatePhase === 'error' ? '点击重新检查' : '点击检查最新版本'
   return t.jsx('header', {
     className: 'legal-data-head',
     children: t.jsxs('div', {
       children: [
-        t.jsx('h1', { children: '法律法规' }),
+        t.jsxs('div', { className: 'legal-data-head-row', children: [t.jsx('h1', { children: '法律法规' }), t.jsx(BackToCaseButton, { caseId: sourceCaseId, onBack: onBackToCase })] }),
         t.jsx('p', { className: 'legal-data-description', children: t.jsxs(t.Fragment, { children: [t.jsx('span', { title: st.sourceName || undefined, children: '本机法规镜像 · lccc 唯一入口' }), st.sourceDatasetCount > 1 ? ` · ${st.sourceDatasetCount} 个官方数据集` : ''] }) }),
         Boolean(st.sourceCoverage?.length) && t.jsxs('details', {
           className: 'legal-coverage',
@@ -163,7 +172,7 @@ function LawResultColumn({ loading, items, total, page, totalPages, setPage, sta
   })
 }
 
-function LawDetailPanel({ doc, loading, fontSize, setFontSize, detailQuery, setDetailQuery, matchIdx, matchCount, stepMatch, detailRef, searchInputRef, fontMenuRef, onClose, openDoc, lawApi }) {
+function LawDetailPanel({ doc, loading, fontSize, setFontSize, detailQuery, setDetailQuery, matchIdx, matchCount, stepMatch, detailRef, searchInputRef, fontMenuRef, onClose, openDoc, lawApi, sourceCaseId, onBackToCase }) {
   return t.jsxs('aside', {
     ref: detailRef, className: 'legal-detail-panel', style: { '--legal-reader-font-size': `${fontSize}px` },
     children: [
@@ -175,7 +184,7 @@ function LawDetailPanel({ doc, loading, fontSize, setFontSize, detailQuery, setD
             className: 'legal-detail-info-row',
             children: [
               t.jsxs('div', { className: 'legal-detail-meta', children: [doc.documentNumber && t.jsxs('span', { children: [t.jsx('b', { children: '文号' }), doc.documentNumber] }), doc.issuingAuthority && t.jsxs('span', { children: [t.jsx('b', { children: '制定机关' }), doc.issuingAuthority] }), doc.publicationDate && t.jsxs('span', { children: [t.jsx('b', { children: '公布日期' }), doc.publicationDate] }), doc.effectiveDate && t.jsxs('span', { children: [t.jsx('b', { children: '施行日期' }), doc.effectiveDate] })] }),
-              t.jsxs('button', { type: 'button', className: 'legal-source-button', title: doc.sourceUrl || '镜像未提供原文链接', onClick: () => lawApi.openSource({ id: doc.id, url: doc.sourceUrl }), children: [t.jsx(Icon, { name: 'link', size: 13 }), '官方来源'] }),
+              t.jsxs('div', { className: 'legal-detail-actions', children: [t.jsx(BackToCaseButton, { caseId: sourceCaseId, onBack: onBackToCase }), t.jsxs('button', { type: 'button', className: 'legal-source-button', title: doc.sourceUrl || '镜像未提供原文链接', onClick: () => lawApi.openSource({ id: doc.id, url: doc.sourceUrl }), children: [t.jsx(Icon, { name: 'link', size: 13 }), '官方来源'] })] }),
             ],
           }),
         ],
@@ -312,13 +321,17 @@ function useLawMirrorStatus(lawApi, setError) {
   return { st, ready, updBusy, categories, triggerUpdate, disabled: !ready || updBusy || ['checking', 'downloading', 'installing'].includes(st.updatePhase) }
 }
 
-function LawLibraryView({ lawApi }) {
+function LawLibraryView({ lawApi, navigationTarget, onNavigateApplication }) {
   const [error, setError] = o.useState(''), { st, ready, updBusy, categories, triggerUpdate, disabled } = useLawMirrorStatus(lawApi, setError)
   const [q, setQ] = o.useState(''), [statusFilter, setStatusFilter] = o.useState('current'), [fieldCode, setFieldCode] = o.useState(''), [authority, setAuthority] = o.useState('')
   const [items, setItems] = o.useState([]), [total, setTotal] = o.useState(0), [page, setPage] = o.useState(1), [loading, setLoading] = o.useState(false)
   const [activeId, setActiveId] = o.useState(''), [doc, setDoc] = o.useState(null), [docLoading, setDocLoading] = o.useState(false)
   const [fontSize, setFontSize] = o.useState(loadFont), [detailQuery, setDetailQuery] = o.useState(''), [matchIdx, setMatchIdx] = o.useState(0)
   const detailRef = o.useRef(null), searchInputRef = o.useRef(null), fontMenuRef = o.useRef(null), pageSize = 20
+  const sourceCaseId = typeof navigationTarget?.caseId === 'string' ? navigationTarget.caseId.trim() : ''
+  const onBackToCase = o.useMemo(() => (sourceCaseId && typeof onNavigateApplication === 'function' ? () => {
+    if (onNavigateApplication('juscite-cases-workbench', { caseId: sourceCaseId }) === false) setError('案件入口暂不可用，请稍后重试。')
+  } : null), [sourceCaseId, onNavigateApplication])
   const runSearch = o.useCallback(async () => {
     if (!st.available || !lawApi) return
     setLoading(true); setError('')
@@ -339,7 +352,7 @@ function LawLibraryView({ lawApi }) {
   return t.jsxs('div', {
     className: 'juscite-law-library',
     children: [
-      t.jsx(LawLibraryHeader, { st, disabled, onUpdate: () => void triggerUpdate() }),
+      t.jsx(LawLibraryHeader, { st, disabled, onUpdate: () => void triggerUpdate(), sourceCaseId, onBackToCase }),
       st.available ? t.jsxs(t.Fragment, {
         children: [
           t.jsx(LawSearchFilters, { q, setQ, statusFilter, setStatusFilter, fieldCode, setFieldCode, authority, setAuthority, categories }),
@@ -348,7 +361,7 @@ function LawLibraryView({ lawApi }) {
             className: `legal-data-workspace${doc ? ' with-detail' : ''}`,
             children: [
               t.jsx(LawResultColumn, { loading, items, total, page, totalPages: Math.max(1, Math.ceil(total / pageSize)), setPage, statusFilter, hasFilters, resetFilters, activeId, openDoc, q }),
-              doc && t.jsx(LawDetailPanel, { doc, loading: docLoading, fontSize, setFontSize, detailQuery, setDetailQuery, matchIdx, matchCount, stepMatch: d => matchCount && setMatchIdx(i => (i + d + matchCount) % matchCount), detailRef, searchInputRef, fontMenuRef, onClose: () => { setDoc(null); setActiveId('') }, openDoc, lawApi }),
+              doc && t.jsx(LawDetailPanel, { doc, loading: docLoading, fontSize, setFontSize, detailQuery, setDetailQuery, matchIdx, matchCount, stepMatch: d => matchCount && setMatchIdx(i => (i + d + matchCount) % matchCount), detailRef, searchInputRef, fontMenuRef, onClose: () => { setDoc(null); setActiveId('') }, openDoc, lawApi, sourceCaseId, onBackToCase }),
             ],
           }),
         ],
