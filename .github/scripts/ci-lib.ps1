@@ -83,6 +83,15 @@ function Invoke-NodeGate([string]$Name, [string[]]$ArgList, [int]$TimeoutMin = 2
   Invoke-Gate -Name $Name -Exe 'node' -ArgList $ArgList -TimeoutMin $TimeoutMin -EnvLimit $EnvLimit -EnvVars $EnvVars | Out-Null
 }
 
+function Invoke-NodeTestFiles([string]$Name, [string[]]$Patterns, [int]$TimeoutMin = 20) {
+  $files = @($Patterns | ForEach-Object { Get-ChildItem -Path $_ -File -ErrorAction SilentlyContinue } | Sort-Object FullName -Unique | ForEach-Object { $_.FullName })
+  if ($files.Count -eq 0) {
+    Add-CiResult $Name 'FAIL' 0 ('no test files matched: ' + ($Patterns -join ', '))
+    return
+  }
+  Invoke-NodeGate $Name (@('--test') + $files) $TimeoutMin
+}
+
 # Final verdict + markdown summary. Exits 1 when any gate is FAIL.
 function Write-CiSummary([string]$Title) {
   Initialize-Ci

@@ -50,14 +50,17 @@ jobs:
           with-playwright: 'true'
           with-plugin-cache: 'true'
 
-      - name: Build plugin pool deps (MemOS dist for knowledge/UI probes)
+      - name: Build plugin pool deps and probe runtimes
         run: |
           $ErrorActionPreference = 'Stop'
           $mem = 'plugins/dsh-engine/knowledge/upstream/MemOS'
           if (Test-Path -LiteralPath (Join-Path $mem 'package-lock.json')) {
             & npm.cmd --prefix $mem ci --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log
+            if ($LASTEXITCODE -ne 0) { throw "MemOS npm ci failed: $LASTEXITCODE" }
             & node (Join-Path $mem 'node_modules/typescript/bin/tsc') -p (Join-Path $mem 'tsconfig.build.json') --sourceMap false --declarationMap false --declaration false 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log -Append
+            if ($LASTEXITCODE -ne 0) { throw "MemOS tsc failed: $LASTEXITCODE" }
             & node (Join-Path $mem 'scripts/copy-runtime-assets.cjs') 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log -Append
+            if ($LASTEXITCODE -ne 0) { throw "MemOS copy-runtime-assets failed: $LASTEXITCODE" }
           }
           $sl = 'plugins/dsh-engine/schedule-links/vendor/@deepseek-ai/dsh-util-time'
           $timeLock = Get-Content -Raw -Encoding UTF8 'packaging/scripts/schedule-time-lock.json' | ConvertFrom-Json -AsHashtable
@@ -67,10 +70,35 @@ jobs:
           $timeLock['packages'][''] | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $timeWork 'package.json')
           Copy-Item -LiteralPath 'packaging/scripts/schedule-time-lock.json' -Destination (Join-Path $timeWork 'package-lock.json') -Force
           & npm.cmd --prefix $timeWork ci --omit=dev --no-bin-links --ignore-scripts --offline --no-audit --no-fund 2>&1 | Tee-Object -FilePath ci-logs/memos-build.log -Append
+          if ($LASTEXITCODE -ne 0) { throw "sl-time offline npm ci failed: $LASTEXITCODE" }
           if (Test-Path -LiteralPath (Join-Path $sl 'node_modules')) { Remove-Item -Recurse -Force (Join-Path $sl 'node_modules') }
           New-Item -ItemType Directory -Force -Path (Join-Path $sl 'node_modules') | Out-Null
           & robocopy.exe (Join-Path $timeWork 'node_modules') (Join-Path $sl 'node_modules') /MIR /R:2 /W:2 /NFL /NDL /NP | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy sl-time node_modules failed: $LASTEXITCODE" }
+          $repo = (Get-Location).Path
+          $docsShimScope = Join-Path $repo 'plugins\dsh-engine\docs\node_modules\@deepseek-ai'
+          $docsShimLink = Join-Path $docsShimScope 'dsh-tools'
+          $docsShimTarget = Join-Path $repo 'runtime\dsh-shims\@deepseek-ai\dsh-tools'
+          New-Item -ItemType Directory -Force -Path $docsShimScope | Out-Null
+          if (-not (Test-Path -LiteralPath $docsShimLink)) {
+            New-Item -ItemType Junction -Path $docsShimLink -Target $docsShimTarget | Out-Null
+          }
+          $interviewRes = Join-Path $env:RUNNER_TEMP 'juscite-interview-res'
+          New-Item -ItemType Directory -Force -Path $interviewRes | Out-Null
+          $interviewResJs = $interviewRes.Replace('\', '/')
+          & node --input-type=module -e "import {stageInterviewRuntime} from './packaging/scripts/stage-interview-runtime.mjs';stageInterviewRuntime(process.argv[1])" $interviewResJs 2>&1 | Tee-Object -FilePath ci-logs/interview-stage.log
+          if ($LASTEXITCODE -ne 0) { throw "stageInterviewRuntime failed: $LASTEXITCODE" }
+          $interviewDir = Join-Path $interviewRes 'interview-runtime'
+          "JUSCITE_INTERVIEW_RUNTIME=$interviewDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $global:LASTEXITCODE = 0
+
+      - name: Unit and plugin test suites
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          Invoke-NodeGate 'shell-source vitest run' @('shell-source/node_modules/vitest/vitest.mjs', 'run', '--root', 'shell-source') 20
+          Invoke-NodeTestFiles 'runtime native tests' @('runtime/tests/*.test.*') 15
+          Invoke-NodeTestFiles 'docs & legal plugin tests' @('plugins/dsh-engine/docs/test/*.test.js', 'plugins/dsh-engine/legal/test/*.test.js') 15
           $global:LASTEXITCODE = 0
 
       - name: Core and Windows-native probes
@@ -102,6 +130,30 @@ jobs:
           Invoke-NodeGate 'gates-five (b9=skip)' @('tools/gates-five.mjs') 30
           Invoke-NodeGate 'b9-consistency FULL (as-is)' @('probes/probe-b9-consistency.mjs') 15 'ENOENT[^\r\n]*docs[\\/]internal'
           Invoke-NodeGate 'probe-b0r7-smoke (Electron shell smoke)' @('probes/probe-b0r7-smoke.mjs') 20
+          $global:LASTEXITCODE = 0
+
+      - name: Bucket 2 and Bucket 3 regression probes
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          Invoke-NodeGate 'probe-213-dev-plugin-pool (#213)' @('probes/probe-213-dev-plugin-pool.mjs') 10
+          Invoke-NodeGate 'probe-54-workspace-ipc-family (#205)' @('probes/probe-54-workspace-ipc-family.mjs') 15
+          Invoke-NodeGate 'absorb P01-W60 (#188)' @('probes/absorb-run.mjs', 'P01', 'P01-W60') 20
+          Invoke-NodeGate 'absorb P01-W207 (#207)' @('probes/absorb-run.mjs', 'P01', 'P01-W207') 20
+          Invoke-NodeGate 'absorb P03-W52 (#222)' @('probes/absorb-run.mjs', 'P03', 'P03-W52') 20
+          $p06Passed = 0
+          $p06Sw = [Diagnostics.Stopwatch]::StartNew()
+          1..5 | ForEach-Object {
+            if (Invoke-Gate -Name "absorb P06-W09 (#187) iter $_/5" -Exe 'node' -ArgList @('probes/absorb-run.mjs', 'P06', 'P06-W09') -TimeoutMin 20) {
+              $p06Passed += 1
+            }
+          }
+          $p06Sw.Stop()
+          Add-CiResult 'absorb P06-W09 (#187) 5/5 consecutive' $(if ($p06Passed -eq 5) { 'PASS' } else { 'FAIL' }) $p06Sw.Elapsed.TotalSeconds "$p06Passed/5 PASS"
+          foreach ($s in @('P07-W201', 'P07-W209', 'P07-W226', 'P10-W206', 'P11-W202', 'P11-W204', 'P11-W205', 'P11-W208', 'P13-W194', 'P13-W211', 'P13-W214', 'P13-W231')) {
+            Invoke-NodeGate "absorb $s" @('probes/absorb-run.mjs', $s.Split('-')[0], $s) 20
+          }
+          $global:LASTEXITCODE = 0
 
       - name: Electron UI probes (Playwright over CDP)
         run: |
