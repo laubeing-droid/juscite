@@ -5,6 +5,7 @@
  */
 import { randomBytes, createHash } from 'node:crypto'
 import { statSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -17,6 +18,29 @@ export const VOICE_PREFIX = '/api/juscite-workspace/voice/'
 const VOICE_DIR = dirname(fileURLToPath(new URL('./voice/tts-worker.py', import.meta.url)))
 const MODELS_DIR = join(VOICE_DIR, 'models')
 const PIPER_VOICE_FILE = 'zh_CN-huayan-medium.onnx'
+const NO_MODEL = '请先在运行时数据目录的 voice/models 中安装中文朗读模型及配套配置。缺失或校验不符时无法朗读，不会自动联网。'
+
+// The optional model lives outside the installation so an upgrade preserves it.
+// Keep the source-tree location for existing offline development fixtures.
+async function piperModels(state) {
+  for (const dir of [state.userModels, MODELS_DIR]) {
+    const file = join(dir, PIPER_VOICE_FILE)
+    try {
+      const stat = statSync(file, { throwIfNoEntry: false })
+      if (!stat?.isFile() || stat.size !== 63201294) continue
+      if (!readFileSync(file + '.json').equals(readFileSync(join(MODELS_DIR, PIPER_VOICE_FILE + '.json')))) continue
+      const key = [file, stat.ino, stat.mtimeMs, stat.ctimeMs].join(':')
+      if (key !== state.modelKey) {
+        const digest = createHash('sha256')
+        for await (const chunk of createReadStream(file)) digest.update(chunk)
+        if (digest.digest('hex') !== '9929917bf8cabb26fd528ea44d3a6699c11e87317a14765312420be230be0f3d') continue
+        state.modelKey = key
+      }
+      return dir
+    } catch { /* A missing or unreadable local model cannot be used. */ }
+  }
+}
+
 const MAX_DICTATION_BYTES = 16 * 1024 * 1024
 const MAX_TTS_CHARS = 20000
 
@@ -89,6 +113,8 @@ async function startTtsJob(state, { text } = {}) {
   if (typeof text !== 'string' || text.trim() === '') fail('voice_text_required', '请提供需要朗读的文本')
   if (text.length > MAX_TTS_CHARS) fail('voice_text_too_long', `朗读文本超过 ${MAX_TTS_CHARS} 字上限`)
   if ([...state.synthJobs.values()].some(job => job.status === 'running')) fail('voice_tts_busy', '已有一段朗读在合成；请先停止或等待完成', 409)
+  const models = await piperModels(state)
+  if (!models) fail('voice_tts_unavailable', NO_MODEL, 503)
   const piper = await probePiperOnce(state)
   if (!piper.available) fail('voice_tts_unavailable', piper.message || '本机 Piper 引擎未就绪', 503)
   const env = resolveVideoEnvironment(state.video)
@@ -120,7 +146,7 @@ async function startTtsJob(state, { text } = {}) {
       } else finish({ status: 'failed', error: value.error || '本机朗读未完成', chunkCount: value.chunk_count, partialFiles: (value.file_paths || []).map(p => ({ name: p.split(/[\\/]/).at(-1), path: p })) })
     })
     child.once('error', error => finish({ status: signal.aborted ? 'cancelled' : 'failed', error: error.message }))
-    child.stdin.end(JSON.stringify({ action: 'synthesize', text, output_path: output, tts_config: { piper: { voice: join(MODELS_DIR, PIPER_VOICE_FILE), voices_dir: MODELS_DIR, use_cuda: false }, output_dir: outDir } }))
+    child.stdin.end(JSON.stringify({ action: 'synthesize', text, output_path: output, tts_config: { piper: { voice: join(models, PIPER_VOICE_FILE), voices_dir: models, use_cuda: false }, output_dir: outDir } }))
   })
   return { ok: true, id, status: job.status }
 }
@@ -129,14 +155,14 @@ export function createVoiceService({ dataDir, video = {} } = {}) {
   if (!isAbsolute(dataDir || '')) fail('voice_storage_unavailable', '语音存储目录尚未配置', 503)
   const root = join(dataDir, 'voice'), dictationDir = join(root, 'dictation'), ttsDir = join(root, 'tts')
   mkdirSync(dictationDir, { recursive: true }); mkdirSync(ttsDir, { recursive: true })
-  const state = { video, dictationDir, ttsDir, dictations: new Map(), synthJobs: new Map(), closed: false, piperProbe: null }
+  const state = { userModels: join(root, 'models'), video, dictationDir, ttsDir, dictations: new Map(), synthJobs: new Map(), closed: false, piperProbe: null }
   const getJob = (map, id, msg) => { const j = map.get(String(id || '')); if (!j) fail('voice_job_not_found', msg, 404); return j }
   return {
     async environment() {
       const env = resolveVideoEnvironment(video)
-      const modelPresent = existsSync(join(MODELS_DIR, PIPER_VOICE_FILE)) && existsSync(join(MODELS_DIR, PIPER_VOICE_FILE + '.json'))
-      const piper = modelPresent ? await probePiperOnce(state) : { available: false, message: '本机 Piper 中文模型（zh_CN-huayan-medium）缺失；模型随安装包分发，不在首次朗读时下载。' }
-      return { ok: true, asr: { ...env.asr, revision: revision(env) }, tts: { status: piper.available ? 'available' : 'unavailable', provider: 'piper-local', voice: 'zh_CN-huayan-medium', modelPresent, message: piper.available ? '本机 Piper 朗读；模型为随包 zh_CN-huayan-medium 绝对路径，不联网下载。' : piper.message } }
+      const modelPresent = Boolean(await piperModels(state))
+      const piper = modelPresent ? await probePiperOnce(state) : { available: false, message: NO_MODEL }
+      return { ok: true, asr: { ...env.asr, revision: revision(env) }, tts: { status: piper.available ? 'available' : 'unavailable', provider: 'piper-local', voice: 'zh_CN-huayan-medium', modelPresent, message: piper.available ? '本机 Piper 朗读；使用已核验的中文模型，不联网下载。' : piper.message } }
     },
     startDictation: opts => startDictationJob(state, opts),
     dictationStatus: id => ({ ok: true, job: dto(getJob(state.dictations, id, '找不到该口述转写；可能已被停止或服务重启')) }),

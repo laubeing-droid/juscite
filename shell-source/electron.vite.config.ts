@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -35,6 +35,8 @@ function docsEditorAssetsPlugin() {
   const copy = (root: string): void => {
     if (!existsSync(source)) throw new Error('DOCX editor vendor assets are missing: ' + source)
     mkdirSync(root, { recursive: true })
+    // This ignored directory belongs to the build. Copying over it leaves deleted editor assets live.
+    rmSync(root, { recursive: true, force: true })
     cpSync(source, root, { recursive: true, force: true })
   }
   return {

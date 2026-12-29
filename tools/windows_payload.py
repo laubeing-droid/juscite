@@ -1,0 +1,92 @@
+"""Independent Windows build receipts. Never overwrite the release manifest."""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from delivery_audit import ROOT, POOL, audit, inventory
+
+
+def digest(file):
+    with file.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def snapshot(root, output):
+    """Hash the entire payload, including assets outside the legacy verifier."""
+    def abort(error):
+        raise error
+
+    with output.open("x", encoding="utf-8", newline="\n") as out:
+        for base, dirs, files in os.walk(root, onerror=abort):
+            dirs.sort()
+            for name in dirs + sorted(files):
+                path = Path(base) / name
+                if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                    raise ValueError("Unexpected link: " + str(path))
+                if path.is_file():
+                    print(digest(path), path.relative_to(root).as_posix(), sep="  ", file=out)
+    return inventory(output)
+
+
+def binding():
+    lock = Path("tools/stack-lock.json")
+    spec = json.loads(lock.read_text(encoding="utf-8"))
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    source = subprocess.check_output(["git", "show", "HEAD:tools/stack-lock.json"])
+    if json.loads(source) != spec:
+        raise ValueError("Working stack differs from checkout")
+    if sha != os.environ["GITHUB_SHA"]:
+        raise ValueError("Source revision mismatch")
+    return dict(sha=sha, run=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                version=spec["product"]["deliveredPackage"], platform="win32-x64", stack=hashlib.sha256(source).hexdigest())
+
+
+def capture(root, dest):
+    meta = binding()
+    dest.mkdir(parents=True, exist_ok=False)
+    files = snapshot(root, dest / "payload.txt")
+    required = ["Juscite.exe", "resources/app.asar", "resources/node-runtime/node.exe",
+                ROOT + "boot/serve-entry.js", ROOT + "dist/cli/serve-entry.js", POOL + "plugins.json"]
+    registry = Path("plugins/dsh-engine/plugins.json")
+    if files.get(POOL + "plugins.json") != digest(registry):
+        raise ValueError("Plugin registry differs from source")
+    for plugin in json.loads(registry.read_text(encoding="utf-8"))["plugins"]:
+        required.append(POOL + plugin["source"] + "/package.json")
+    for path in required:
+        if path not in files or not (root / path).stat().st_size:
+            raise ValueError("Missing required payload: " + path)
+    if any(p.startswith(POOL + "workspace/voice/models/") and ".onnx" in p
+           and not p.endswith(".onnx.json") for p in files):
+        raise ValueError("Local voice model leaked into the payload")
+    meta.update(job=os.environ["GITHUB_JOB"], count=len(files), inventory=digest(dest / "payload.txt"))
+    print(json.dumps(meta))
+    (dest / "receipt.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+
+def compare(reference, candidate, report):
+    for folder, job in [(reference, "reference"), (candidate, "package")]:
+        meta = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+        manifest = folder / "payload.txt"
+        if meta != dict(**binding(), job=job, inventory=digest(manifest), count=len(inventory(manifest))):
+            raise ValueError("Invalid build identity: " + job)
+    counts = audit(reference / "payload.txt", candidate / "payload.txt", report)
+    print("::notice::Independent payload comparison " + json.dumps(counts))
+    for line in report.read_text(encoding="utf-8").splitlines()[1:11]:
+        print("::error::" + line.replace("%", "%25").split("\t", 2)[1])
+    if any(counts[k] for k in ("missing", "mismatched", "unexpected")):
+        raise ValueError(f"Independent builds differ: {counts}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    cmd = parser.add_subparsers(required=True)
+    for fn, args in [(capture, ["root", "dest"]), (compare, ["reference", "candidate", "report"])]:
+        sub = cmd.add_parser(fn.__name__)
+        sub.set_defaults(fn=fn)
+        for arg in args:
+            sub.add_argument(arg, type=Path)
+    options = vars(parser.parse_args())
+    options.pop("fn")(**options)

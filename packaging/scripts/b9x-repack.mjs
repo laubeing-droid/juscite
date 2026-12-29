@@ -5,7 +5,7 @@
  * staging/runtime dist 逐文件字节全等）→ 原位刷新 app-dir/resources/app.asar +
  * unpacked 全树镜像。非批次分发门禁脚本（NSIS/zip 重出走 electron-builder）。
  */
-import { asarCli, stagePlugins, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
+import { asarCli, stagePlugins, verifyEditorAssets, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
 import { stageShellDeps, buildUnpackGlob, verifyAsarShellDeps } from './stage-shell-deps.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -77,7 +77,9 @@ const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
 execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mjs'), '--package-root', join(ASAR_SRC, 'juscite')],
   { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
 const pluginStage = join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine');
-const plugins = await stagePlugins({ pluginsRoot: p('plugins', 'dsh-engine'), outDir: pluginStage, stageSandbox });
+const editorSource = p('plugins', 'dsh-engine', 'docs', 'client', 'vendor');
+const editorPath = 'out/renderer/dsh/docs';
+const plugins = await stagePlugins({ pluginsRoot: p('plugins', 'dsh-engine'), outDir: pluginStage, stageSandbox, rendererDocs: join(ASAR_SRC, editorPath) });
 verifyPluginDependencies(pluginStage);
 console.log('[stage-plugins]', JSON.stringify(plugins));
 // Native video/PDF dependencies are separate from the plugin mirror and Office site-packages.
@@ -112,6 +114,7 @@ rmSync(OUT_UNPACKED, { recursive: true, force: true });
 sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', unpackGlob]);
 verifyAsarShellDeps(OUT_ASAR, shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(OUT_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
+verifyEditorAssets(editorSource, join(OUT_UNPACKED, editorPath));
 
 const stagedDist = listFiles(join(ASAR_SRC, 'juscite', 'dist'));
 const unpackedDist = listFiles(join(OUT_UNPACKED, 'juscite', 'dist'));
@@ -146,6 +149,7 @@ try {
 
 verifyAsarShellDeps(join(APP_RES, 'app.asar'), shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(APP_RES, 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine'));
+verifyEditorAssets(editorSource, join(APP_RES, 'app.asar.unpacked', editorPath));
 
 // #93 落点4：托盘 icon 落位（组管线一处 copy 黑白主标）。trayIconPath() 三候选中
 // 打包态可满足的是候选2字面路径 <resources>/app.asar.unpacked/resources/icon.png

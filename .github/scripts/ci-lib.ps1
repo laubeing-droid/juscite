@@ -68,6 +68,11 @@ function Invoke-Gate {
   ("### {0}: {1} {2}`n{3}" -f $Name, $Exe, ($ArgList -join ' '), $text) | Set-Content -Encoding UTF8 -LiteralPath $logF
   $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() })
   $tail = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
+  if ($exit -ne 0 -and $Name -match '^installed |^gate.ps1|^verify.ps1 baseline|^full candidate') {
+    $summary = ($lines | Where-Object { $_ -match 'FAIL|Error:|AssertionError|Exception' } | Select-Object -Last 2) -join ' '
+    $summary = ($summary -replace '%','%25' -replace '[\r\n]',' ')
+    Write-Host ("::error::{0} {1}" -f $Name, $summary.Substring(0, [Math]::Min(480,$summary.Length)))
+  }
   if ($timedOut) { Add-CiResult $Name 'FAIL' $sw.Elapsed.TotalSeconds "timeout after ${TimeoutMin}min"; return $false }
   if ($exit -eq 0) { Add-CiResult $Name 'PASS' $sw.Elapsed.TotalSeconds $tail; return $true }
   if ($EnvLimit -and ($text -match $EnvLimit)) {

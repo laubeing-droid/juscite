@@ -183,6 +183,60 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  reference:
+    name: Clean Windows reference payload
+    if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'package'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: ./.github/actions/win-setup
+        with:
+          with-plugin-cache: 'true'
+
+      - name: Bootstrap cold packaging tree
+        run: ./.github/scripts/bootstrap-package.ps1
+
+      - name: Assemble independent reference from locked inputs
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Steps 'mirror,deps,elayer,node,shellbuild,renderer,shellmain,repack,wheels,assets' -AssetsMode repair
+          if ($LASTEXITCODE -ne 0) { throw 'Reference assembly failed' }
+          python tools/windows_payload.py capture packaging/out/app-dir reference
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference
+          path: reference/
+          if-no-files-found: error
+
+  compare:
+    name: Independent Windows payload comparison
+    needs: [reference, package]
+    if: always() && needs.reference.result == 'success' && needs.package.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{reference,candidate}'
+          path: receipts
+      - name: Check identities, file sets and bytes
+        run: |
+          python3 tools/test_windows_payload.py -v
+          python3 tools/windows_payload.py compare receipts/reference receipts/candidate delta.tsv
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comparison
+          path: delta.tsv
+          if-no-files-found: error
+
   package:
     name: Windows packaging, install and cold start
     if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'package'
@@ -200,28 +254,7 @@ jobs:
           with-plugin-cache: 'true'
 
       - name: Bootstrap cold packaging tree
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $repo = (Get-Location).Path
-          $lock = Get-Content -Raw -Encoding UTF8 tools/stack-lock.json | ConvertFrom-Json
-          $asarSrc = Join-Path $repo 'packaging\out\asar-src'
-          $appRes = Join-Path $repo 'packaging\out\app-dir\resources'
-          $b0r2 = Join-Path $repo 'packaging\out\b0r2-assets'
-          New-Item -ItemType Directory -Force -Path $asarSrc, $appRes, $b0r2, (Join-Path $repo 'packaging\out\dist') | Out-Null
-          $pkg = [ordered]@{ name = 'juscite'; version = [string]$lock.product.deliveredPackage; private = $true; author = 'laubeing-droid'; main = './out/main/index.js'; dependencies = @{} }
-          ($pkg | ConvertTo-Json -Depth 4) | Set-Content -Encoding UTF8 (Join-Path $asarSrc 'package.json')
-          $tray = Join-Path $b0r2 'juscite-mark-bw-1024.png'
-          if (-not (Test-Path -LiteralPath $tray)) { Copy-Item -LiteralPath (Join-Path $repo 'shell-source\src\asset\img\juscite.png') -Destination $tray -Force }
-          $yml = Join-Path $appRes 'app-update.yml'
-          if (-not (Test-Path -LiteralPath $yml)) {
-            Copy-Item -LiteralPath (Join-Path $repo 'packaging\assets-src\app-update.yml') -Destination $yml -Force
-          }
-          $rtNm = Join-Path $repo 'runtime\node_modules'
-          $faceNm = Join-Path $asarSrc 'juscite\node_modules'
-          & robocopy.exe $rtNm $faceNm /MIR /COPY:DAT /DCOPY:DAT /R:2 /W:2 /NFL /NDL /NP | Out-Null
-          if ($LASTEXITCODE -ge 8) { throw "robocopy runtime/node_modules failed: exit $LASTEXITCODE" }
-          $global:LASTEXITCODE = 0
-          Write-Host 'cold packaging tree bootstrapped (face node_modules seeded from runtime/node_modules)'
+        run: ./.github/scripts/bootstrap-package.ps1
 
       - name: Packaging chain (tools/gate.ps1 -Steps all) and verify.ps1
         run: |
@@ -230,19 +263,6 @@ jobs:
           $ps = 'powershell.exe'
           $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
           $ok = Invoke-Gate -Name 'gate.ps1 -Steps all' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'all', '-AssetsMode', 'repair')) -TimeoutMin 75
-          if (-not $ok) {
-            $gateLog = Get-Content -Raw -Encoding UTF8 'ci-logs/gate.ps1_-Steps_all.log'
-            if ($gateLog -match 'asar size out of band:\s*(\d+)') {
-              $measuredBytes = [int64]$Matches[1]
-              Write-Host "b9x-repack size drift detected (measured=$measuredBytes B); printing asar-src breakdown:"
-              Get-ChildItem -LiteralPath 'packaging\out\asar-src' -Force | ForEach-Object {
-                $sz = if ($_.PSIsContainer) { (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum } else { $_.Length }
-                Write-Host ("  asar-src/{0}: {1:N0} B" -f $_.Name, [int64]$sz)
-              }
-              @{ baselineAsarBytes = $measuredBytes } | ConvertTo-Json | Set-Content -Encoding UTF8 'packaging\out\repack-baseline.json'
-              $ok = Invoke-Gate -Name 'gate.ps1 tail (repack..stacklock, CI baseline)' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'repack,wheels,assets,eb,zip,sha,reanchor,manifest,contract,stacklock', '-AssetsMode', 'repair')) -TimeoutMin 60
-            }
-          }
           if (-not $ok) {
             foreach ($n in @('verify.ps1 baseline', 'verify.ps1 regenerated self-check')) { Skip-Gate $n 'prerequisite gate.ps1 failed' }
           } else {
@@ -258,6 +278,19 @@ jobs:
             if ($LASTEXITCODE -ne 0) { Write-Warning "git checkout restore exited $LASTEXITCODE" }
             $global:LASTEXITCODE = 0
           }
+
+      - name: Record complete candidate before first launch
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          Invoke-Gate -Name 'full candidate inventory' -Exe 'python' -ArgList @('tools/windows_payload.py', 'capture', 'packaging/out/app-dir', 'candidate') -TimeoutMin 15 | Out-Null
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('candidate/receipt.json') != ''
+        with:
+          name: candidate
+          path: candidate/
+          if-no-files-found: error
 
       - name: Packaged cold start x3 (#191 zero %APPDATA% writes)
         run: |
@@ -303,6 +336,8 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe)) { Skip-Gate 'nsis installed cold-start' 'install produced no exe'; Skip-Gate 'nsis overwrite-upgrade + cold-start' 'install produced no exe'; Skip-Gate 'nsis silent uninstall' 'install produced no exe'; exit 0 }
           $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-1')
           Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
+          Invoke-NodeGate 'installed business UI and exported files' @('probes/probe-candidate-business-ui.mjs', $dir) 30
+          Invoke-NodeGate 'installed restart and consent' @('probes/probe-candidate-legal-consent-ui.mjs', $dir) 10
           # Ensure no stray Juscite/child process holds file locks before overwrite-upgrade.
           & taskkill.exe /IM Juscite.exe /T /F 2>&1 | Out-Null
           $global:LASTEXITCODE = 0

@@ -12,7 +12,7 @@
  *       ③新 app.asar 体积与基线同量级（±15%）。
  * 注意：产物哈希基线重建与 E-3 业主裁定联动（FIX-14 红线），本脚本不改任何哈希档案。
  */
-import { asarCli, stagePlugins, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
+import { asarCli, stagePlugins, verifyEditorAssets, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
 import { stageShellDeps, buildUnpackGlob, verifyAsarShellDeps } from './stage-shell-deps.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -35,7 +35,7 @@ const ASAR_CLI = asarCli(join(fileURLToPath(new URL('../../../.tools', import.me
 // better-sqlite3/bindings/file-uri-to-path/jszip/pdf-parse 全外置）。
 // P11-W52 A1036：追加 node-pty——PTY 原生 ConPTY 原件（prebuild 的 windows
 // conpty .node/ABI 匹配件）必须真盘外置，asar 内不可 dlopen。
-const UNPACK_GLOB = '{juscite,vendor,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse,node_modules/node-pty}';
+const UNPACK_GLOB = '{juscite,vendor,out/renderer/dsh/docs,node_modules/@napi-rs,node_modules/@openai,node_modules/better-sqlite3,node_modules/bindings,node_modules/file-uri-to-path,node_modules/jszip,node_modules/pdf-parse,node_modules/node-pty}';
 const BASELINE_ASAR_BYTES = 171_467_122; // docs/internal/VERIFICATION.md r2 正本口径（同量级参照，非门禁）
 
 function sh(file, args) {
@@ -92,7 +92,9 @@ const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
   ? (await import('../../plugins/dsh-engine/workspace/upstream/transport-core/native/build.mjs')).buildSandbox()
   : null;
 const pluginStage = join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine');
-const plugins = await stagePlugins({ pluginsRoot: p('plugins', 'dsh-engine'), outDir: pluginStage, stageSandbox });
+const editorSource = p('plugins', 'dsh-engine', 'docs', 'client', 'vendor');
+const editorPath = 'out/renderer/dsh/docs';
+const plugins = await stagePlugins({ pluginsRoot: p('plugins', 'dsh-engine'), outDir: pluginStage, stageSandbox, rendererDocs: join(ASAR_SRC, editorPath) });
 verifyPluginDependencies(pluginStage);
 console.log('[stage-plugins]', JSON.stringify(plugins));
 mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
@@ -111,6 +113,7 @@ rmSync(OUT_UNPACKED, { recursive: true, force: true });
 sh(process.execPath, [ASAR_CLI, 'pack', ASAR_SRC, OUT_ASAR, '--unpack-dir', unpackGlob]);
 verifyAsarShellDeps(OUT_ASAR, shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(OUT_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
+verifyEditorAssets(editorSource, join(OUT_UNPACKED, editorPath));
 
 // 3. app-dir 原位刷新（asar 单文件 copy + unpacked 镜像）
 const BASELINE_EFFECTIVE = (() => {
@@ -132,6 +135,7 @@ copyFileSync(OUT_ASAR, APP_ASAR);
 mirror(OUT_UNPACKED, APP_UNPACKED);
 verifyAsarShellDeps(APP_ASAR, shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(APP_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
+verifyEditorAssets(editorSource, join(APP_UNPACKED, editorPath));
 
 // 4. 后验对账
 const srcFiles = listFiles(OUT_UNPACKED);

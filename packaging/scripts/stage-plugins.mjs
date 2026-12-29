@@ -117,6 +117,26 @@ function targets(value){
   if(typeof value==='string')return [value.replace(/^\.\//,'')]
   return Object.values(value||{}).flatMap(targets)
 }
+// These subtrees have one owner, the renderer. Refuse a stale, incomplete or
+// modified renderer copy before omitting the plugin copy, and after unpack.
+const editorRoots = ['onlyoffice', 'docxodus', 'office-pdf']
+const rendererOnly = rel => editorRoots.some(name => rel === 'client/vendor/' + name)
+export function verifyEditorAssets(source, served) {
+  const pending = new Set()
+  for (const dir of editorRoots) regular(join(source, dir))
+  walk(source, rel => {
+    const file = join(served, rel)
+    if (!existsSync(file) || !regular(file).isFile() || !readFileSync(join(source, rel)).equals(readFileSync(file)))
+      fail('editor_mismatch', rel)
+    pending.add(rel)
+  })
+  walk(served, rel => { if (!pending.delete(rel)) fail('editor_extra', rel) })
+  if (pending.size) fail('editor_missing', pending.values().next().value)
+}
+
+// Voice models are downloaded separately (de97f38e). Local inference caches
+// and interrupted downloads must never enter the release through voice/**.
+const localVoice = rel => /^voice\/models\/[^/]+\.onnx(?:\.part(?:\..*)?)?$/i.test(rel)
 async function pack(name,src,dst,scratch){
   regular(src);regular(join(src,'package.json'))
   const pkg=read(join(src,'package.json'))
@@ -134,6 +154,8 @@ async function pack(name,src,dst,scratch){
     copy(join(src,rel),join(input,rel))
     selected.add(rel)
   },'',rel=>{
+    if(name==='docs' && rendererOnly(rel))return true
+    if(name==='workspace' && localVoice(rel))return true
     if(rel==='node_modules' || (ks && rel==='ks/node_modules') || (mem && rel==='upstream/MemOS/node_modules') || (name==='schedule-links' && rel==='vendor/@deepseek-ai/dsh-util-time/node_modules')){
       if(existsSync(join(src,rel,'.cache')))fail('private_file',name+'/'+rel+'/.cache')
       return true
@@ -143,7 +165,7 @@ async function pack(name,src,dst,scratch){
     return excluded(rel)
   })
   for(const path of list){
-    if(excluded(path)||(path==='vendor/native' && name==='workspace'))continue
+    if(excluded(path)||(name==='docs' && rendererOnly(path))||(path==='vendor/native' && name==='workspace'))continue
     if(!selected.has(path) && !Array.from(selected).some(f=>f.startsWith(path+'/')))fail('missing',name+'/'+path)
   }
   for(const path of exports)if(!selected.has(path))fail('missing',name+'/'+path)
@@ -209,7 +231,7 @@ export function verifyPluginStage(staged,other){
   }
   if(actual.size!==expected.size)fail('extra',Array.from(actual.keys()).find(k=>!expected.has(k)))
 }
-export async function stagePlugins({pluginsRoot,outDir,stageSandbox}){
+export async function stagePlugins({pluginsRoot,outDir,stageSandbox,rendererDocs}){
   pluginsRoot=resolve(pluginsRoot);outDir=resolve(outDir)
   const sibling=dirname(outDir)
   const nested=(a,b)=>{const r=relative(a,b);return r===''||(!r.startsWith('..'+sep)&&r!=='..'&&!/^[a-z]:/i.test(r))}
@@ -236,16 +258,9 @@ export async function stagePlugins({pluginsRoot,outDir,stageSandbox}){
     copy(manifest,join(fresh,'plugins.json'))
     for(const plugin of names){
       const dst=join(fresh,plugin)
+      if(plugin==='docs')verifyEditorAssets(join(pluginsRoot,'docs/client/vendor'),rendererDocs)
       await pack(plugin,join(pluginsRoot,plugin),dst,scratch)
       if(plugin==='workspace')stageSandbox?.(join(dst,'vendor/native'))
-      if(plugin==='docs'){
-        // Static editor vendor bundles are copied into out/renderer/dsh/docs at build time;
-        // omit the duplicate ~287 MB copy from the plugin stage to keep the NSIS payload lean.
-        for(const sub of ['onlyoffice','docxodus','office-pdf']){
-          const dup=join(dst,'client','vendor',sub)
-          if(existsSync(dup))rmSync(dup,{recursive:true,force:true})
-        }
-      }
       const entries=inventory(dst)
       result.push({plugin,files:entries.size,bytes:Array.from(entries.values()).reduce((a,b)=>a+b,0)})
     }
