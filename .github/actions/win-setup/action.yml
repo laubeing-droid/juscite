@@ -2,6 +2,10 @@ name: win-setup
 description: Pinned Node, LFS check, dependency install, Electron donor, UI fonts, packaging tools, and base builds for the Windows gate jobs.
 
 inputs:
+  shell-built-by-gate:
+    description: gate.ps1 runs shellbuild and renderer in this job
+    required: false
+    default: 'false'
   with-playwright:
     description: Install Playwright browsers for the UI probes
     required: false
@@ -169,8 +173,13 @@ runs:
         & npm.cmd --prefix runtime run build 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log
         & node runtime/node_modules/typescript/bin/tsc --noEmit -p runtime/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-runtime.log -Append
         & node shell-source/node_modules/typescript/bin/tsc --noEmit -p shell-source/tsconfig.json 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log
-        & npm.cmd --prefix shell-source run build 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log -Append
-        & npm.cmd --prefix shell-source run build:renderer 2>&1 | Tee-Object -FilePath ci-logs/build-renderer.log
+        if ('${{ inputs.shell-built-by-gate }}' -eq 'true') {
+          & npm.cmd --prefix shell-source run clean
+        } else {
+          & npm.cmd --prefix shell-source run typecheck 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log -Append
+          & npm.cmd --prefix shell-source run build 2>&1 | Tee-Object -FilePath ci-logs/build-shell.log -Append
+          & npm.cmd --prefix shell-source run build:renderer 2>&1 | Tee-Object -FilePath ci-logs/build-renderer.log
+        }
 
     - name: Warm npm cache for offline plugin staging
       if: inputs.with-plugin-cache == 'true'

@@ -1,9 +1,12 @@
+import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from delivery_audit import audit, inventory
-from windows_payload import installed, snapshot
+from windows_payload import check_zip, digest, installed, snapshot, validate
 
 
 class PayloadTest(unittest.TestCase):
@@ -44,6 +47,42 @@ class PayloadTest(unittest.TestCase):
     def test_moved(self):
         self.file.rename(self.root / "new.js")
         self.check_difference(missing=1, unexpected=1)
+
+    def test_reference_identity(self):
+        manifest = self.directory / "payload.txt"
+        self.expected.rename(manifest)
+        receipt = self.directory / "receipt.json"
+        identity = dict(sha="a"*40, run="123", attempt="1", version="0.9.0", platform="win32-x64", stack="d"*64)
+        meta = dict(**identity, job="reference", inventory=digest(manifest), count=2)
+        with patch("windows_payload.binding", return_value=identity):
+            receipt.write_text(json.dumps(meta))
+            self.assertEqual(validate(self.directory), inventory(manifest))
+            for key in meta:
+                with self.subTest(key=key):
+                    receipt.write_text(json.dumps({**meta, key: "other"}))
+                    with self.assertRaisesRegex(ValueError, "identity"):
+                        validate(self.directory)
+            receipt.write_text(json.dumps(meta))
+            manifest.write_text(manifest.read_text().replace("keep.js", "other.js"))
+            with self.assertRaisesRegex(ValueError, "identity"):
+                validate(self.directory)
+
+    def test_zip(self):
+        def package(items):
+            path = self.directory / "product.zip"
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+                for name, data in items.items():
+                    out.writestr(name, data)
+            check_zip(path, inventory(self.expected))
+
+        files = {"合同.js": b"original", "keep.js": b"keep"}
+        package(files)
+        with self.assertRaisesRegex(ValueError, "ZIP missing"):
+            package({"合同.js": b"original"})
+        with self.assertRaisesRegex(ValueError, "Unexpected ZIP"):
+            package({**files, "extra": b"extra"})
+        with self.assertRaisesRegex(ValueError, "ZIP content mismatch"):
+            package({**files, "合同.js": b"tampered"})
 
     def test_installed(self):
         self.expected.rename(self.directory / "payload.txt")

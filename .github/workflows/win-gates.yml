@@ -29,7 +29,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: win-gates-${{ github.ref }}-${{ inputs.tier || 'push' }}
+  # Starting a different manual candidate must not cancel the earlier audit.
+  group: win-gates-${{ github.ref }}-${{ inputs.tier || 'push' }}-${{ inputs.tier && github.sha || 'latest' }}
   cancel-in-progress: true
 
 jobs:
@@ -198,6 +199,7 @@ jobs:
       - uses: ./.github/actions/win-setup
         with:
           with-plugin-cache: 'true'
+          shell-built-by-gate: 'true'
 
       - name: Bootstrap cold packaging tree
         run: ./.github/scripts/bootstrap-package.ps1
@@ -252,6 +254,7 @@ jobs:
       - uses: ./.github/actions/win-setup
         with:
           with-plugin-cache: 'true'
+          shell-built-by-gate: 'true'
 
       - name: Bootstrap cold packaging tree
         run: ./.github/scripts/bootstrap-package.ps1
@@ -273,26 +276,49 @@ jobs:
             New-Item -ItemType Directory -Force -Path ci-logs/regenerated | Out-Null
             Copy-Item -LiteralPath $hashFile -Destination ci-logs/regenerated/integrity-hashes.regenerated.txt -Force
             Invoke-Gate -Name 'verify.ps1 regenerated self-check' -Exe $ps -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
-            # Never commit regenerated hashes or re-anchored artifact digests: restore tracked files.
-            & git checkout -- tools/integrity-hashes.txt tools/verify.ps1
+            # Restore the legacy manifest immediately. Hold the distribution hashes
+            # only until the independent candidate check finishes.
+            & git checkout -- tools/integrity-hashes.txt
             if ($LASTEXITCODE -ne 0) { Write-Warning "git checkout restore exited $LASTEXITCODE" }
             $global:LASTEXITCODE = 0
           }
 
+      - name: Retrieve the independent Windows reference
+        uses: actions/download-artifact@v4
+        with:
+          name: reference
+          path: reference/
+
+      - name: Verify the complete app and the decompressed ZIP against the reference
+        if: "!cancelled()"
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          try {
+            Invoke-Gate -Name 'verify.ps1 independent Windows reference' -Exe 'pwsh' -ArgList @('-NoProfile','-File','tools/verify.ps1','-CandidateReference','reference') -TimeoutMin 25 | Out-Null
+            Invoke-Gate -Name 'ZIP independent Windows reference' -Exe 'python' -ArgList @('tools/windows_payload.py','archive','reference','packaging/out/dist') -TimeoutMin 15 | Out-Null
+          } finally {
+            & git checkout -- tools/integrity-hashes.txt tools/verify.ps1
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to restore frozen distribution files' }
+          }
+          $global:LASTEXITCODE = 0
+
       - name: Record complete candidate before first launch
+        if: "!cancelled()"
         run: |
           . .github/scripts/ci-lib.ps1
           Initialize-Ci
           Invoke-Gate -Name 'full candidate inventory' -Exe 'python' -ArgList @('tools/windows_payload.py', 'capture', 'packaging/out/app-dir', 'candidate') -TimeoutMin 15 | Out-Null
           $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@v4
-        if: hashFiles('candidate/receipt.json') != ''
+        if: "!cancelled() && hashFiles('candidate/receipt.json') != ''"
         with:
           name: candidate
           path: candidate/
           if-no-files-found: error
 
       - name: Packaged cold start x3 (#191 zero %APPDATA% writes)
+        if: "!cancelled()"
         run: |
           . .github/scripts/ci-lib.ps1
           Initialize-Ci
@@ -313,6 +339,7 @@ jobs:
           1..3 | ForEach-Object { Invoke-NodeGate "P13-W184 (#200 Content-Length) run $_" @('probes/absorb-run.mjs', 'P13', 'P13-W184') 20 }
 
       - name: NSIS install, overwrite-upgrade and uninstall (#165)
+        if: "!cancelled()"
         run: |
           . .github/scripts/ci-lib.ps1
           Initialize-Ci

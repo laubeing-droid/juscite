@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+import zipfile
 from pathlib import Path
 
 from delivery_audit import ROOT, POOL, audit, inventory
@@ -88,12 +89,41 @@ def installed(root, candidate, dest):
     print("Installed payload verified:", len(actual), "files")
 
 
+def validate(reference, job="reference"):
+    meta = json.loads((reference / "receipt.json").read_text(encoding="utf-8"))
+    manifest = reference / "payload.txt"
+    files = inventory(manifest)
+    if meta != dict(**binding(), job=job, inventory=digest(manifest), count=len(files)):
+        raise ValueError("Invalid build identity: " + job)
+    return files
+
+
+def check_zip(archive, expected):
+    """Compare decompressed files without writing a second app-dir."""
+    pending = set(expected)
+    with zipfile.ZipFile(archive) as package:
+        for item in package.infolist():
+            if item.is_dir():
+                continue
+            if item.filename not in pending or (item.external_attr >> 16) & 0o170000 == 0o120000:
+                raise ValueError("Unexpected ZIP member or link: " + item.filename)
+            with package.open(item) as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected[item.filename]:
+                    raise ValueError("ZIP content mismatch: " + item.filename)
+            pending.remove(item.filename)
+    if pending:
+        raise ValueError("ZIP missing: " + sorted(pending)[0])
+    print("ZIP verified against Windows reference:", len(expected), "files")
+
+
+def archive(reference, dist):
+    files = validate(reference)
+    check_zip(dist / ("Juscite-" + binding()["version"] + "-win-x64.zip"), files)
+
+
 def compare(reference, candidate, report):
-    for folder, job in [(reference, "reference"), (candidate, "package")]:
-        meta = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
-        manifest = folder / "payload.txt"
-        if meta != dict(**binding(), job=job, inventory=digest(manifest), count=len(inventory(manifest))):
-            raise ValueError("Invalid build identity: " + job)
+    validate(reference)
+    validate(candidate, "package")
     counts = audit(reference / "payload.txt", candidate / "payload.txt", report)
     print("::notice::Independent payload comparison " + json.dumps(counts))
     for line in report.read_text(encoding="utf-8").splitlines()[1:11]:
@@ -105,7 +135,8 @@ def compare(reference, candidate, report):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     cmd = parser.add_subparsers(required=True)
-    for fn, args in [(capture, ["root", "dest"]), (installed, ["root", "candidate", "dest"]),
+    for fn, args in [(capture, ["root", "dest"]), (validate, ["reference"]), (archive, ["reference", "dist"]),
+                     (installed, ["root", "candidate", "dest"]),
                      (compare, ["reference", "candidate", "report"])]:
         sub = cmd.add_parser(fn.__name__)
         sub.set_defaults(fn=fn)

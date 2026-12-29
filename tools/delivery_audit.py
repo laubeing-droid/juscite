@@ -15,6 +15,25 @@ MERGES = {
 }
 
 
+# Ownership after the 14-to-9 domain merge. Destination is a code or route
+# owner. Only the digest columns establish byte equality.
+OWNERS = {
+    "calc/client/calc-client.js": "legal/client/index.js",
+    "patent/client/patent-client.js": "legal/client/patent-page.js",
+    "memory/client/index.js": "knowledge/client/knowledge-client.js",
+    "memory/client/memory-client.tsx": "knowledge/client/memory-client.tsx",
+    "docs/reports.js": "docs/core/routes-reports-exports.js",
+    "workspace/browser/browser-tools.js": "workspace/browser.js",
+    "workspace/browser/policy.mjs": "workspace/browser.js",
+}
+RETIRED = {
+    "memory/notes.js": "a1de14a5 unused local notes object",
+    "skills/build-presets.mjs": "4ec9a94e build helper, presets.js retained",
+    "workspace/voice/models/zh_CN-huayan-medium.onnx": "de97f38e optional external model",
+    "dist/contract/redaction-vocabulary.js": "7658744e unimported constants",
+}
+
+
 def inventory(file):
     result, seen = {}, set()
     for line in Path(file).read_text(encoding="utf-8-sig").splitlines():
@@ -36,6 +55,19 @@ def inventory(file):
 def evidence(name, old, new):
     rel = name.removeprefix(POOL)
     owner, _, tail = rel.partition("/")
+    if not new:
+        relative = rel.removeprefix(ROOT)
+        if relative in RETIRED:
+            return RETIRED[relative], ""
+        if relative == "dist/knowledge/knowledge-structured-chunker.js":
+            return "parseHeadingMarker moved 7658744e", ROOT + "dist/attachments/document-map.js"
+        if rel in OWNERS:
+            commit = MERGES[owner][1] if owner in MERGES else {"docs": "6f9b196b", "workspace": "e64c6a15"}[owner]
+            return "new owner " + commit, POOL + OWNERS[rel]
+        if rel.startswith("calc/client/"):
+            return "merged calc UI e4edd7a5", POOL + "legal/client/calc/" + tail.removeprefix("client/")
+        if owner in ("calc", "patent", "data-provider") and tail.endswith(".md"):
+            return "standalone documentation retired " + MERGES[owner][1], ""
     if owner in MERGES:
         target, commit = MERGES[owner]
         if owner == "memory" and not tail.startswith("upstream/"):

@@ -68,7 +68,7 @@ function Invoke-Gate {
   ("### {0}: {1} {2}`n{3}" -f $Name, $Exe, ($ArgList -join ' '), $text) | Set-Content -Encoding UTF8 -LiteralPath $logF
   $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() })
   $tail = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
-  if ($exit -ne 0 -and $Name -match '^installed |^gate.ps1|^verify.ps1 baseline|^full candidate') {
+  if ($exit -ne 0 -and $Name -match '^installed |^gate.ps1|^verify.ps1|^ZIP |^full candidate') {
     $summary = ($lines | Where-Object { $_ -match 'FAIL|Error:|AssertionError|Exception' } | Select-Object -Last 2) -join ' '
     $summary = ($summary -replace '%','%25' -replace '[\r\n]',' ')
     Write-Host ("::error::{0} {1}" -f $Name, $summary.Substring(0, [Math]::Min(480,$summary.Length)))
@@ -106,8 +106,10 @@ function Write-CiSummary([string]$Title) {
   $counts = $rows | Group-Object status | ForEach-Object { '{0}={1}' -f $_.Name, $_.Count }
   $md += ''; $md += ('**Totals:** ' + ($counts -join ', '))
   Write-Host ("::notice::{0} {1}" -f $Title, ($counts -join ', '))
-  foreach ($r in $rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213' }) {
-    Write-Host ("::notice::{0} {1} {2}s" -f $r.gate, $r.status, $r.seconds)
+  $focus = @($rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213|^verify.ps1 independent|^ZIP ' })
+  if ($focus.Count -gt 0) {
+    $items = $focus | ForEach-Object { "{0} {1} {2}s" -f $_.gate, $_.status, $_.seconds }
+    Write-Host ("::notice::" + ($items -join ', '))
   }
   if ($env:GITHUB_STEP_SUMMARY) { $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
   $md | ForEach-Object { Write-Host $_ }

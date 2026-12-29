@@ -10,7 +10,8 @@
 # 成品启动验收改在独立虚拟机或独立账户内执行；专用守卫 probes/probe-b9-verify.mjs 同批删除。
 
 param(
-  [switch]$RegenerateHashes
+  [switch]$RegenerateHashes,
+  [string]$CandidateReference
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,6 +21,18 @@ $repoRoot = Split-Path -Parent $toolRoot
 $appDir   = Join-Path $repoRoot 'packaging\out\app-dir'
 $distDir  = Join-Path $repoRoot 'packaging\out\dist'
 $hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
+
+# An independent CI job captures the entire candidate tree before first launch.
+# Never allow regeneration into this read-only input. No switch = the original
+# frozen distribution check, including its original manifest and counters.
+if ($PSBoundParameters.ContainsKey('CandidateReference')) {
+  if ($RegenerateHashes -or -not $CandidateReference -or $env:GITHUB_JOB -ne 'package') {
+    throw 'A Windows candidate requires an independent reference and cannot regenerate it'
+  }
+  & python (Join-Path $toolRoot 'windows_payload.py') validate $CandidateReference
+  if ($LASTEXITCODE -ne 0) { throw 'Independent candidate identity check failed' }
+  $hashFile = Join-Path $CandidateReference 'payload.txt'
+}
 
 # Expected distribution artifacts (real SHA-256, computed from the actual files).
 # 2026-11-19 统一收口轮 0.4.0 口径 rebuild（三轨汇合：批1 ISSUES-05 接线 / 批3 前端接管
@@ -73,6 +86,15 @@ function Get-Manifest {
       $rel = $_.FullName.Substring($appDir.Length + 1)
       $items.Add($rel)
     }
+  }
+  if ($CandidateReference) {
+    # Retain fixed required files even if absent from BOTH builds.
+    $full = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    foreach ($item in $items) { [void]$full.Add($item) }
+    Get-ChildItem -LiteralPath $appDir -Force -Recurse -File | ForEach-Object {
+      [void]$full.Add($_.FullName.Substring($appDir.Length + 1))
+    }
+    return $full
   }
   return $items
 }
