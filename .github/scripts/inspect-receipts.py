@@ -65,3 +65,13 @@ for name in ['shell-source_vitest_run', 'probe-health', 'absorb_P13-W183', 'app-
              and not re.search(r'(?i)(?:token|cookie|password|bearer|api.?key|auth|headers|https?://|secret)',s)]
     if lines:
         notice(name,lines[-11:])
+for name in ['app-dir_business_UI', 'installed_business_UI_and_exported_files']:
+    file = out / (name + '.log')
+    if file.is_file():
+        text = re.sub(r'\x1b\[[0-9;]*m','',file.read_text(encoding='utf-8-sig',errors='replace'))
+        notice('business results',re.findall(r'^(?:PASS|FAIL) \[[a-z0-9A-Z_-]+\]', text,re.M))
+        info=re.findall(r'^(?:CALCULATOR_BUTTONS=\[.{1,300}\]|(?:REACHED|NOT_RUN)_[A-Z0-9_]+=\d+|PROBE-CANDIDATE-BUSINESS-UI: .+)', text, re.M)
+        notice('business totals',info)
+        trace=[line.strip()[:260] for line in text.splitlines() if re.search(r'(?:strict mode violation|Timeout \d+ms|waiting for (?:getBy|locator)|AssertionError|Error:|probe-candidate-business-ui.mjs:\d+)',line)
+             and not re.search(r'(?i)(?:token|cookie|password|bearer|api.?key|auth|headers|https?://|secret)',line)]
+        notice('business trace',trace[-8:])
