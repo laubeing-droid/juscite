@@ -38,7 +38,7 @@ async function waitForAsync(page, predicate, arg) {
     })(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('async UI condition exceeded original 12s operation budget')), 12000) })])
   } finally { stopped = true; clearTimeout(timer) }
 }
-let provider, mail, artifactRoot, mailBackupProof
+let provider, mail, artifactRoot, mailBackupProof, calculatorFailure
 try {
   provider = await createCandidateModelFixture()
   const { model, hits: modelHits, state } = provider
@@ -223,7 +223,20 @@ try {
     verify('deadline-saved', 'real reviewed deadline belongs to the same node and does not copy its work date', deadline.nodeId === node.id && deadline.dueDate === '2026-03-17' && (await api('/workbench/case?id=' + caseA.id)).nodes.find(row => row.id === node.id).dueDate === today)
 
     await open('juscite-calculators'); await label('诉讼标的额（元）').waitFor()
-    verify('calculator-groups', 'real candidate calculator exposes all thirteen normal groups', await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').count() === 13)
+    // The frozen 13-button check and #126/#144's 14 domains plus two
+    // extensions disagree. Record the original failure and still exercise
+    // calculations, exports and the rest of the workflow. finish() stays red.
+    try {
+      verify('calculator-groups', 'real candidate calculator exposes all thirteen normal groups', await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').count() === 13)
+    } catch (error) {
+      if (!(error instanceof assert.AssertionError)) throw error
+      calculatorFailure = error
+    }
+    const groups = await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').allTextContents()
+    console.log('CALCULATOR_BUTTONS=' + JSON.stringify(groups))
+    assert.deepEqual(groups, ['执行与清偿', '诉讼费用', '民间借贷', '交通事故与人身损害', '违约金与逾期利息',
+      '迟延履行利息', '律师费', '工伤与劳动报酬', '期间推算', '个人所得税', '房贷', '存款利息', '刑期日期试算',
+      '日期与金额', '费率表', '已装计算工具'])
     await label('关联案件').selectOption(caseA.id); await label('诉讼标的额（元）').fill('100000.00')
     await button('试算并保存').click(); await status('试算已保存')
     verify('calculator-result', 'actual candidate form returns 2300.00 from the existing calculation owner', await page.getByText('2300.00', { exact: true }).count() === 1)
@@ -673,6 +686,7 @@ try {
   const logNeedles = [Buffer.from(mail.password), Buffer.from(Buffer.from(mail.password).toString('base64'))]
   writeFileSync(join(artifactRoot, 'mail-credential-proof.json'), JSON.stringify({ ...mailBackupProof, logs: logNames, logsCheckedAfterNativeQuit: true, logBytes: logBytes.map(bytes => bytes.length), logFindings: logBytes.map((bytes, index) => ({ name: logNames[index], literalPresent: bytes.includes(logNeedles[0]), base64Present: bytes.includes(logNeedles[1]) })), passwordWrittenToReceipt: false }, null, 2))
   verify('mail-no-credential-leak', 'actual normal backup and flushed native/runtime logs omit the synthetic mailbox credential and native secrets store', mailBackupProof?.actualCasesStore && mailBackupProof.archiveMembers > 0 && mailBackupProof.secretStoreAbsent && logBytes.some(bytes => bytes.length > 0) && logBytes.every(bytes => logNeedles.every(needle => !bytes.includes(needle))))
+  if (calculatorFailure) throw calculatorFailure
 } catch (error) {
   if (artifactRoot && provider) writeFileSync(join(artifactRoot, 'synthetic-provider-wire.json'), JSON.stringify(provider.hits, null, 2))
   if (!assertionFailed) check('fatal', 'actual candidate business chain completed without a fixture or product exception', false, error.stack || String(error))
