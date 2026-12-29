@@ -53,6 +53,12 @@ export function removeCaseImpl(store, id, options = {}) {
   const hasNotes = Boolean(store.notesStore) && Boolean(store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='notebooks'").get())
   store.db.exec('BEGIN')
   try {
+    // /cases/purge 和 /workbench/purge 共用这一事务，在动笔记和案件目录前拒绝悬空引用。
+    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads', 'case_couriers', 'case_intakes']) {
+      if (store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && store.db.prepare(`SELECT id FROM ${table} WHERE case_id=? LIMIT 1`).get(id)) {
+        throw new NamedApiError('conflict', '案件仍被来件/案源/咨询/非诉/邮件/快递引用，不能物理删除', 409, { table })
+      }
+    }
     if (hasNotes) detachOrDeleteCaseNotes(store.db, id, cur, Boolean(options.keepNotes))
     deleteCaseCoreRows(store.db, id)
     store.db.exec('COMMIT')

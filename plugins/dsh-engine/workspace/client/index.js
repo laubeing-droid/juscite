@@ -11851,8 +11851,18 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
       for (const [k, l] of [["title", "\u62DF\u5EFA\u6848\u4EF6\u540D\u79F0"], ["party", "\u59D4\u6258\u4EBA"], ["case_type", "\u6848\u4EF6\u7A0B\u5E8F\u7C7B\u578B"], ["our_role", "\u6211\u65B9\u5730\u4F4D"]]) if (!draft[k]?.trim()) throw Error("\u5EFA\u6863\u524D\u8BF7\u4EBA\u5DE5\u6838\u5BF9\u5E76\u586B\u5199" + l + "\uFF1B\u4FE1\u606F\u672A\u9F50\u53EF\u5148\u767B\u8BB0\u5F85\u590D\u6838\u3002");
       if (intakeCents(amount) === "") throw Error("\u6807\u7684\u989D\u672A\u77E5\uFF0C\u8BF7\u5148\u4EBA\u5DE5\u6838\u5BF9\uFF1B\u65E0\u8D22\u4EA7\u6807\u7684\u4E5F\u987B\u660E\u786E\u586B0\u3002");
     }
-    await recognizer("/validate", { text, draft: { ...draft, amount_cents: intakeCents(amount) } });
-    const saved = await api2("/save", { ...row5 ? { id: row5.id, expectedRevision: row5.revision } : {}, title: entryTitle, text, mode, recognition, due, draft: { ...draft, amount_cents: intakeCents(amount) } });
+    const reviewed = { ...draft, amount_cents: intakeCents(amount) };
+    const { agency_fee_cents, conflictReviewed, conflictReason, case_status, ...recognitionFields } = reviewed;
+    await recognizer("/validate", { text, draft: recognitionFields });
+    const saved = await api2("/save", {
+      ...row5 ? { id: row5.id, expectedRevision: row5.revision } : {},
+      title: entryTitle,
+      text,
+      mode,
+      recognition,
+      due,
+      draft: reviewed
+    });
     load(saved);
     emit();
     if (convert) {

@@ -776,7 +776,7 @@ section('P13-W17', '案件主档薄补：组合建档、当事人编辑、日志
     assert.ok(equalUpd.revision === cur.revision && eventsEqual.length === 3, `相等更新不产生事件、revision 不升（revision ${cur.revision}→${equalUpd.revision} events=${eventsEqual.length}）`);
     // 纯函数直测：宿主装载走 staging shim（裸名 import 直连不可解析），故从产品源码
     // 逐字提取 auditSummary/caseFieldDiff 实源（含其 node:util 依赖）临时模块导入执行。
-    const registrySrc = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/registry.js'), 'utf8');
+    const registrySrc = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/lib/registry/helpers.js'), 'utf8');
     const sliceFn = (name) => {
       const at = registrySrc.indexOf('export function ' + name);
       assert.ok(at >= 0, '产品源码含导出纯函数 ' + name);

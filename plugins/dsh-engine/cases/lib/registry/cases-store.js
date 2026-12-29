@@ -215,11 +215,6 @@ export class CasesRegistryStore {
   purge(id) {
     const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
     if (!row?.deleted_at) throw new NamedApiError('conflict', '物理删除只允许对回收站中的案件执行', 409)
-    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads', 'case_couriers', 'case_intakes']) {
-      if (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && this.db.prepare(`SELECT id FROM ${table} WHERE case_id=? LIMIT 1`).get(id)) {
-        throw new NamedApiError('conflict', '案件仍被来件/案源/咨询/非诉/邮件/快递引用，不能物理删除', 409, { table })
-      }
-    }
     return this.remove(id)
   }
 

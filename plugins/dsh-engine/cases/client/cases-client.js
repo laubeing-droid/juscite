@@ -85300,7 +85300,7 @@ function ContactApplication({ navigationTarget, onNavigateApplication } = {}) {
   }, [navigationTarget]);
   const edit2 = (row9) => {
     setConflict(false);
-    setForm({ name: "", contact: "", note: "", ...row9, profile: Object.fromEntries(meta2.fields.map((field5) => [field5.key, row9?.profile?.[field5.key] ?? (field5.options ? "unknown" : "")])) });
+    setForm({ name: "", contact: "", note: "", ...row9, profile: { ...row9?.profile, ...Object.fromEntries(meta2.fields.map((field5) => [field5.key, row9?.profile?.[field5.key] ?? (field5.options && Object.hasOwn(field5.options, "unknown") ? "unknown" : "")])) } });
     setLink(null);
     setDeleting(false);
     setError("");

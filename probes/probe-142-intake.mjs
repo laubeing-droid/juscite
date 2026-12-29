@@ -45,5 +45,18 @@ try{
  await api('/clients',{name:'小王'});const names=await api('/intake/names');check('names-all','narrow name source reads all registered clients beyond the default list limit',names.names.includes('合成全量姓名102')&&names.names.includes(client.name)&&names.sourceCounts.clientNameEntries===105&&names.scope==='registered-case-and-client-names'&&names.minimumLength===3)
  check('names-scope','auxiliary source contains only distinct registered names with no contact/profile columns',!names.names.includes('小王')&&!JSON.stringify(names).includes('SYN-CONTACT-NOT-A-NAME')&&!JSON.stringify(names).includes('SYN-PHONE-NOT-A-NAME')&&!JSON.stringify(names).includes('SYN-ID-NOT-A-NAME')&&names.names.length===new Set(names.names).size)
  await rig.reopen();const reopened=await api('/intake/item?id='+row.id);check('reopen','actual owner reopening preserves source text review linkage and foreign task references',reopened.intake.text===input.text&&reopened.intake.case_id===row.case_id&&reopened.intake.task_links.length===2&&reopened.pendingTasks===0);writeFileSync(join(root,'intake.json'),JSON.stringify(reopened,null,2))
+ // Close every stage on the second converted case so no unrelated blocker can mask an orphaned intake.
+ const caseId=parallel[0].intake.case_id
+ let linked=await api('/workbench/case?id='+caseId)
+ for(const node of linked.nodes) linked=await api('/workbench/node-state',{caseId,nodeId:node.id,status:'done',expectedRevision:linked.case.revision})
+ const recycled=await api('/cases/delete',{id:caseId})
+ check('converted-trash','a recycled case retains its intake, after all stages have been completed',recycled.trashed&&linked.nodes.every(node=>node.status==='done')&&(await api('/intake/item?id='+second.intake.id)).intake.case_id===caseId)
+ for(const endpoint of ['/cases/purge','/workbench/purge']){
+  const result=await request(endpoint,{id:caseId,confirm:true})
+  check('linked'+endpoint,'permanent removal refuses the intake reference in '+endpoint,result.status===409&&result.body.table==='case_intakes')
+ }
+ const trashed=(await api('/cases/trash')).cases.find(item=>item.id===caseId)
+ const restored=trashed&&await api('/cases/restore',{id:caseId,expectedRevision:trashed.revision})
+ check('restore-linked','blocked permanent removal leaves the converted case restorable with its original source',restored?.id===caseId&&(await api('/intake/item?id='+second.intake.id)).intake.case_id===caseId)
 }finally{await rig.close()}
 process.exit(finish('PROBE-142-INTAKE'))

@@ -4015,9 +4015,14 @@ section('P12-W07', '案件档案与案卷夹：目录骨架·夹模板·归档�
     assert.equal((await api('/workbench/cases?page=1&pageSize=1')).total, 205, '创建失败不冒成功事件/不增案')
 
     // ---- A1205 负向断言：不出现 Obsidian 命令菜单/Vault 校验/Canvas 视图/query v6 gap 报告；新面不发外网/遥测 ----
-    const clientSrc = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client-source.js'), 'utf8')
-    const clientBuilt = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
-    const p12Block = clientSrc.slice(clientSrc.indexOf('/* P12-W07'), clientSrc.indexOf('function CaseApplication'))
+    // The case client is split into modules. Read the full source tree and both panels plus their callers.
+    const clientDir = join(repo, 'plugins/dsh-engine/cases/client')
+    const clientSrc = readdirSync(clientDir, { recursive: true }).filter(name => name.endsWith('.js') && name !== 'cases-client.js')
+      .map(name => readFileSync(join(clientDir, name), 'utf8')).join('\n')
+    const clientBuilt = readFileSync(join(clientDir, 'cases-client.js'), 'utf8')
+    const p12Block = ['panel-group-06.js', 'panel-group-07.js', 'case-app-tabs.js', 'case-application.js']
+      .map(name => readFileSync(join(clientDir, 'panels', name), 'utf8')).join('\n')
+    assert.ok(p12Block.includes('function CaseFoldersTree') && p12Block.includes('function CaseArchiveTab'))
     assert.ok(p12Block.includes('CaseFoldersTree') && p12Block.includes('CaseArchiveTab'), '客户端源码含案卷夹与结案案卷组件')
     for (const forbidden of ['Obsidian', 'obsidian://', 'ExternalKB', 'Canvas 视图', 'query v6 gap']) {
       assert.ok(!clientSrc.includes(forbidden) && !clientBuilt.includes(forbidden), `A1205 负向：应用内不出现 ${forbidden}`)
