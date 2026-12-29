@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { setTimeout as poll } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 const JSZip = createRequire(resolve('shell-source/package.json'))('jszip')
@@ -87,6 +88,40 @@ export async function restoreOpinion(api, source, { caseId, sourceId, id, draft,
   assert.deepEqual(readFileSync(final.path), final.bytes)
 }
 
+async function readMaterial(page, api, path) {
+  const intake = page.getByRole('main', { name: '智能录入建档', exact: true })
+  const batch = intake.getByRole('region', { name: '可续传材料批次', exact: true })
+  const name = basename(path)
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    intake.getByRole('button', { name: '解析文档为文字（OCR）', exact: true }).click()
+  ])
+  assert.equal(await picker.element().getAttribute('aria-label'), '选择本机解析文档')
+  await picker.setFiles(path)
+  const plan = batch.locator('[aria-label="导入前核对"]')
+  await plan.getByRole('listitem').filter({ hasText: name }).waitFor()
+  await plan.getByRole('button', { name: '导入可接收项', exact: true }).click()
+  const row = batch.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+  await row.getByText('已保存', { exact: true }).waitFor()
+  await row.getByText('已解析 ·', { exact: true }).waitFor({ timeout: 60000 })
+  await row.getByRole('button', { name: '载入已解析文字', exact: true }).click()
+  await intake.getByRole('status').filter({ hasText: '已载入本机解析文字，请核对来源。' }).waitFor()
+  const text = await intake.getByLabel('来件原文', { exact: true }).inputValue()
+
+  // The single-file job owns the text-layer receipt. Compare it with the batch UI's actual text.
+  const started = performance.now()
+  let { job } = await api('workspace/intake/document-text', { name, dataBase64: readFileSync(path).toString('base64') })
+  while (job.status === 'running' && performance.now() - started < 60000) {
+    await poll(100)
+    job = (await api('workspace/intake/jobs?id=' + encodeURIComponent(job.id))).job
+  }
+  assert.equal(job.status, 'completed')
+  assert.ok(job.result.note.includes('已读取文档文字层'))
+  assert.ok(job.result.document.local && job.result.document.manualReviewRequired)
+  assert.equal(text, job.result.sourceText)
+  return text
+}
+
 async function main() {
   assert.equal(process.platform, 'win32', 'real Windows installation required')
   assert.ok(process.argv[2], 'supply the installed Juscite directory')
@@ -111,11 +146,17 @@ async function main() {
         console.log(phase, path.split('?')[0], reply.status)
         if (!binary) return JSON.parse(reply.body)
       }
+      // The isolated profile has no configured model on either boot. AppShell lazy-loads this dialog.
       const setup = page.getByRole('dialog').filter({ has: page.locator('#initial-setup-title') })
-      if (await setup.isVisible()) await setup.getByRole('button', { name: '关闭', exact: true }).first().click()
-      const open = async name => {
+      await setup.waitFor()
+      await setup.getByRole('button', { name: '关闭', exact: true }).first().click()
+      await setup.waitFor({ state: 'hidden' })
+      const open = async (name, label) => {
         await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '应用', exact: true }).click()
-        await page.locator('[data-app-drawer-row="plugin:' + name + '"]').click()
+        const row = page.locator('#app-drawer-dialog [data-app-drawer-row="plugin:' + name + '"]')
+        await row.getByText(label, { exact: true }).click()
+        await page.locator('#app-drawer-dialog').waitFor({ state: 'hidden' })
+        console.log(phase, 'opened', name)
       }
       const button = name => page.getByRole('button', { name, exact: true })
       const workspace = inside(root, await page.evaluate(async () => (await window.dsGui.getSettings()).workspaceRoot))
@@ -128,13 +169,13 @@ async function main() {
       const read = await page.evaluate(path => window.dsGui.readWorkspaceBinary({ path }), inputName)
       assert.ok(read.ok)
       assert.deepEqual(Buffer.from(read.dataBase64, 'base64'), source)
-      await open('case-intake')
-      await page.getByLabel('选择本机解析文档', { exact: true }).setInputFiles(phase === 'create' ? sourcePath : records.final.path)
-      await page.getByRole('status').filter({ hasText: '已读取文档文字层' }).waitFor({ timeout: 60000 })
-      const text = await page.getByLabel('来件原文', { exact: true }).inputValue()
+      await open('case-intake', '智能录入建档')
+      const text = await readMaterial(page, api, phase === 'create' ? sourcePath : records.final.path)
       assert.ok(text.includes('100元') && text.includes('六月一日'))
       if (phase === 'reopen') assert.ok(text.includes(caseNo) && text.includes(opinion))
-      await open('juscite-cases-workbench')
+      await open('juscite-cases-workbench', '案件')
+      const casesPage = page.locator('[data-cases-workbench]')
+      await casesPage.getByRole('heading', { name: '案件', exact: true }).waitFor()
       if (phase === 'create') {
         await button('新建案件').click()
         const form = page.locator('form').filter({ has: button('保存案件') })
@@ -144,7 +185,7 @@ async function main() {
         await button('保存案件').click()
         await page.getByRole('status').filter({ hasText: '案件已保存' }).waitFor()
       } else {
-        await page.getByRole('row').filter({ hasText: title }).getByRole('button', { name: '打开', exact: true }).click()
+        await casesPage.getByRole('row').filter({ hasText: title }).getByRole('button', { name: '打开', exact: true }).click()
       }
       await page.getByRole('heading', { name: title, exact: true }).waitFor()
       await page.locator('[data-case-node-id]').first().waitFor()
