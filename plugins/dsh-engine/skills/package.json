@@ -20,6 +20,8 @@
     "client.js",
     "client-source.js",
     "catalog.js",
+    "casework-citation.mjs",
+    "casework-assets",
     "assets.js",
     "distill-drafts.js",
     "runs.js",

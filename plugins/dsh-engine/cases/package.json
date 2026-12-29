@@ -86,6 +86,8 @@
     "mail-transport.js",
     "mail-worker.py",
     "couriers.js",
+    "courier-provider.js",
+    "relations.js",
     "evidence-workbench.js",
     "evidence-records.js",
     "evidence-integrity.js",

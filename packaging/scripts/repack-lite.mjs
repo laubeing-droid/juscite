@@ -12,7 +12,7 @@
  *       ③新 app.asar 体积与基线同量级（±15%）。
  * 注意：产物哈希基线重建与 E-3 业主裁定联动（FIX-14 红线），本脚本不改任何哈希档案。
  */
-import { asarCli, stagePlugins, verifyEditorAssets, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
+import { asarCli, stagePlugins, verifyEditorAssets, verifyPluginStage, verifyPluginEntrypoints, verifyPluginDependencies } from './stage-plugins.mjs';
 import { stageShellDeps, buildUnpackGlob, verifyAsarShellDeps } from './stage-shell-deps.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -135,6 +135,7 @@ copyFileSync(OUT_ASAR, APP_ASAR);
 mirror(OUT_UNPACKED, APP_UNPACKED);
 verifyAsarShellDeps(APP_ASAR, shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(APP_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
+verifyPluginEntrypoints(join(APP_UNPACKED, 'juscite', 'plugins', 'dsh-engine'));
 verifyEditorAssets(editorSource, join(APP_UNPACKED, editorPath));
 
 // 4. 后验对账

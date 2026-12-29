@@ -105,6 +105,10 @@ function Write-CiSummary([string]$Title) {
   foreach ($r in $rows) { $md += ('| {0} | {1} | {2} | {3} |' -f $r.gate, $r.status, $r.seconds, $r.note) }
   $counts = $rows | Group-Object status | ForEach-Object { '{0}={1}' -f $_.Name, $_.Count }
   $md += ''; $md += ('**Totals:** ' + ($counts -join ', '))
+  Write-Host ("::notice::{0} {1}" -f $Title, ($counts -join ', '))
+  foreach ($r in $rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213' }) {
+    Write-Host ("::notice::{0} {1} {2}s" -f $r.gate, $r.status, $r.seconds)
+  }
   if ($env:GITHUB_STEP_SUMMARY) { $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
   $md | ForEach-Object { Write-Host $_ }
   $failed = @($rows | Where-Object { $_.status -eq 'FAIL' })

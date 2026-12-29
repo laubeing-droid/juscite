@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from delivery_audit import audit, inventory
-from windows_payload import snapshot
+from windows_payload import installed, snapshot
 
 
 class PayloadTest(unittest.TestCase):
@@ -44,6 +44,17 @@ class PayloadTest(unittest.TestCase):
     def test_moved(self):
         self.file.rename(self.root / "new.js")
         self.check_difference(missing=1, unexpected=1)
+
+    def test_installed(self):
+        self.expected.rename(self.directory / "payload.txt")
+        out = self.directory / "before"
+        with self.assertRaisesRegex(ValueError, "uninstaller absent"):
+            installed(self.root, self.directory, out)
+        (self.root / "Uninstall Juscite.exe").write_bytes(b"installer")
+        installed(self.root, self.directory, self.directory / "good")
+        self.file.write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "mismatched"):
+            installed(self.root, self.directory, self.directory / "bad")
 
     def test_duplicate_path(self):
         self.expected.write_bytes(self.expected.read_bytes() * 2)

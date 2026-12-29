@@ -25,6 +25,8 @@
     "tools.mjs",
     "retrieval-state.mjs",
     "client-api.mjs",
+    "branding.mjs",
+    "branding.py",
     "patrol.mjs",
     "projections.mjs",
     "search-feedback.mjs",

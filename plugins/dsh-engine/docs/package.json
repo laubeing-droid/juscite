@@ -106,6 +106,8 @@
     "core",
     "matrix",
     "extracts",
+    "extracts.js",
+    "extracts-manual.mjs",
     "playbooks",
     "signatures",
     "signing",

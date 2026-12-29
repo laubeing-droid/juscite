@@ -11,7 +11,7 @@ POOL = ROOT + "plugins/dsh-engine/"
 MERGES = {
     "memory": ("knowledge", "a1de14a5"), "viz": ("cases/viz", "f5b5bd8b"),
     "calc": ("legal/calc", "e4edd7a5"), "patent": ("legal/patent", "2627661c"),
-    "data-provider": ("workspace", "7e96817f"),
+    "data-provider": ("workspace/data-provider", "7e96817f"),
 }
 
 
@@ -38,6 +38,11 @@ def evidence(name, old, new):
     owner, _, tail = rel.partition("/")
     if owner in MERGES:
         target, commit = MERGES[owner]
+        if owner == "memory" and not tail.startswith("upstream/"):
+            target += "/memory"
+        if tail in ("package.json", "cordis.patch.yml"):
+            # Registration belongs to the surviving domain.
+            target = target.partition("/")[0]
         return "merged domain " + commit, POOL + target + "/" + tail
     if not new and re.match("docs/client/vendor/(office-pdf|docxodus|onlyoffice)/", rel):
         return "renderer move 06031882", ("resources/app.asar.unpacked/out/renderer/dsh/docs/"

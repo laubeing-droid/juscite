@@ -20,7 +20,10 @@ const safe = path => {
   // 模板与成品本就是这些格式（docs 插件声明发布 templates/*.docx）。
   if (/(^|\/)(?:\.env(?:\..*)?|[^/]+\.log(?:\.\d+)?|\.npmrc|\.netrc|credentials?(?:\.json)?|secrets?(?:\.json)?|\.ssh|\.aws|\.cache|userData|case[-_ ]?(?:samples?|files?|data)|案件样例|案卷(?:样例)?|私有案卷|[^/]+\.(?:db|sqlite3?|pem|pfx|key))(\/|$)/i.test(path)) fail('private_file',path)
 }
-const excluded = path => /(^|\/)(?:tests?|__tests__|fixtures?|__fixtures__|coverage|__pycache__|\.git|\.github|\.vscode|_archive|examples?|[^/]*\.(?:test|spec)\.[^/]+|[^/]+\.(?:pyc|tsbuildinfo)|\.gitignore|\.npmignore|\.gitkeep|\.DS_Store|SOURCE\.md)(\/|$)/i.test(path)
+// These eight Markdown references are linked from the installed SKILL.md
+// files. Keep unrelated examples and every private-file rule excluded.
+const skillReference = /^(?:skills\/)?casework-assets\/lawd-(?:complaint-analyzer\/references\/examples(?:\/(?:dispute-focus-simplified-sample|sample-mode-(?:a-(?:pass|fail)|b-(?:fail|full-pass|simplified-pass)))\.md)?|defense-statement-draft\/references\/examples(?:\/sales-contract(?:\/(?:input|expected-output)\.md)?)?)$/
+const excluded = path => !skillReference.test(path) && /(^|\/)(?:tests?|__tests__|fixtures?|__fixtures__|coverage|__pycache__|\.git|\.github|\.vscode|_archive|examples?|[^/]*\.(?:test|spec)\.[^/]+|[^/]+\.(?:pyc|tsbuildinfo)|\.gitignore|\.npmignore|\.gitkeep|\.DS_Store|SOURCE\.md)(\/|$)/i.test(path)
 function regular(path) {
   const stat=lstatSync(path)
   if(stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile()))fail('escape',path)
@@ -62,6 +65,23 @@ export function verifyPluginDependencies(pluginRoot){
       if(!existsSync(path)||!satisfies(read(path).version,range))fail('dependency',source+'/'+name+'@'+range+' (run gate deps before repacking)')
     }
   }
+}
+
+// The files allowlist can omit a transitive import even when every selected
+// byte survived npm and ASAR. Resolve entries in the final unpacked tree,
+// after the shims are in place, in a child so native DLLs are released.
+export function verifyPluginEntrypoints(root) {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { readFileSync } from 'node:fs'
+    import { pathToFileURL } from 'node:url'
+    import { resolve } from 'node:path'
+    const read = file => JSON.parse(readFileSync(file, 'utf8'))
+    for (const { source } of read('plugins.json').plugins) {
+      const pkg = read(resolve(source, 'package.json'))
+      await import(pathToFileURL(resolve(source, pkg.exports['.'])))
+      console.log('[packaged import]', source)
+    }
+  `], {cwd: root, windowsHide: true, stdio: 'inherit', env: {...process.env, JUSCITE_SKIP_LOCAL_ENV: '1'}})
 }
 
 function run(cwd,args,env={}){
@@ -155,6 +175,7 @@ async function pack(name,src,dst,scratch){
     selected.add(rel)
   },'',rel=>{
     if(name==='docs' && rendererOnly(rel))return true
+    if(name==='cases' && rel==='viz/build-client.mjs')return true
     if(name==='workspace' && localVoice(rel))return true
     if(rel==='node_modules' || (ks && rel==='ks/node_modules') || (mem && rel==='upstream/MemOS/node_modules') || (name==='schedule-links' && rel==='vendor/@deepseek-ai/dsh-util-time/node_modules')){
       if(existsSync(join(src,rel,'.cache')))fail('private_file',name+'/'+rel+'/.cache')
@@ -322,6 +343,31 @@ async function selftest(){
     writeFileSync(join(other,'demo/vendor/tool.js'),'SYNTHETIC')
     assert.throws(()=>verifyPluginStage(outDir,other),/staging_mismatch_error: demo\/vendor\/tool.js/)
     console.log('C npm pack, staged bytes and damaged vendor detection PASS')
+    const editorSource=join(root,'editor'),served=join(root,'renderer')
+    for(const name of editorRoots){
+      const file=join(editorSource,name,'asset.js')
+      mkdirSync(dirname(file),{recursive:true});writeFileSync(file,'synthetic')
+      copy(file,join(served,name,'asset.js'))
+    }
+    verifyEditorAssets(editorSource,served)
+    const asset=join(served,'onlyoffice','asset.js')
+    writeFileSync(asset,'SYNTHETIC')
+    assert.throws(()=>verifyEditorAssets(editorSource,served),/staging_editor_mismatch/)
+    rmSync(asset)
+    assert.throws(()=>verifyEditorAssets(editorSource,served),/staging_editor_mismatch/)
+    copy(join(editorSource,'onlyoffice','asset.js'),asset)
+    writeFileSync(join(served,'extra.js'),'stale')
+    assert.throws(()=>verifyEditorAssets(editorSource,served),/staging_editor_extra/)
+    console.log('D missing, damaged and stale renderer assets detected PASS')
+    const workspace=join(pluginsRoot,'workspace')
+    mkdirSync(join(workspace,'voice/models'),{recursive:true})
+    write(join(pluginsRoot,'plugins.json'),{plugins:[{source:'workspace'}]})
+    write(join(workspace,'package.json'),{name:'workspace',version:'1.0.0',files:['voice']})
+    for(const name of ['demo.onnx','demo.onnx.part','demo.onnx.part.123','demo.onnx.json'])
+      writeFileSync(join(workspace,'voice/models',name),'synthetic')
+    await stagePlugins(input)
+    assert.deepEqual(readdirSync(join(outDir,'workspace/voice/models')),['demo.onnx.json'])
+    console.log('E user voice downloads excluded PASS')
   } finally {rmSync(root,{recursive:true,force:true,maxRetries:3})}
 }
 if(import.meta.main && process.argv[2]==='--selftest')await selftest()

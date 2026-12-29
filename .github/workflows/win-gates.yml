@@ -334,8 +334,10 @@ jobs:
           $missing = @($payload | Where-Object { -not (Test-Path -LiteralPath $_) })
           Add-CiResult 'nsis silent install' $(if (-not $i1.TimedOut -and $i1.ExitCode -eq 0 -and $missing.Count -eq 0) { 'PASS' } else { 'FAIL' }) $i1.Seconds "exit=$($i1.ExitCode) timeout=$($i1.TimedOut) missing=$($missing -join ',') active=$($i1.Active)"
           if (-not (Test-Path -LiteralPath $exe)) { Skip-Gate 'nsis installed cold-start' 'install produced no exe'; Skip-Gate 'nsis overwrite-upgrade + cold-start' 'install produced no exe'; Skip-Gate 'nsis silent uninstall' 'install produced no exe'; exit 0 }
+          Invoke-Gate -Name 'installed full file comparison' -Exe 'python' -ArgList @('tools/windows_payload.py','installed',$dir,'candidate','ci-logs/installed') -TimeoutMin 15 | Out-Null
           $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-1')
           Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
+          Invoke-NodeGate 'installed lawyer recovery' @('.github/scripts/probe-installed-lawyer.mjs', $dir, 'ci-logs/lawyer') 12
           Invoke-NodeGate 'installed business UI and exported files' @('probes/probe-candidate-business-ui.mjs', $dir) 30
           Invoke-NodeGate 'installed restart and consent' @('probes/probe-candidate-legal-consent-ui.mjs', $dir) 10
           # Ensure no stray Juscite/child process holds file locks before overwrite-upgrade.
@@ -347,6 +349,7 @@ jobs:
           if ($i2.TimedOut) {
             Add-CiResult 'nsis overwrite-upgrade + cold-start' 'FAIL' $i2.Seconds "install_timeout active=$($i2.Active)"
           } else {
+            Invoke-Gate -Name 'installed overwrite file comparison' -Exe 'python' -ArgList @('tools/windows_payload.py','installed',$dir,'candidate','ci-logs/overwrite') -TimeoutMin 15 | Out-Null
             $r2 = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-2')
             Add-CiResult 'nsis overwrite-upgrade + cold-start' $(if ($i2.ExitCode -eq 0 -and $r2.Ok) { 'PASS' } else { 'FAIL' }) $i2.Seconds "install_exit=$($i2.ExitCode) alive=$($r2.Alive) owner=$($r2.Owner) appdataLeak=$($r2.AppdataLeak.Count)"
           }
@@ -354,8 +357,14 @@ jobs:
           & taskkill.exe /IM Juscite.exe /T /F 2>&1 | Out-Null
           $global:LASTEXITCODE = 0
           Start-Sleep -Seconds 3
-          $u = Invoke-InstallerStep 'nsis silent uninstall' (Join-Path $dir 'Uninstall Juscite.exe') "/S _?=$dir" 300
-          Start-Sleep -Seconds 5
+          # Normal silent uninstall spawns the temporary NSIS copy that removes
+          # the uninstaller itself. _?= disables this part of NSIS cleanup.
+          $u = Invoke-InstallerStep 'nsis silent uninstall' (Join-Path $dir 'Uninstall Juscite.exe') '/S' 300
+          $deadline = [DateTime]::UtcNow.AddSeconds(300)
+          while ((Test-Path -LiteralPath $dir) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
+          $left = @(if (Test-Path -LiteralPath $dir) { Get-ChildItem -Force -Recurse -LiteralPath $dir })
+          $left | ForEach-Object { $_.FullName } | Set-Content -LiteralPath 'ci-logs/uninstall-leftovers.log'
+          Add-CiResult 'nsis no residual install files' $(if ($left.Count -eq 0) { 'PASS' } else { 'FAIL' }) 0 "remaining=$($left.Count)"
           Add-CiResult 'nsis silent uninstall' $(if (-not $u.TimedOut -and $u.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) $u.Seconds "exit=$($u.ExitCode) timeout=$($u.TimedOut) exeLeft=$(Test-Path -LiteralPath $exe) active=$($u.Active)"
 
       - name: Verdict

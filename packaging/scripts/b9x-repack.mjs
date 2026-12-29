@@ -5,7 +5,7 @@
  * staging/runtime dist 逐文件字节全等）→ 原位刷新 app-dir/resources/app.asar +
  * unpacked 全树镜像。非批次分发门禁脚本（NSIS/zip 重出走 electron-builder）。
  */
-import { asarCli, stagePlugins, verifyEditorAssets, verifyPluginStage, verifyPluginDependencies } from './stage-plugins.mjs';
+import { asarCli, stagePlugins, verifyEditorAssets, verifyPluginStage, verifyPluginEntrypoints, verifyPluginDependencies } from './stage-plugins.mjs';
 import { stageShellDeps, buildUnpackGlob, verifyAsarShellDeps } from './stage-shell-deps.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -149,6 +149,7 @@ try {
 
 verifyAsarShellDeps(join(APP_RES, 'app.asar'), shellDeps.staged, shellDeps.natives);
 verifyPluginStage(pluginStage, join(APP_RES, 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine'));
+verifyPluginEntrypoints(join(APP_RES, 'app.asar.unpacked', 'juscite', 'plugins', 'dsh-engine'));
 verifyEditorAssets(editorSource, join(APP_RES, 'app.asar.unpacked', editorPath));
 
 // #93 落点4：托盘 icon 落位（组管线一处 copy 黑白主标）。trayIconPath() 三候选中

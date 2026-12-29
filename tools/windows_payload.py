@@ -66,6 +66,28 @@ def capture(root, dest):
     (dest / "receipt.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
 
+def installed(root, candidate, dest):
+    """Verify every installed byte before starting the UI, including hidden files."""
+    dest.mkdir(parents=True, exist_ok=False)
+    expected = inventory(candidate / "payload.txt")
+    actual = snapshot(root, dest / "payload.txt")
+    # NSIS adds its own, separately exercised uninstaller to the app directory.
+    uninstaller = "Uninstall Juscite.exe"
+    if not (root / uninstaller).is_file() or not (root / uninstaller).stat().st_size:
+        raise ValueError("NSIS uninstaller absent or empty")
+    if uninstaller in expected:
+        raise ValueError("Installer artifact present in input payload")
+    print("NSIS uninstaller SHA-256", actual.pop(uninstaller))
+    missing = sorted(expected.keys() - actual.keys())
+    extra = sorted(actual.keys() - expected.keys())
+    changed = sorted(p for p in actual.keys() & expected.keys() if actual[p] != expected[p])
+    delta = dict(missing=missing, unexpected=extra, mismatched=changed)
+    (dest / "delta.json").write_text(json.dumps(delta, ensure_ascii=False, indent=2), encoding="utf-8")
+    if any(delta.values()):
+        raise ValueError("Installed payload differs: " + str({k: v[:3] for k, v in delta.items()}))
+    print("Installed payload verified:", len(actual), "files")
+
+
 def compare(reference, candidate, report):
     for folder, job in [(reference, "reference"), (candidate, "package")]:
         meta = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
@@ -83,7 +105,8 @@ def compare(reference, candidate, report):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     cmd = parser.add_subparsers(required=True)
-    for fn, args in [(capture, ["root", "dest"]), (compare, ["reference", "candidate", "report"])]:
+    for fn, args in [(capture, ["root", "dest"]), (installed, ["root", "candidate", "dest"]),
+                     (compare, ["reference", "candidate", "report"])]:
         sub = cmd.add_parser(fn.__name__)
         sub.set_defaults(fn=fn)
         for arg in args:
