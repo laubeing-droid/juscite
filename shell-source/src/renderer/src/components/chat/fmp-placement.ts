@@ -141,7 +141,7 @@ export function resolveComposerDisplayModel(
 ): string {
   const current = typeof composerModel === 'string' ? composerModel.trim() : ''
   if (current && current.toLowerCase() !== 'auto') return current
-  const safeGroups = Array.isArray(composerModelGroups) ? composerModelGroups : []
+  const safeGroups: readonly ModelProviderModelGroup[] = Array.isArray(composerModelGroups) ? composerModelGroups : []
   const groupedModelIds = safeGroups.flatMap((group) =>
     (Array.isArray(group?.modelIds) ? group.modelIds : []).map((id) => String(id ?? '').trim()).filter((id) => id && id.toLowerCase() !== 'auto')
   )
@@ -159,7 +159,7 @@ export function buildProviderMenuGroups(
   fallbackLabel: string
 ): ComposerModelMenuGroup[] {
   const safePickList = Array.isArray(composerPickList) ? composerPickList : []
-  const safeGroups = Array.isArray(composerModelGroups) ? composerModelGroups : []
+  const safeGroups: readonly ModelProviderModelGroup[] = Array.isArray(composerModelGroups) ? composerModelGroups : []
   const modelOptions = [...new Set(safePickList.map((id) => String(id ?? '').trim()).filter(Boolean))]
   const groupedModelIds = new Set<string>()
   const groups = safeGroups

@@ -124,7 +124,7 @@ describe('RichMessageComposer markdown round-trip (P12-W23)', () => {
     // 注入后六类实体按类目出现；类目限定只出该类目。
     const all = resolveRichMentionItems('', syntheticFiles, syntheticEntities)
     const kinds = new Set(all.map((item) => item.kind))
-    for (const kind of ['file', 'agent', 'library', 'document', 'annotation', 'user']) {
+    for (const kind of ['file', 'agent', 'library', 'document', 'annotation', 'user'] as const) {
       expect(kinds.has(kind)).toBe(true)
     }
     const documents = resolveRichMentionItems('document#合同', syntheticFiles, syntheticEntities)
@@ -145,7 +145,7 @@ describe('RichMessageComposer markdown round-trip (P12-W23)', () => {
 
 describe('RichMessageComposer controlled value (P12-W23)', () => {
   it('clears only when host value is cleared; same value never resets content', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     const container = document.createElement('div')
     document.body.appendChild(container)
     let current = '保留 **草稿** 不动'
@@ -190,7 +190,7 @@ describe('RichMessageComposer controlled value (P12-W23)', () => {
   })
 
   it('renders toolbar after mount; FloatingComposer rich mode replaces textarea', async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
@@ -214,7 +214,7 @@ describe('RichMessageComposer controlled value (P12-W23)', () => {
       activeThreadGoal: null,
       route: 'chat',
       workspaceRoot: '/repo',
-      activeClawChannelId: null,
+      activeClawChannelId: '',
       clawChannels: []
     })
     const baseProps = {

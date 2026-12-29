@@ -33,6 +33,8 @@ const sampleThread = {
   id: 't1',
   title: '测试案件：超长标题用于验证悬停提示完整性',
   workspace: '/cases/ws-case-a',
+  model: 'auto',
+  mode: 'agent',
   updatedAt: new Date().toISOString(),
   preview: '',
   archived: false

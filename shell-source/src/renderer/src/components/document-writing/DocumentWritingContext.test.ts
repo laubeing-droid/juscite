@@ -38,7 +38,7 @@ function contextProbe(): ContextValue {
 let saveCalls: Array<Record<string, unknown>> = []
 
 beforeEach(async () => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   await i18n.changeLanguage('en')
   saveCalls = []
   ;(globalThis.window as unknown as { dsGui: unknown }).dsGui = {
