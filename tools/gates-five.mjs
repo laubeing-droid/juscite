@@ -15,13 +15,20 @@ const steps = [
   ['b2-a4-threadops', '.', [NODE, 'probes/probe-b2-a4-threadops.mjs']],
 ];
 
+function formatFailureOutput(stdout, stderr) {
+  const combined = [stdout, stderr].filter(Boolean).join('\n');
+  const failLines = combined.split(/\r?\n/).filter((l) => /\b(FAIL|ERROR|AssertionError|TypeError|ReferenceError)\b/.test(l)).slice(0, 40);
+  const tail = combined.slice(-1500);
+  return failLines.length ? `--- failed lines ---\n${failLines.join('\n')}\n--- tail ---\n${tail}` : tail;
+}
+
 let fail = 0;
 for (const [name, cwd, cmd] of steps) {
   const t0 = Date.now();
   const r = spawnSync(cmd[0], cmd.slice(1), { cwd, encoding: 'utf8', timeout: 900000, env: process.env });
   const ok = r.status === 0;
   if (!ok) fail += 1;
-  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name} (${Math.round((Date.now() - t0) / 1000)}s)${ok ? '' : '\n' + String(r.stderr || r.stdout).slice(-900)}`);
+  console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name} (${Math.round((Date.now() - t0) / 1000)}s)${ok ? '' : '\n' + formatFailureOutput(r.stdout, r.stderr)}`);
 }
 console.log(fail === 0 ? `GATES-FIVE ALL PASS${full ? ' (FULL)' : ' (b9=skip)'}` : `GATES-FIVE ${fail} FAILED`);
 process.exit(fail === 0 ? 0 : 1);

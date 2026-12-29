@@ -3,6 +3,9 @@
 packaging/assets-src/** -text
 packaging/vendor-licenses/** -text
 packaging/hashes/*.sha256 -text
+# tools/verify.ps1 对 dsh-engine 与 dsh-shims 全树做 SHA-256 核验；禁 EOL 归一化避免 Windows 干净 clone 把 LF 翻成 CRLF 致 3200+ 误漂移
+plugins/dsh-engine/** -text
+runtime/dsh-shims/** -text
 probes/fixtures/preview-regression-zh.pdf binary
 # 出域防线的钩子脚本必须 LF 行尾（CRLF 会让 #! 解释器行失效）
 tools/hooks/* text eol=lf

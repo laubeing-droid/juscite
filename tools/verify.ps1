@@ -104,21 +104,31 @@ if ($RegenerateHashes) {
 } else {
   if (-not (Test-Path $hashFile)) { Write-Fail 'integrity-hashes.txt missing (run -RegenerateHashes once)' }
   $rows = [System.IO.File]::ReadAllLines($hashFile)
-  $bad = 0; $checked = 0
+  $bad = 0; $checked = 0; $missing = 0; $mismatched = 0; $total = 0
+  $expectedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
   foreach ($row in $rows) {
     if ([string]::IsNullOrWhiteSpace($row)) { continue }
+    $total++
     $parts = $row -split '  ', 2
     if ($parts.Count -ne 2) { Write-Fail ("unparseable hash row: " + $row) }
     $rel = ($parts[1] -replace '/', '\')
+    [void]$expectedSet.Add($rel)
     $abs = Join-Path $appDir $rel
-    if (-not (Test-Path -LiteralPath $abs)) { Write-Output ("[FAIL] missing " + $rel); $bad++; continue }
+    if (-not (Test-Path -LiteralPath $abs)) { Write-Output ("[FAIL] missing " + $rel); $bad++; $missing++; continue }
     $h = Get-Sha256Hex $abs
     $checked++
     if (-not [string]::Equals($h, $parts[0], [System.StringComparison]::Ordinal)) {
-      Write-Output ("[FAIL] hash mismatch " + $rel); $bad++
+      Write-Output ("[FAIL] hash mismatch " + $rel); $bad++; $mismatched++
     }
   }
-  if ($bad -gt 0) { Write-Fail ($bad.ToString() + " hash failures of " + $checked) }
+  $unexpected = 0
+  foreach ($rel in $manifest) {
+    $normRel = ($rel -replace '/', '\')
+    if (-not $expectedSet.Contains($normRel)) {
+      Write-Output ("[FAIL] unexpected " + $normRel); $bad++; $unexpected++
+    }
+  }
+  if ($bad -gt 0) { Write-Fail ("$bad hash failures ($missing missing, $mismatched mismatched, $unexpected unexpected) of $total baseline ($checked hashed)") }
   Write-Pass ("integrity hashes verified: " + $checked + " files")
 }
 

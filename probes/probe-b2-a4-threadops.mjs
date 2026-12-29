@@ -39,7 +39,7 @@
  *   9. GUI 工具 part 事件 → GuiToolContext 记录 → resolve 命中该线程
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -103,7 +103,15 @@ if (!existsSync(MCP_ENTRY)) {
 // Phase 1 — spawned runtime, HTTP face (stub delegate: kernel hooks absent,
 // endpoints must still fully work - API-only tier)
 // ===========================================================================
-const rt = spawnRt({ port: PORT });
+// 2026-12-29 收口修复（Run 52513155993 2/66 偶发超时）：Phase 1 测纯核心线程 API
+// （fork/goal/todos/compact/resume-thread），无需后台挂载 9 域 DSH 插件池；
+// 未隔离时 serve-entry 在 JUSCITE_READY 后立即后台加载 MemOS 等重插件同步阻塞
+// 事件循环 5–15s，挤爆 waitTurnDone(8s)/collectSse(5s)。改传空 plugins.json 隔离
+// 插件池，66 条断言零改动。
+const emptyManifestDir = mkdtempSync(join(tmpdir(), 'juscite-a4-noplugins-'));
+const emptyManifest = join(emptyManifestDir, 'plugins.json');
+writeFileSync(emptyManifest, JSON.stringify({ version: 1, plugins: [] }), 'utf8');
+const rt = spawnRt({ port: PORT, extraEnv: { JUSCITE_PLUGINS_MANIFEST: emptyManifest } });
 try {
   // 门禁修复轮 2：预算 30s→90s；修复轮 3（#109）：90s→300s（就绪等待非断言，
   // rt.dead 短路=真死不多等）
@@ -120,7 +128,7 @@ try {
     process.exit(code || 1);
   }
 
-  const waitTurnDone = async (tid, turnId, ms = 8000) => {
+  const waitTurnDone = async (tid, turnId, ms = 15000) => {
     const t0 = Date.now();
     for (;;) {
       const r = await req(rt, `/v1/threads/${tid}/turns/${turnId}`);
@@ -132,7 +140,8 @@ try {
   const runTurn = async (tid, prompt) => {
     const r = await req(rt, `/v1/threads/${tid}/turns`, { method: 'POST', body: { prompt } });
     if (r.status !== 200) throw new Error(`turn start ${r.status}: ${r.text.slice(0, 200)}`);
-    await waitTurnDone(tid, r.json.turnId);
+    const st = await waitTurnDone(tid, r.json.turnId);
+    if (String(st).startsWith('timeout:')) throw new Error(`fixture turn ${st}`);
     return r.json;
   };
 
@@ -185,7 +194,7 @@ try {
     const del2 = await req(rt, `/v1/threads/${tid}/goal`, { method: 'DELETE' });
     const g2 = await req(rt, `/v1/threads/${tid}/goal`);
     check('GOAL-9', 'DELETE cleared:true → 幂等 false → goal:null', del1.json.cleared === true && del2.json.cleared === false && g2.json.goal === null, `${del1.json.cleared}/${del2.json.cleared}`);
-    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'goal_cleared'), 5000);
+    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'goal_cleared'), 15000);
     const kinds = frames.map((f) => f.kind);
     check('GOAL-10', '事件流 goal_updated×N + goal_cleared（事件携带 goal/cleared 字段）', kinds.filter((k) => k === 'goal_updated').length >= 4 && kinds.includes('goal_cleared') && frames.find((f) => f.kind === 'goal_updated')?.data?.goal?.objective === '完成合同审查', kinds.join(','));
     const ghost = await req(rt, '/v1/threads/thread_none/goal');
@@ -217,7 +226,7 @@ try {
     const del1 = await req(rt, `/v1/threads/${tid}/todos`, { method: 'DELETE' });
     const del2 = await req(rt, `/v1/threads/${tid}/todos`, { method: 'DELETE' });
     check('TODO-9', 'DELETE cleared:true → 幂等 false → todos:null', del1.json.cleared === true && del2.json.cleared === false && (await req(rt, `/v1/threads/${tid}/todos`)).json.todos === null, `${del1.json.cleared}/${del2.json.cleared}`);
-    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'todos_cleared'), 5000);
+    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'todos_cleared'), 15000);
     const kinds = frames.map((f) => f.kind);
     check('TODO-10', '事件流 todos_updated×N + todos_cleared（事件携带 todos/cleared）', kinds.filter((k) => k === 'todos_updated').length >= 3 && kinds.includes('todos_cleared') && frames.find((f) => f.kind === 'todos_updated')?.data?.todos?.threadId === tid, kinds.join(','));
   }
@@ -238,7 +247,7 @@ try {
     const detail = await req(rt, `/v1/threads/${tid}`);
     const compItems = (detail.json.turns ?? []).flatMap((t) => t.items).filter((i) => i.kind === 'compaction');
     check('CMP-4', 'compaction item 落库（turns[].items 可见，summary/replacedTokens 完整）', compItems.length === 1 && compItems[0].replacedTokens === cp.json.replacedTokens && compItems[0].summary === cp.json.summary, `items=${compItems.length}`);
-    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'compaction_completed'), 5000);
+    const frames = await collectSse(rt, tid, { sinceSeq: 0 }, (f) => f.some((x) => x.kind === 'compaction_completed'), 15000);
     const kinds = frames.map((f) => f.kind);
     const completed = frames.find((f) => f.kind === 'compaction_completed');
     check('CMP-5', 'compaction 事件：started + completed（completed 带 replacedTokens/summary）', kinds.includes('compaction_started') && kinds.includes('compaction_completed') && completed?.data?.replacedTokens === cp.json.replacedTokens && typeof completed?.data?.summary === 'string', kinds.join(','));
@@ -589,6 +598,7 @@ try {
   }
 } finally {
   cleanupRt(rt);
+  try { rmSync(emptyManifestDir, { recursive: true, force: true }); } catch { /* disposable */ }
 }
 
 // ===========================================================================
