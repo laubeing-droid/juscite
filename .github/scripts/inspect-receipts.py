@@ -25,3 +25,5 @@ def load(name):
     return inventory(d/'payload.txt')
 show('first pair',delta(load('firstReference'),load('firstCandidate')))
 show('deduplicated build',delta(load('repairedReference'),load('optimizedReference')))
+a,b=load('firstReference'),load('firstCandidate')
+show('candidate-only path and SHA256',[(p,b[p]) for p in sorted(b.keys()-a.keys())[:5]])
