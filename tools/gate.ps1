@@ -252,6 +252,12 @@ function Step-ShellBuild {
   if (-not (Test-Path -LiteralPath (Join-Path $shellRoot 'package.json'))) { Write-Fail "shell-source missing: $shellRoot" }
   Push-Location $shellRoot
   try {
+    # tsc never removes obsolete JS. Clean the shell outputs before a full
+    # build so stale files cannot enter ASAR via the later directory mirror.
+    if ($selected -contains 'renderer') {
+      & npm.cmd run clean
+      if ($LASTEXITCODE -ne 0) { Write-Fail 'shell output cleanup failed' }
+    }
     & node (Join-Path $shellRoot 'node_modules\typescript\bin\tsc') -p tsconfig.node.json
     if ($LASTEXITCODE -ne 0) { Write-Fail "shell tsc failed: exit $LASTEXITCODE" }
     & node (Join-Path $shellRoot 'scripts\build-preload.mjs')

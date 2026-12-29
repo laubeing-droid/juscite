@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { PluginManifestOwner } from './plugin-manifest.js';
+import { PluginManifestOwner } from '../src/main/plugin-manifest.js';
 
 const current = ['workspace', 'skills', 'docs', 'flow', 'legal', 'schedule-links', 'cases', 'knowledge', 'butler'];
 const previous = [...current, 'data-provider', 'calc', 'viz', 'patent', 'memory'];

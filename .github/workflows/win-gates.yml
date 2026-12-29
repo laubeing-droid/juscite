@@ -224,6 +224,7 @@ jobs:
           . .github/scripts/ci-lib.ps1
           Initialize-Ci
           $dir = (Resolve-Path 'packaging/out/app-dir').Path
+          Invoke-NodeGate 'app-dir lawyer workflow' @('.github/scripts/probe-assembled-lawyer.mjs', $dir) 12
           Invoke-NodeGate 'app-dir 14 to 9' @('.github/scripts/probe-installed-legacy-profile.mjs', $dir) 10
           Invoke-NodeGate 'app-dir business UI' @('probes/probe-candidate-business-ui.mjs', $dir) 30
           Write-CiSummary 'Before NSIS'

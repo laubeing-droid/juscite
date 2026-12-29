@@ -127,6 +127,10 @@ async function main() {
   assert.ok(process.argv[2], 'supply the installed Juscite directory')
   const appDir = resolve(process.argv[2])
   for (const name of ['Juscite.exe', 'Uninstall Juscite.exe', 'resources/app.asar']) assert.ok(existsSync(join(appDir, name)), name)
+  await exerciseLawyer(appDir, process.argv[3])
+}
+
+export async function exerciseLawyer(appDir, receipts) {
   const { withCandidatePage } = await import(pathToFileURL(resolve('probes/candidate-product-rig.mjs')))
   const source = await fixture()
   const phases = []
@@ -214,11 +218,11 @@ async function main() {
   assert.deepEqual(readFileSync(sourcePath), source)
   const result = { phases, syntheticOnly: true, caseId: records.caseId, documentId: records.id, restoredRevision: 4,
     sourceSha256: digest(source), deliverySha256: digest(records.final.bytes), bytes: records.final.bytes.length }
-  const out = resolve(process.argv[3] || profile)
+  const out = resolve(receipts || profile)
   mkdirSync(out, { recursive: true })
   copyFileSync(records.final.path, join(out, 'lawyer-opinion.docx'))
   writeFileSync(join(out, 'lawyer-result.json'), JSON.stringify(result, null, 2) + '\n')
-  console.log('PASS installed lawyer workflow', JSON.stringify(result))
+  console.log('PASS native lawyer workflow', JSON.stringify(result))
 }
 
 if (import.meta.main !== false) await main()
