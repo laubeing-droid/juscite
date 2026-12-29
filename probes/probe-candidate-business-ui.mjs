@@ -13,6 +13,7 @@ import { join, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { withCandidatePage, createCandidateModelFixture, waitForCandidateClients } from './candidate-product-rig.mjs'
 import { mailFixture } from './mail-synthetic-fixture.mjs'
+import { checkCalculatorNavigation, checkCalculatorRecords } from './calculator-contract.mjs'
 import { makeChecks } from './rig.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url)), appDir = resolve(process.argv[2] || '')
@@ -38,7 +39,7 @@ async function waitForAsync(page, predicate, arg) {
     })(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('async UI condition exceeded original 12s operation budget')), 12000) })])
   } finally { stopped = true; clearTimeout(timer) }
 }
-let provider, mail, artifactRoot, mailBackupProof, calculatorFailure
+let provider, mail, artifactRoot, mailBackupProof
 try {
   provider = await createCandidateModelFixture()
   const { model, hits: modelHits, state } = provider
@@ -50,9 +51,9 @@ try {
     const label = (name, scope = page) => scope.getByLabel(name, { exact: true })
     const status = text => page.getByRole('status').filter({ hasText: text }).waitFor()
     const refreshHome = async view => {
-      const sources = view.locator('details.juscite-home-sources')
+      const sources = view.locator('details.juscite-home-sources').filter({ has: page.locator('summary', { hasText: /^数据口径与来源状态/ }) })
       if (!await sources.evaluate(node => node.open)) await sources.locator('summary').click()
-      await button('刷新全部来源', view).click()
+      await button('刷新全部来源', sources).click()
     }
     // Real native bridge captures the current owner cookie; never extract a
     // cookie/token or make a direct bearer request around the access boundary.
@@ -69,7 +70,12 @@ try {
       await page.locator('[data-app-drawer-row="plugin:' + id + '"]').click()
     }
     const shot = name => page.screenshot({ path: join(root, name + '.png'), fullPage: true })
-    const today = await page.evaluate(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }))
+    // The case form, ledger and home page use the workstation's calendar.
+    // Hearings explicitly request Beijing time. They can be a day apart.
+    const [today, hearingDay] = await page.evaluate(() => {
+      const now = new Date()
+      return [now.toLocaleDateString('sv-SE'), now.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })]
+    })
     const password = 'SYNTHETIC-BUSINESS-ONLY-20261204'
     const throughStepUp = async ready => {
       const dialog = page.getByRole('dialog', { name: '重新验证身份', exact: true })
@@ -119,6 +125,8 @@ try {
     await page.locator('[data-u6-activity-rail]').waitFor()
     verify('real-app-shell', 'actual candidate shows the real rail and native runtime bridge', await page.locator('[data-u6-activity-rail]').count() === 1 && await page.evaluate(() => typeof window.dsGui.runtimeRequest === 'function'))
 
+    await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '工作台', exact: true }).click()
+    await page.locator('.ds-chat-composer').getByText(model, { exact: true }).waitFor()
     await open('case-leads'); await page.locator('[data-leads-workbench]').waitFor()
     await button('新建线索').click(); await label('线索标题').fill('不保存的候选草稿'); await button('取消线索编辑').click()
     verify('lead-cancel', 'normal cancellation leaves the authoritative lead store empty', (await api('/leads')).records.length === 0)
@@ -193,7 +201,7 @@ try {
 
     // The only concurrent mutation below is a declared real-API fixture actor;
     // the user operation remains the stale normal UI save, with no mocked 409.
-    await button('编辑').click(); await label('案名 *').fill('不应覆盖并发写的草稿')
+    await button('编辑', page.locator('[data-cases-workbench]')).click(); await label('案名 *').fill('不应覆盖并发写的草稿')
     const concurrent = (await api('/workbench/case?id=' + caseA.id)).case
     await api('/workbench/save', { ...concurrent, expectedRevision: concurrent.revision, title: caseA.title })
     await button('保存案件').click(); await page.getByRole('alert').filter({ hasText: /冲突|修订|更新|版本/ }).waitFor()
@@ -223,20 +231,17 @@ try {
     verify('deadline-saved', 'real reviewed deadline belongs to the same node and does not copy its work date', deadline.nodeId === node.id && deadline.dueDate === '2026-03-17' && (await api('/workbench/case?id=' + caseA.id)).nodes.find(row => row.id === node.id).dueDate === today)
 
     await open('juscite-calculators'); await label('诉讼标的额（元）').waitFor()
-    // The frozen 13-button check and #126/#144's 14 domains plus two
-    // extensions disagree. Record the original failure and still exercise
-    // calculations, exports and the rest of the workflow. finish() stays red.
-    try {
-      verify('calculator-groups', 'real candidate calculator exposes all thirteen normal groups', await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').count() === 13)
-    } catch (error) {
-      if (!(error instanceof assert.AssertionError)) throw error
-      calculatorFailure = error
-    }
-    const groups = await page.getByRole('navigation', { name: '计算器分类' }).getByRole('button').allTextContents()
-    console.log('CALCULATOR_BUTTONS=' + JSON.stringify(groups))
-    assert.deepEqual(groups, ['执行与清偿', '诉讼费用', '民间借贷', '交通事故与人身损害', '违约金与逾期利息',
-      '迟延履行利息', '律师费', '工伤与劳动报酬', '期间推算', '个人所得税', '房贷', '存款利息', '刑期日期试算',
-      '日期与金额', '费率表', '已装计算工具'])
+    // #144 allows additions. Compare every form with the approved registry.
+    const calc = (path, body) => api(path, body, 'calc')
+    const catalog = await calc('/catalog')
+    const opened = await checkCalculatorNavigation(page, catalog)
+    const exported = await checkCalculatorRecords(calc, root, async path => {
+      const reply = await request(path)
+      assert.equal(reply.status, 200, path)
+      return reply.body
+    })
+    verify('calculator-groups', 'each registered form and extension opens and every core method matches its fixture, references and XLSX',
+      catalog.groups.every(group => opened.includes(group.name) && group.methods.every(method => exported.includes(method))))
     await label('关联案件').selectOption(caseA.id); await label('诉讼标的额（元）').fill('100000.00')
     await button('试算并保存').click(); await status('试算已保存')
     verify('calculator-result', 'actual candidate form returns 2300.00 from the existing calculation owner', await page.getByText('2300.00', { exact: true }).count() === 1)
@@ -272,6 +277,7 @@ try {
     await label('营收案件范围', revenue).selectOption(caseA.id)
     const metric = (name, scope = revenue) => scope.locator('.jc-metrics > div').filter({ has: page.getByText(name, { exact: true }) }).locator('strong')
     await page.waitForFunction(() => [...document.querySelectorAll('[data-revenue-workbench] .jc-metrics > div')].some(row => row.querySelector('span')?.textContent === '本月已收（元）' && row.querySelector('strong')?.textContent === '0.00'))
+    assert.equal((await api('/revenue?case_id=' + caseA.id, undefined, 'calc')).as_of, today)
     assert.equal(await metric('待收（元）').innerText(), '500.00')
     await open('workspace-home'); const pendingHome = page.getByRole('main', { name: '工作台首页', exact: true })
     await refreshHome(pendingHome)
@@ -298,12 +304,16 @@ try {
     await open('hearing-calendar'); await button('新增开庭').click()
     const hearingForm = page.getByRole('dialog', { name: '新增开庭（传票录入）', exact: true })
     await label('关联案件', hearingForm).selectOption(caseA.id); await label('庭期类型', hearingForm).selectOption('谈话')
-    await label('日期', hearingForm).fill(today); await label('时间（北京时间）', hearingForm).fill('23:30')
+    await label('日期', hearingForm).fill(hearingDay); await label('时间（北京时间）', hearingForm).fill('23:30')
     await label('承办法院', hearingForm).fill('合成候选法院甲'); await label('法庭 / 房间', hearingForm).fill('合成第一法庭')
     await label('审判长', hearingForm).fill('合成审判长'); await label('备注', hearingForm).fill('合成通知人工录入；不代表真实法院通知')
+    await button('保存庭期', hearingForm).click()
+    await label('仍要登记的原因', hearingForm).waitFor()
+    assert.equal((await api('/hearings?caseId=' + caseA.id + '&status=all', undefined, 'schedule-links')).hearings.length, 0)
+    await label('预计分钟数', hearingForm).fill('20')
     await button('保存庭期', hearingForm).click(); await page.getByRole('article', { name: '庭期详情', exact: true }).waitFor()
     const hearing = (await api('/hearings?caseId=' + caseA.id + '&status=all', undefined, 'schedule-links')).hearings[0]
-    verify('real-hearing', 'normal form persists one same-case hearing and real monthly grid', hearing.caseId === caseA.id && hearing.type === '谈话' && await page.getByRole('grid', { name: '开庭月历' }).count() === 1)
+    verify('real-hearing', 'normal form persists one same-case hearing and real monthly grid', hearing.caseId === caseA.id && hearing.type === '谈话' && hearing.estimatedMinutes === 20 && await page.getByRole('grid', { name: '开庭月历' }).count() === 1)
     await button('排期列表').click(); await label('搜索案号 / 当事人 / 法庭 / 审判长').fill('合成第一法庭')
     await page.locator('tr[data-hearing-id="' + hearing.id + '"]').waitFor()
     verify('hearing-search', 'actual schedule list filters by persisted courtroom', await page.locator('tr[data-hearing-id="' + hearing.id + '"]').count() === 1)
@@ -333,7 +343,7 @@ try {
     await button('打开关联案件', intakePage).click(); await page.getByRole('heading', { name: '合成候选隔离案件乙', exact: true }).waitFor()
     await page.getByRole('tab', { name: '证据材料', exact: true }).click()
     verify('cross-case-material-isolation', 'second real case cannot display first-case evidence', await page.locator('[data-case-evidence-id="' + material.id + '"]').count() === 0)
-    await button('编辑').click(); await label('状态').selectOption('active'); await label('对方主体').fill(caseA.party)
+    await button('编辑', page.locator('[data-cases-workbench]')).click(); await label('状态').selectOption('active'); await label('对方主体').fill(caseA.party)
     await button('保存案件').click(); await page.locator('[data-conflict-findings]').waitFor()
     verify('real-conflict-gate', 'normal admission rejects a live existing-party conflict and preserves the editable source draft', (await api('/workbench/case?id=' + caseB)).case.case_status === 'draft' && await label('对方主体').inputValue() === caseA.party)
     await page.getByRole('checkbox', { name: '我已对命中线索完成专业复核，允许收案', exact: true }).check()
@@ -458,7 +468,8 @@ try {
     const blockedJob = (await api('/mail/jobs')).jobs.find(row => row.message_id === blockedMail.id)
     const receipts = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: '收发任务与回执' }) })
     if (await receipts.getAttribute('open') === null) await receipts.locator('summary').click()
-    await page.getByText('当前出站许可未允许联网，邮件操作未继续', { exact: true }).waitFor()
+    assert.ok(blockedJob?.id)
+    await receipts.locator('[data-mail-job="' + blockedJob.id + '"]').getByText('当前出站许可未允许联网，邮件操作未继续', { exact: true }).waitFor()
     verify('mail-privacy-send-denied', 'normal privacy enable refuses the actual native mail worker before any SMTP connection and preserves the failed source', blockedJob?.error_code === 'policy_blocked' && blockedJob.status === 'failed' && (await api('/mail/message?id=' + blockedMail.id)).message.status === 'failed' && mail.wire.connections === beforeBlockedConnections)
     await open('workspace-privacy'); await button('关闭隐私保护').click(); await throughStepUp(button('一键开启隐私保护'))
     assert.equal((await request('/v1/juscite.airplane.gate/state')).body.enabled, false)
@@ -557,11 +568,25 @@ try {
     verify('full-reopen-case', 'actual renderer reload preserves the converted source and case', (await api('/workbench/case?id=' + caseA.id)).nodes.some(row => row.id === node.id && row.name === node.name))
     await page.getByRole('tab', { name: '办案笔记', exact: true }).click(); await page.getByText('合成候选案件独有笔记', { exact: true }).waitFor()
     verify('full-reopen-note', 'same normal case reopens its persisted independent work note', true)
-    await button('编辑').click(); await label('状态').selectOption('closed'); await label('结案日期').fill(today)
-    await button('保存案件').click(); await status('案件已保存'); await label('实际案件代理费').filter({ hasText: '2000.00元 · 待收' }).waitFor()
+    await button('编辑', page.locator('[data-cases-workbench]')).click(); await label('状态').selectOption('closed'); await label('结案日期').fill(today)
+    const saveAfterPreflight = async confirm => {
+      const prompt = page.waitForEvent('dialog', { timeout: 15000 }).then(async dialog => {
+        const valid = dialog.type() === 'confirm' && dialog.message().startsWith('结案预检') &&
+          ['待办', '期限', '庭期', '费用', '未读邮件', '确认保存？'].every(text => dialog.message().includes(text))
+        if (valid && confirm) await dialog.accept()
+        else await dialog.dismiss()
+        assert.ok(valid, 'case closure requires the complete preflight before confirmation')
+      })
+      await Promise.all([prompt, button('保存案件').click()])
+    }
+    const beforeClosure = (await api('/workbench/case?id=' + caseA.id)).case
+    await saveAfterPreflight(false)
+    assert.equal((await api('/workbench/case?id=' + caseA.id)).case.revision, beforeClosure.revision)
+    assert.equal((await api('/fees', undefined, 'calc')).records.filter(row => row.source_type === 'case' && row.source_id === caseA.id).length, 0)
+    await saveAfterPreflight(true); await status('案件已保存'); await label('实际案件代理费').filter({ hasText: '2000.00元 · 待收' }).waitFor()
     const caseFees = (await api('/fees', undefined, 'calc')).records.filter(row => row.source_type === 'case' && row.source_id === caseA.id)
     verify('closed-case-agency-fee', 'real persistent normal closure books the separate 2000元 agency fee, never the 50万元 principal', caseFees.length === 1 && caseFees[0].amount_cents === '200000')
-    await button('编辑').click(); await button('保存案件').click(); await status('案件已保存')
+    await button('编辑', page.locator('[data-cases-workbench]')).click(); await saveAfterPreflight(true); await status('案件已保存')
     verify('closed-case-fee-idempotent', 'normal repeated save of the same closed source never creates another fee', (await api('/fees', undefined, 'calc')).records.filter(row => row.source_type === 'case' && row.source_id === caseA.id).length === 1)
     verify('renderer-errors', 'complete built candidate has no unhandled renderer error during business chain', errors.length === 0, errors.join('; '))
 
@@ -569,9 +594,14 @@ try {
     // window resizing/collapse/overlay recovery belongs to root's independent
     // computer-use round; never emulate a viewport to reach those breakpoints.
     await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '工作台', exact: true }).click()
+    const chatWorkspace = await page.evaluate(async () => (await window.dsGui.getSettings()).workspaceRoot)
+    const workspaceRelative = relative(root, chatWorkspace)
+    assert.ok(workspaceRelative && !workspaceRelative.startsWith('..') && !isAbsolute(workspaceRelative), 'chat workspace belongs to the isolated account')
+    const mixedCaseFile = 'S165-Workspace-合成材料.txt'
+    writeFileSync(join(chatWorkspace, mixedCaseFile), '仅用于核对本机工作区路径', { flag: 'wx' })
     state.mode = 'chat-compact'; state.chatRequests = []
     const fact = 'S165-FACT 合成约定日2030-01-02，仅供隔离测试。'
-    const composer = page.locator('.ds-chat-stage textarea').last()
+    const composer = page.locator('.ds-chat-stage .ds-chat-composer > textarea')
     const chat = async prompt => {
       const replyNumber = state.chatRequests.filter(row => !row.summary).length + 1
       await composer.fill(prompt); await button('发送').click()
@@ -622,6 +652,10 @@ try {
     }
     writeFileSync(join(root, 's165-splitters.json'), JSON.stringify({ viewport: await page.evaluate(() => ({ innerWidth, innerHeight, devicePixelRatio })), splitters: splitterProof }, null, 2))
     verify('s165-keyboard-splitters', 'both actual separators accept Tab/Shift-Tab, arrows and Home/End with real range, pane linkage and visible focus', splitterProof.every(row => row.tabLeaves && row.tabReturns && row.max > row.min && row.value === row.max && row.controlsExists && row.focused && row.focusOutline))
+    // Leave room for the workspace tree on smaller desktops after testing both maxima.
+    await page.getByRole('separator', { name: '项目与会话栏宽度', exact: true }).press('Home')
+    await page.getByRole('separator', { name: '右侧标签栏宽度', exact: true }).press('End')
+    await page.locator('[data-u4-file-tree]').getByRole('button', { name: mixedCaseFile, exact: true }).waitFor()
     await shot('s165-wide-keyboard-splitters'); await button('收起右侧栏').click()
 
     await page.locator('[data-u6-activity-rail]').getByRole('button', { name: '设置', exact: true }).click()
@@ -677,6 +711,7 @@ try {
     writeFileSync(join(root, 's165-appearance.json'), JSON.stringify({ themes, original: appearance, testedScale: nextScale, fontState, fontFocus, zoomBefore, zoomed, errors }, null, 2))
     verify('s165-scale-focus', 'actual font scaling preserves keyboard focus and normal native zoom changes then restores scale without renderer errors', fontFocus && zoomed.ratio < zoomBefore.ratio && zoomed.width > zoomBefore.width && errors.length === 0, errors.join('; '))
 
+    assert.equal(await page.evaluate(async () => (await window.dsGui.getSettings()).agents.juscite.model), model)
     writeFileSync(join(root, 'business-source-ids.json'), JSON.stringify({ caseA: caseA.id, caseB, lead: lead.id, node: node.id, task: task.id, material: material.id, deadline: deadline.id, consultation: consultation.id, hearing: hearing.id, project: project.id, review: review.id, mail: inbound.id, courier: courier.id }, null, 2))
     writeFileSync(join(root, 'synthetic-provider-wire.json'), JSON.stringify(modelHits, null, 2))
   })
@@ -686,7 +721,6 @@ try {
   const logNeedles = [Buffer.from(mail.password), Buffer.from(Buffer.from(mail.password).toString('base64'))]
   writeFileSync(join(artifactRoot, 'mail-credential-proof.json'), JSON.stringify({ ...mailBackupProof, logs: logNames, logsCheckedAfterNativeQuit: true, logBytes: logBytes.map(bytes => bytes.length), logFindings: logBytes.map((bytes, index) => ({ name: logNames[index], literalPresent: bytes.includes(logNeedles[0]), base64Present: bytes.includes(logNeedles[1]) })), passwordWrittenToReceipt: false }, null, 2))
   verify('mail-no-credential-leak', 'actual normal backup and flushed native/runtime logs omit the synthetic mailbox credential and native secrets store', mailBackupProof?.actualCasesStore && mailBackupProof.archiveMembers > 0 && mailBackupProof.secretStoreAbsent && logBytes.some(bytes => bytes.length > 0) && logBytes.every(bytes => logNeedles.every(needle => !bytes.includes(needle))))
-  if (calculatorFailure) throw calculatorFailure
 } catch (error) {
   if (artifactRoot && provider) writeFileSync(join(artifactRoot, 'synthetic-provider-wire.json'), JSON.stringify(provider.hits, null, 2))
   if (!assertionFailed) check('fatal', 'actual candidate business chain completed without a fixture or product exception', false, error.stack || String(error))

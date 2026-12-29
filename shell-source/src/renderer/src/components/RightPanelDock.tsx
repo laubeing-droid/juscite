@@ -83,14 +83,14 @@ function RightPanelTabContent({ activeTab, props }: { activeTab: RightPanelTab; 
   const bodyCls = 'h-full max-h-full w-full flex-col'
   const content = activeTab.type === 'side' ? <SideConversationPanel embedded className={bodyCls} />
     : activeTab.type === 'files' ? (props.panelWidthPx >= 384
-      ? <div className="flex h-full min-h-0 w-full"><WorkspaceFileTreePanel workspaceRoot={props.workspaceRoot} className="min-w-0 flex-1" conversationFiles={props.conversationFiles} onOpenWorkspaceFile={props.onOpenWorkspaceFile} onOpenConversationFile={props.onOpenConversationFile} onClose={props.onClosePanel} /></div>
-      : <ConversationFilesPanel files={props.conversationFiles} activeThreadId={props.activeThreadId} workspaceRoot={props.workspaceRoot} className={bodyCls} onClose={props.onClosePanel} onOpenWorkspaceFile={props.onOpenWorkspaceFile} />)
+      ? <div className="flex h-full min-h-0 w-full"><WorkspaceFileTreePanel workspaceRoot={props.workspaceRootRaw} className="min-w-0 flex-1" conversationFiles={props.conversationFiles} onOpenWorkspaceFile={props.onOpenWorkspaceFile} onOpenConversationFile={props.onOpenConversationFile} onClose={props.onClosePanel} /></div>
+      : <ConversationFilesPanel files={props.conversationFiles} activeThreadId={props.activeThreadId} workspaceRoot={props.workspaceRootRaw} className={bodyCls} onClose={props.onClosePanel} onOpenWorkspaceFile={props.onOpenWorkspaceFile} />)
     : activeTab.type === 'browser' ? <DevBrowserPanel blocks={props.devPreviewBlocks} preferredUrl={props.latestDevPreviewUrl} className={bodyCls} onCollapse={props.onClosePanel} />
     : activeTab.type === 'artifacts' ? <ArtifactsPanel artifacts={props.artifacts} activeThreadId={props.activeThreadId} className={bodyCls} onPreview={props.onPreviewArtifact} onDownload={props.onDownloadArtifact} onBackToTask={props.onBackToArtifactTask} />
     : activeTab.type === 'todo' ? <TodoPanel className="h-full max-h-full w-full" onCollapse={props.onClosePanel} onOpenPlan={props.onOpenPlan} />
     : activeTab.type === 'changes' ? <ChangeInspector blocks={props.blocks} className={bodyCls} onCollapse={props.onClosePanel} />
     : activeTab.type === 'plan' ? <PlanPanel workspaceRoot={props.workspaceRootRaw} activeThreadId={props.activeThreadId} runtimeReady={props.runtimeReady} busy={props.busy} className="h-full max-h-full w-full" onCollapse={props.onClosePanel} onBuildPlan={props.onBuildPlan} />
-    : <WorkspaceFilePreviewPanel target={props.filePreviewTarget} workspaceRoot={props.workspaceRoot} className={bodyCls} onClose={props.onClosePanel} onBack={() => props.onOpenTabType('files')} />
+    : <WorkspaceFilePreviewPanel target={props.filePreviewTarget} workspaceRoot={props.workspaceRootRaw} className={bodyCls} onClose={props.onClosePanel} onBack={() => props.onOpenTabType('files')} />
   return <Suspense fallback={<div className="h-full w-full bg-ds-sidebar" />}>{content}</Suspense>
 }
 

@@ -237,7 +237,9 @@ export async function createCandidateModelFixture() {
       const raw=Buffer.concat(chunks).toString('utf8');
       const body=JSON.parse(raw), userIndex=body.messages.findLastIndex(row=>row.role==='user'), user=body.messages[userIndex];
       const prompt=typeof user.content==='string'?user.content:user.content.map(row=>row.text||'').join('');
-      const phase=prompt.startsWith('逐项审查')?'segment':prompt.startsWith('独立复核')?'independent':prompt.startsWith('联动核查')?'cross':'other';
+      // The review strategy and party profile precede the instruction. Only a full instruction line
+      // can select a phase, never an occurrence inside the JSON-encoded synthetic contract.
+      const phase=/^逐项审查当前合同分段。/m.test(prompt)?'segment':/^独立复核当前合同分段及初审意见/m.test(prompt)?'independent':/^联动核查全部分段和独立复核意见/m.test(prompt)?'cross':'other';
       const contextText=phase==='other'?null:prompt.split('\n').find(line=>line.startsWith(phase==='cross'?'{"issues":':'{"start":'));
       const context=phase==='other'?null:JSON.parse(contextText);
       hits.push({phase,start:context?.start,trailingWhitespace:prompt!==prompt.trimEnd(),contextFollowedByText:!!contextText&&!prompt.trimEnd().endsWith(contextText),model:body.model,cookie:request.headers.cookie||'',tools:(body.tools||[]).map(row=>row.function?.name||row.name)});

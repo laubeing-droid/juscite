@@ -124,6 +124,12 @@ function useSettingsFormPersistence(
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
   const [pendingRuntimeReconnect, setPendingRuntimeReconnect] = useState(false)
+  const pendingModel = useRef<{ model: string; providerId: string } | null>(null)
+  const applyConnectedModel = (): void => {
+    const selected = pendingModel.current
+    pendingModel.current = null
+    if (selected) useChatStore.getState().setComposerModel(selected.model, selected.providerId)
+  }
   const saveTimer = useRef<number | null>(null), statusTimer = useRef<number | null>(null), draftVersion = useRef(0)
   useEffect(() => () => { if (saveTimer.current) window.clearTimeout(saveTimer.current); if (statusTimer.current) window.clearTimeout(statusTimer.current) }, [])
 
@@ -165,13 +171,20 @@ function useSettingsFormPersistence(
     setForm(next); emitRendererSettingsChanged(next); setSaveStatus(next.nativeAudit?.recorded === false ? 'partial' : 'saved')
     setSaveError(next.nativeAudit?.recorded === false ? '设置已保存在本机，但操作审计未写入：' + (next.nativeAudit.code || '审计通道不可用') : null)
     if (reconnect) {
+      // Only an explicit model activation replaces the current composer selection.
+      const { model, providerId } = next.agents.juscite
+      pendingModel.current = partial.agents?.juscite?.model && providerId ? { model, providerId } : null
       if (busy) { setPendingRuntimeReconnect(true) }
-      else { const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true }); if (!connected.ready) throw new Error('设置已保存，运行时尚未连接；请在连接状态中重试。') }
+      else {
+        const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
+        if (!connected.ready) throw new Error('设置已保存，运行时尚未连接；请在连接状态中重试。')
+        if (version === draftVersion.current) applyConnectedModel()
+      }
     }
     void probeRuntime('background'); return next
   }
   const applyPendingRuntimeReconnect = async (): Promise<void> => {
-    try { const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true }); if (connected.ready) setPendingRuntimeReconnect(false) }
+    try { const connected = await rendererRuntimeClient.reconnectRuntime({ forceRestart: true }); if (connected.ready) { applyConnectedModel(); setPendingRuntimeReconnect(false) } }
     catch (e) { setSaveError(e instanceof Error ? e.message : String(e)) }
   }
   const sharedApiKey = form ? getModelProviderSettings(form).apiKey : ''
