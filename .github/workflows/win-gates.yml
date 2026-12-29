@@ -19,6 +19,7 @@ on:
           - all
           - probes
           - package
+          - desktop
   push:
     branches: [main]
     paths-ignore:
@@ -186,7 +187,7 @@ jobs:
 
   reference:
     name: Clean Windows reference payload
-    if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'package'
+    if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'package' || inputs.tier == 'desktop'
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
@@ -214,6 +215,24 @@ jobs:
           name: reference
           path: reference/
           if-no-files-found: error
+
+      # Optional interactive diagnosis on a separate run. The normal reference
+      # and independent package jobs never use this as installation evidence.
+      - name: Exercise native UI on the assembled app-dir
+        if: inputs.tier == 'desktop'
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          $dir = (Resolve-Path 'packaging/out/app-dir').Path
+          Invoke-NodeGate 'app-dir 14 to 9' @('.github/scripts/probe-installed-legacy-profile.mjs', $dir) 10
+          Invoke-NodeGate 'app-dir business UI' @('probes/probe-candidate-business-ui.mjs', $dir) 30
+          Write-CiSummary 'Before NSIS'
+      - if: always() && inputs.tier == 'desktop'
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-gates-package-logs-${{ github.run_id }}
+          path: ci-logs/
+          retention-days: 7
 
   compare:
     name: Independent Windows payload comparison

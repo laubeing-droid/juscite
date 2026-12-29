@@ -6,6 +6,7 @@
  */
 
 import { createRequire } from 'node:module';
+import { memosRoot } from './memos-root.js';
 import { guardRoute, json, readBody, verifyCaseExists } from '../lib/http.mjs';
 import { isHomeKind, parseJsonSafe } from '../lib/shared.js';
 import {
@@ -29,7 +30,7 @@ let auditDb = null;
 function openDb(dbFile) {
   if (auditDb) return auditDb;
   try {
-    const BetterSqlite3 = createRequire(new URL('../upstream/MemOS/package.json', import.meta.url))('better-sqlite3');
+    const BetterSqlite3 = createRequire(new URL('package.json', memosRoot))('better-sqlite3');
     auditDb = new BetterSqlite3(dbFile);
   } catch {
     auditDb = new DatabaseSync(dbFile);

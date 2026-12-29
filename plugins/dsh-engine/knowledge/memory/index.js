@@ -7,12 +7,14 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { DENSE_DIMENSIONS, DENSE_MODEL_ID, MEMORY_CATEGORIES, MEMORY_TOOL_NAMES } from '../lib/shared.js';
-import { bootstrapMemoryCore } from '../upstream/MemOS/dist/core/pipeline/memory-core.js';
+import { memosRoot } from './memos-root.js';
 import { createLocalEmbeddingProvider } from './embedding-provider.js';
 import { createMemoryHostAdapter } from './host-adapter.js';
 import { createLegalExperience, mountLegalExperience } from './legal-experience.js';
 import { mountMemoryPanel } from './memory-panel.js';
 import { createScopedCoreResolver } from './scopes.js';
+
+const { bootstrapMemoryCore } = await import(new URL('dist/core/pipeline/memory-core.js', memosRoot));
 
 export { MEMORY_TOOL_NAMES };
 

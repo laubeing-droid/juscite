@@ -68,7 +68,11 @@ function Invoke-Gate {
   ("### {0}: {1} {2}`n{3}" -f $Name, $Exe, ($ArgList -join ' '), $text) | Set-Content -Encoding UTF8 -LiteralPath $logF
   $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() })
   $tail = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
-  if ($exit -ne 0 -and $Name -match '^installed |^gate.ps1|^verify.ps1|^ZIP |^full candidate') {
+  if ($exit -ne 0 -and $Name -match '^app-dir |^installed |^gate.ps1|^verify.ps1|^ZIP |^full candidate') {
+    if ($Name -match '^app-dir |^installed ') {
+      $trace = ($lines | Where-Object { $_ -match 'waiting for (locator|getBy)|intercepts pointer|probe-(candidate-business-ui|installed-lawyer|installed-legacy-profile)\.mjs:\d+' -and $_ -notmatch 'token|password|cookie|secret|https?://' } | Select-Object -First 4) -join ' '
+      if ($trace) { Write-Host ("::notice::{0} {1}" -f $Name, ($trace.Substring(0,[Math]::Min(700,$trace.Length)) -replace '%','%25')) }
+    }
     $summary = ($lines | Where-Object { $_ -match 'FAIL|Error:|AssertionError|Exception' } | Select-Object -Last 2) -join ' '
     $summary = ($summary -replace '%','%25' -replace '[\r\n]',' ')
     Write-Host ("::error::{0} {1}" -f $Name, $summary.Substring(0, [Math]::Min(480,$summary.Length)))

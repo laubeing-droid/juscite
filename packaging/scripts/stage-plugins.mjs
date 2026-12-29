@@ -213,7 +213,15 @@ async function pack(name,src,dst,scratch){
     if(!existsSync(result)||!readFileSync(result).equals(readFileSync(join(input,rel))))fail('pack',name+'/'+rel)
   }
   copy(join(src,'package.json'),join(dst,'package.json'))
-  if(mem)memory(join(src,'upstream/MemOS'),join(dst,'upstream/MemOS'),scratch)
+  if(mem){
+    // NSIS 7z extraction goes through $PLUGINSDIR/7z-out. At 205..211
+    // relative characters three nested files were silently lost. Move the
+    // complete vendor root, including its original license, without pruning.
+    const compact=join(dst,'mem')
+    if(existsSync(compact))fail('extra',compact)
+    renameSync(join(dst,'upstream/MemOS'),compact)
+    memory(join(src,'upstream/MemOS'),compact,scratch)
+  }
   if(ks)knowledge(src,dst)
   if(name==='schedule-links'){
     const vendor=join(dst,'vendor/@deepseek-ai/dsh-util-time')

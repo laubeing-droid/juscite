@@ -89,6 +89,13 @@ try {
     await page.locator('[data-model-gateway-models] input[type=password]').fill('synthetic-business-provider-key')
     await label('接口地址').fill(provider.origin + '/v1')
     await button('测试连接并拉取清单').click()
+    // Custom is an HTTPS-only remote provider. Keep the negative check,
+    // then use the supported local OpenAI-compatible provider for loopback.
+    await page.locator('[data-model-gateway-models]').getByRole('alert').filter({ hasText: 'not https' }).waitFor()
+    assert.equal(provider.state.modelsRequests, 0, 'remote credentials must not reach the local server')
+    await page.getByRole('button', { name: /^本地 Ollama/ }).click()
+    await label('接口地址').fill(provider.origin + '/v1')
+    await button('测试连接并拉取清单').click()
     await page.getByText('已读取实际模型清单；选择模型并应用后生效。', { exact: true }).waitFor()
     await label('默认对话模型').selectOption(model)
     await button('使用此模型并重新连接').click(); await page.getByText(/模型设置已应用/).waitFor()
