@@ -53,6 +53,7 @@ function Invoke-Gate {
     if (-not $p.WaitForExit($TimeoutMin * 60000)) {
       $timedOut = $true
       & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null
+      $global:LASTEXITCODE = 0
     } else { $p.WaitForExit(); $exit = $p.ExitCode }
   } catch {
     "launch error: $($_.Exception.Message)" | Set-Content -Encoding UTF8 -LiteralPath $errF
@@ -94,6 +95,7 @@ function Write-CiSummary([string]$Title) {
   $md | ForEach-Object { Write-Host $_ }
   $failed = @($rows | Where-Object { $_.status -eq 'FAIL' })
   if ($failed.Count -gt 0) { Write-Host ("::error::{0} gate(s) FAILED: {1}" -f $failed.Count, (($failed | ForEach-Object { $_.gate }) -join ', ')); exit 1 }
+  $global:LASTEXITCODE = 0
 }
 
 # Packaged-app cold start: launch with an isolated data root, wait for owner.json, then kill.
@@ -124,7 +126,7 @@ function Test-ColdStart([string]$Exe, [string]$DataRoot, [int]$WaitSec = 40) {
     Start-Sleep -Milliseconds 500
   }
   $alive = -not $proc.HasExited
-  if ($alive) { & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null; $proc.WaitForExit(10000) | Out-Null }
+  if ($alive) { & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null; $global:LASTEXITCODE = 0; $proc.WaitForExit(10000) | Out-Null }
   $stderr = if ($errTask.Wait(3000)) { $errTask.Result } else { '' }
   $stdout = if ($outTask.Wait(3000)) { $outTask.Result } else { '' }
   $leaked = @()
@@ -146,6 +148,7 @@ function Invoke-InstallerStep([string]$Label, [string]$Exe, [string]$Arguments, 
     $procs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Juscite|Uninstall|Un_' } | ForEach-Object { "$($_.Name)($($_.Id))" })
     Write-Host ("TIMEOUT {0} after {1}s; active={2}" -f $Label, [math]::Round($sw.Elapsed.TotalSeconds, 1), ($procs -join ','))
     & taskkill.exe /PID $p.Id /T /F 2>&1 | Out-Null
+    $global:LASTEXITCODE = 0
     return @{ TimedOut = $true; ExitCode = -1; Seconds = $sw.Elapsed.TotalSeconds; Active = ($procs -join ',') }
   }
   $p.WaitForExit()

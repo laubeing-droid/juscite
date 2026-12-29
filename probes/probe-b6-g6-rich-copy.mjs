@@ -85,26 +85,26 @@ const SAMPLE_MARKDOWN = [
 // CF_HTML 是 UTF-8 字节流；Get-Clipboard -TextFormatType Html 按管道代码页解码会把
 // 中文读花（首跑实证：结构标签 ASCII 全对、中文全丢）。改走 WinForms 原始字节，
 // node 侧显式 UTF-8 解码（-STA：剪贴板 OLE 要求）。
-function readClipboardAsHtml(tmpDir) {
-  const out = join(tmpDir, 'clip-html.bin');
+function readClipboardAsHtml(tmpDir, outName = 'clip-html.bin') {
+  const out = join(tmpDir, outName);
   const q = spawnSync('powershell', ['-STA', '-NoProfile', '-Command',
     `Add-Type -AssemblyName System.Windows.Forms; $d=[System.Windows.Forms.Clipboard]::GetData('Html Format'); if ($d -eq $null) { exit 2 }; $ms=New-Object IO.MemoryStream; $d.CopyTo($ms); [IO.File]::WriteAllBytes('${out.replace(/\\/g, '/')}', $ms.ToArray())`],
     { encoding: 'utf8', timeout: 30_000 });
-  if (q.status === 2) return { ok: true, text: '' };
-  if (q.status !== 0) return { ok: false, error: q.stderr || 'clipboard read failed' };
-  if (!existsSync(out)) return { ok: true, text: '' };
-  return { ok: true, text: readFileSync(out).toString('utf8').replace(/\u0000/g, '') };
+  if (q.status === 2) return { ok: true, text: '', file: out };
+  if (q.status !== 0) return { ok: false, error: q.stderr || 'clipboard read failed', file: out };
+  if (!existsSync(out)) return { ok: true, text: '', file: out };
+  return { ok: true, text: readFileSync(out).toString('utf8').replace(/\u0000/g, ''), file: out };
 }
 
-function readClipboardAsPlain(tmpDir) {
-  const out = join(tmpDir, 'clip-plain.txt');
+function readClipboardAsPlain(tmpDir, outName = 'clip-plain.txt') {
+  const out = join(tmpDir, outName);
   const q = spawnSync('powershell', ['-NoProfile', '-Command',
     `Get-Clipboard -Raw | Set-Content -LiteralPath '${out}' -Encoding UTF8`],
     { encoding: 'utf8', timeout: 30_000 });
-  if (q.status !== 0) return { ok: false, error: q.stderr || 'Get-Clipboard failed' };
-  if (!existsSync(out)) return { ok: true, text: '' };
+  if (q.status !== 0) return { ok: false, error: q.stderr || 'Get-Clipboard failed', file: out };
+  if (!existsSync(out)) return { ok: true, text: '', file: out };
   const raw = readFileSync(out, 'utf8').replace(/^\uFEFF/, '');
-  return { ok: true, text: raw.replace(/\r\n/g, '\n') };
+  return { ok: true, text: raw.replace(/\r\n/g, '\n'), file: out };
 }
 
 function writeClipboardText(text) {
@@ -164,89 +164,168 @@ function staticWiring() {
 const PORT = 9387;
 const SMOKETAG = 'juscite-b6-richcopy';
 
-// S7 COM 粘贴检查脚本：分别以 WPS(KWPS)/Word(COM) 建不可见文档 → 粘贴 →
-// 断言表格数/标题样式映射/粗体/具名文本，结果落 UTF8 JSON。
+const COM_FIDELITY_PS1 = join(REPO, 'tools', 'com-office-fidelity.ps1');
+
+// S7 + S7p 单实例 COM 粘贴检查脚本（#224 防复发守卫与验收标准 2）：
+//   1. 先 dot-source tools/com-office-fidelity.ps1 执行独立 WINWORD.EXE 预检，输出
+//      standalone_word / compat_proxy / absent 判定及可信级别（避免把兼容层代理误当独立 Word）。
+//   2. 每个引擎（KWPS.Application / Word.Application）仅创建 1 个 COM 实例，顺序执行
+//      whole（S7）与 partial（S7p）两份文档的粘贴断言；每次文档结束关闭并 ReleaseComObject，
+//      引擎结束在 finally 中 Quit() + ReleaseComObject + GC 回收，杜绝每文件新实例 RPC 猝死。
 // 注意：PS1 必须带 UTF-8 BOM，否则 PS5.1 按 ANSI 读脚本会读花中文字面量。
-function buildPasteCheckPs(resultPath) {
-  return `\uFEFF# probe-b6-g6-rich-copy S7: WPS/Word COM paste structure check
-$resultPath = '${resultPath.replace(/\\/g, '/')}'
-$out = [ordered]@{}
-function Check-App($name, $progid) {
-  $r = [ordered]@{ app = $name }
-  $app = $null; $doc = $null
-  try {
-    $app = New-Object -ComObject $progid
-    $app.Visible = $false
-    $doc = $app.Documents.Add()
-    $sel = $app.Selection
-    $sel.Paste()
-    $r.tables = $doc.Tables.Count
-    $text = $doc.Content.Text
-    $r.textOk = ($text.Contains('民事起诉状') -and $text.Contains('诉讼请求') -and $text.Contains('购销合同'))
-    $titleStyle = ''
-    foreach ($p in $doc.Paragraphs) {
-      $pt = $p.Range.Text
-      if ($pt -and $pt.Contains('民事起诉状')) {
-        try { $titleStyle = $p.Style.NameLocal } catch { $titleStyle = '<style-unreadable>' }
-        break
-      }
-    }
-    $r.titleStyle = $titleStyle
-    $find = $doc.Content
-    $found = $find.Find.Execute('125,000')
-    if ($found) { $r.bold = $find.Font.Bold } else { $r.bold = 'text-not-found' }
-  } catch {
-    $r.error = $_.Exception.Message
-  } finally {
-    try { if ($doc) { $doc.Close(0) } } catch {}
-    try { if ($app) { $app.Quit() } } catch {}
-  }
-  return $r
-}
-$out.wps  = Check-App 'wps'  'KWPS.Application'
-$out.word = Check-App 'word' 'Word.Application'
-$json = ConvertTo-Json $out -Depth 4
-[IO.File]::WriteAllText($resultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
-`;
+function buildSingleInstancePasteSuitePs({
+  fidelityLibPath,
+  resultPath,
+  wholeHtmlPath,
+  wholePlainPath,
+  partialHtmlPath,
+  partialPlainPath,
+}) {
+  const esc = (p) => String(p ?? '').replace(/\\/g, '/').replace(/'/g, "''");
+  return `\uFEFF# probe-b6-g6-rich-copy S7/S7p: #224 preflight + single-instance WPS/Word COM paste check
+. '${esc(fidelityLibPath)}'
+try { Add-Type -AssemblyName System.Windows.Forms } catch {}
+
+$suiteResultPath = '${esc(resultPath)}'
+$wholeHtml       = '${esc(wholeHtmlPath)}'
+$wholePlain      = '${esc(wholePlainPath)}'
+$partialHtml     = '${esc(partialHtmlPath)}'
+$partialPlain    = '${esc(partialPlainPath)}'
+
+$preflight = Get-WordEnginePreflight
+$out = [ordered]@{
+  preflight = $preflight
 }
 
-// S7p 选段 COM 粘贴检查（批9-01 DoD「真 WPS/Word 选段预验」）：粘贴后断言只含
-// 诉讼请求段（tables==0、含诉讼请求/125,000、不含整篇案名与购销合同）。
-function buildPartialPasteCheckPs(resultPath) {
-  return `\uFEFF# probe-b6-g6-rich-copy S7p: WPS/Word COM partial-section paste check
-$resultPath = '${resultPath.replace(/\\/g, '/')}'
-$out = [ordered]@{}
-function Check-App($name, $progid) {
-  $r = [ordered]@{ app = $name }
-  $app = $null; $doc = $null
+function Set-ClipboardPayload([string]$htmlPath, [string]$plainPath) {
+  $ms = $null
+  try {
+    $do = New-Object System.Windows.Forms.DataObject
+    $bytes = [IO.File]::ReadAllBytes($htmlPath)
+    $ms = New-Object IO.MemoryStream(,$bytes)
+    $do.SetData('Html Format', $ms)
+    if (-not [string]::IsNullOrWhiteSpace($plainPath) -and (Test-Path -LiteralPath $plainPath)) {
+      $plain = [IO.File]::ReadAllText($plainPath, [Text.Encoding]::UTF8)
+      $do.SetData([System.Windows.Forms.DataFormats]::UnicodeText, $plain)
+    }
+    [System.Windows.Forms.Clipboard]::SetDataObject($do, $true)
+  } finally {
+    if ($null -ne $ms) { try { $ms.Dispose() } catch {} }
+  }
+}
+
+function New-CaseEnvelope([string]$name, $wordPreflight) {
+  $envObj = [ordered]@{
+    app           = $name
+    orchestration = 'single_instance'
+  }
+  if ($name -eq 'word' -and $null -ne $wordPreflight) {
+    $envObj.engineVerdict    = $wordPreflight.verdict
+    $envObj.engineConfidence = $wordPreflight.confidence
+    $envObj.degraded         = $wordPreflight.degraded
+  }
+  return $envObj
+}
+
+function Invoke-SingleInstancePasteSuite([string]$name, [string]$progid, $wordPreflight) {
+  $suite = [ordered]@{
+    whole   = New-CaseEnvelope $name $wordPreflight
+    partial = New-CaseEnvelope $name $wordPreflight
+  }
+  $app = $null
   try {
     $app = New-Object -ComObject $progid
     $app.Visible = $false
-    $doc = $app.Documents.Add()
-    $sel = $app.Selection
-    $sel.Paste()
-    $r.tables = $doc.Tables.Count
-    $text = $doc.Content.Text
-    $r.hasClaim = $text.Contains('诉讼请求')
-    $r.hasAmount = $text.Contains('125,000')
-    $r.noTitle = -not $text.Contains('民事起诉状')
-    $r.noContract = -not $text.Contains('购销合同')
-    $r.textOk = ($r.hasClaim -and $r.hasAmount -and $r.noTitle -and $r.noContract -and $doc.Tables.Count -eq 0)
-    $find = $doc.Content
-    $found = $find.Find.Execute('125,000')
-    if ($found) { $r.bold = $find.Font.Bold } else { $r.bold = 'text-not-found' }
+    try { $app.DisplayAlerts = 0 } catch {}
+
+    # Case 1 (S7): whole document paste inside the single COM instance
+    if (-not [string]::IsNullOrWhiteSpace($wholeHtml) -and (Test-Path -LiteralPath $wholeHtml)) {
+      $doc = $null; $sel = $null; $find = $null
+      try {
+        Set-ClipboardPayload $wholeHtml $wholePlain
+        $doc = $app.Documents.Add()
+        $sel = $app.Selection
+        $sel.Paste()
+        $suite.whole.tables = $doc.Tables.Count
+        $text = $doc.Content.Text
+        $suite.whole.textOk = ($text.Contains('民事起诉状') -and $text.Contains('诉讼请求') -and $text.Contains('购销合同'))
+        $titleStyle = ''
+        foreach ($p in $doc.Paragraphs) {
+          $pt = $p.Range.Text
+          if ($pt -and $pt.Contains('民事起诉状')) {
+            try { $titleStyle = $p.Style.NameLocal } catch { $titleStyle = '<style-unreadable>' }
+            break
+          }
+        }
+        $suite.whole.titleStyle = $titleStyle
+        $find = $doc.Content
+        $found = $find.Find.Execute('125,000')
+        if ($found) { $suite.whole.bold = $find.Font.Bold } else { $suite.whole.bold = 'text-not-found' }
+      } catch {
+        $suite.whole.error = $_.Exception.Message
+      } finally {
+        Release-ComObjectSafe $find
+        Release-ComObjectSafe $sel
+        if ($null -ne $doc) {
+          try { $doc.Close(0) } catch {}
+          Release-ComObjectSafe $doc
+        }
+      }
+    } else {
+      $suite.whole.error = 'rich clipboard not ready'
+    }
+
+    # Case 2 (S7p): partial-section paste sequentially inside the SAME COM instance
+    if (-not [string]::IsNullOrWhiteSpace($partialHtml) -and (Test-Path -LiteralPath $partialHtml)) {
+      $doc = $null; $sel = $null; $find = $null
+      try {
+        Set-ClipboardPayload $partialHtml $partialPlain
+        $doc = $app.Documents.Add()
+        $sel = $app.Selection
+        $sel.Paste()
+        $suite.partial.tables = $doc.Tables.Count
+        $text = $doc.Content.Text
+        $suite.partial.hasClaim = $text.Contains('诉讼请求')
+        $suite.partial.hasAmount = $text.Contains('125,000')
+        $suite.partial.noTitle = -not $text.Contains('民事起诉状')
+        $suite.partial.noContract = -not $text.Contains('购销合同')
+        $suite.partial.textOk = ($suite.partial.hasClaim -and $suite.partial.hasAmount -and $suite.partial.noTitle -and $suite.partial.noContract -and $doc.Tables.Count -eq 0)
+        $find = $doc.Content
+        $found = $find.Find.Execute('125,000')
+        if ($found) { $suite.partial.bold = $find.Font.Bold } else { $suite.partial.bold = 'text-not-found' }
+      } catch {
+        $suite.partial.error = $_.Exception.Message
+      } finally {
+        Release-ComObjectSafe $find
+        Release-ComObjectSafe $sel
+        if ($null -ne $doc) {
+          try { $doc.Close(0) } catch {}
+          Release-ComObjectSafe $doc
+        }
+      }
+    } else {
+      $suite.partial.error = 'rich clipboard not ready'
+    }
   } catch {
-    $r.error = $_.Exception.Message
+    $errMsg = $_.Exception.Message
+    if (-not $suite.whole.Contains('tables') -and -not $suite.whole.Contains('error')) { $suite.whole.error = $errMsg }
+    if (-not $suite.partial.Contains('tables') -and -not $suite.partial.Contains('error')) { $suite.partial.error = $errMsg }
   } finally {
-    try { if ($doc) { $doc.Close(0) } } catch {}
-    try { if ($app) { $app.Quit() } } catch {}
+    if ($null -ne $app) {
+      try { $app.Quit(0) } catch { try { $app.Quit() } catch {} }
+      Release-ComObjectSafe $app
+      $app = $null
+    }
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
   }
-  return $r
+  return $suite
 }
-$out.wps  = Check-App 'wps'  'KWPS.Application'
-$out.word = Check-App 'word' 'Word.Application'
-$json = ConvertTo-Json $out -Depth 4
-[IO.File]::WriteAllText($resultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+
+$out.wps  = Invoke-SingleInstancePasteSuite 'wps'  'KWPS.Application' $null
+$out.word = Invoke-SingleInstancePasteSuite 'word' 'Word.Application' $preflight
+$json = ConvertTo-Json $out -Depth 6
+[IO.File]::WriteAllText($suiteResultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 `;
 }
 
@@ -714,9 +793,9 @@ try {
     Boolean(selectedText) && ctrlCPlain === (selectedText ?? '').trim(),
     `via=${ctrlCVia} selected=${Boolean(selectedText)} got=${ctrlCPlain.slice(0, 40)}…`);
 
-  // S7 WPS/Word 真粘贴预验（票面 DoD：合成样张贴 WPS/Word 结构保真；
-  // 真 Word+律所模板试贴仍留业主实测）。重新全选预览+触发复制（批9-01 选区感知后
-  // 无选区点击不再复制整篇），随后 COM 粘贴检查。
+  // S7 + S7p WPS/Word 真粘贴预验（#224：先独立 WINWORD.EXE 预检，再按单实例顺序编排
+  // 全篇 S7 与选段 S7p，杜绝每文件新实例 RPC 猝死；真 Word+律所模板试贴仍留独立装机实测）。
+  writeClipboardText('b6-richcopy-s7-whole');
   const richCopyAgain = await page.evaluate(() => {
     const preview = document.querySelector('.legal-document-preview');
     const btn = document.querySelector('[data-g6-rich-copy]');
@@ -730,103 +809,127 @@ try {
     return true;
   }).catch(() => false);
   let cfhtml2 = '';
+  let wholeHtmlFile = '';
+  let wholePlainFile = '';
   {
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       await sleep(500);
-      const clip = readClipboardAsHtml(tmpRoot);
-      if (clip.ok && clip.text && clip.text.includes('StartFragment')) { cfhtml2 = clip.text; break; }
-    }
-  }
-  if (!richCopyAgain || !cfhtml2.includes('StartFragment')) {
-    check('S7-wps-word-paste', 'WPS/Word COM 真粘贴预验', false, 'rich clipboard not ready');
-  } else {
-    // COM 粘贴检查脚本（生成到 tmp，UTF8 结果文件回读）
-    const psScript = join(tmpRoot, 'wps-paste-check.ps1');
-    const psResult = join(tmpRoot, 'wps-paste-result.json');
-    writeFileSync(psScript, buildPasteCheckPs(psResult), 'utf8');
-
-    // 进程纪律：COM 服务器按 pid 增量清理（快照差集，非按映像名盲杀）
-    const snapPids = () => {
-      const q = spawnSync('powershell', ['-NoProfile', '-Command',
-        "Get-Process WINWORD,wps,wpp -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id"],
-        { encoding: 'utf8', timeout: 30_000 });
-      return new Set((q.stdout ?? '').split(/\s+/).filter(Boolean));
-    };
-    const before = snapPids();
-    const q = spawnSync('powershell', ['-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-      '-File', psScript], { encoding: 'utf8', timeout: 180_000 });
-    const after = snapPids();
-    for (const pid of after) if (!before.has(pid)) {
-      spawnSync('powershell', ['-NoProfile', '-Command', `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`],
-        { stdio: 'ignore', timeout: 30_000 });
-    }
-
-    let parsed = null;
-    try { parsed = JSON.parse(readFileSync(psResult, 'utf8').replace(/^\uFEFF/, '')); } catch { /* timeout/crash */ }
-    const wpsOk = parsed?.wps && parsed.wps.tables >= 1 && parsed.wps.textOk &&
-      /标题\s*1|Heading\s*1/i.test(parsed.wps.titleStyle ?? '') && parsed.wps.bold !== 0;
-    const wordOk = parsed?.word && parsed.word.tables >= 1 && parsed.word.textOk &&
-      /标题\s*1|Heading\s*1/i.test(parsed.word.titleStyle ?? '') && parsed.word.bold !== 0;
-    check('S7-wps-paste', 'WPS(COM) 真粘贴结构保真（表格/标题1样式/粗体/具名文本）',
-      wpsOk === true, JSON.stringify(parsed?.wps ?? { error: parsed?.wpsError || q.stderr?.slice(0, 120) || 'no result' }));
-    check('S7-word-paste', 'Word(COM) 真粘贴结构保真（表格/标题1样式/粗体/具名文本）',
-      wordOk === true, JSON.stringify(parsed?.word ?? { error: parsed?.wordError || 'no result' }));
-
-    // S7p 选段真粘贴（批9-01 DoD）：重新设置诉讼请求节选区 → 复制 → COM 粘贴
-    // 断言只含该段（tables==0、含诉讼请求/125,000、不含整篇案名与购销合同）。
-    const partialAgain = await page.evaluate(() => {
-      const preview = document.querySelector('.legal-document-preview');
-      const btn = document.querySelector('[data-g6-rich-copy]');
-      if (!preview || !btn) return false;
-      const kids = [...preview.children];
-      const h2 = kids.find((el) => el.tagName === 'H2' && (el.textContent ?? '').includes('诉讼请求'));
-      if (!h2) return false;
-      const ol = kids[kids.indexOf(h2) + 1];
-      if (!ol || ol.tagName !== 'OL') return false;
-      const range = document.createRange();
-      range.setStartBefore(h2);
-      range.setEndAfter(ol);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-      btn.click();
-      return true;
-    }).catch(() => false);
-    let cfhtmlPartial2 = '';
-    {
-      const deadline = Date.now() + 15_000;
-      while (Date.now() < deadline) {
-        await sleep(500);
-        const clip = readClipboardAsHtml(tmpRoot);
-        if (clip.ok && clip.text && clip.text.includes('StartFragment')) { cfhtmlPartial2 = clip.text; break; }
+      const clip = readClipboardAsHtml(tmpRoot, 's7-whole-html.bin');
+      if (clip.ok && clip.text && clip.text.includes('StartFragment')) {
+        cfhtml2 = clip.text;
+        wholeHtmlFile = clip.file;
+        break;
       }
     }
-    if (!partialAgain || !cfhtmlPartial2.includes('StartFragment')) {
-      check('S7p-wps-paste', 'WPS(COM) 选段真粘贴只含该段', false, 'rich clipboard not ready');
-      check('S7p-word-paste', 'Word(COM) 选段真粘贴只含该段', false, 'rich clipboard not ready');
-    } else {
-      const psScriptP = join(tmpRoot, 'wps-partial-paste-check.ps1');
-      const psResultP = join(tmpRoot, 'wps-partial-paste-result.json');
-      writeFileSync(psScriptP, buildPartialPasteCheckPs(psResultP), 'utf8');
-      const beforeP = snapPids();
-      const qP = spawnSync('powershell', ['-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', psScriptP], { encoding: 'utf8', timeout: 180_000 });
-      const afterP = snapPids();
-      for (const pid of afterP) if (!beforeP.has(pid)) {
-        spawnSync('powershell', ['-NoProfile', '-Command', `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`],
-          { stdio: 'ignore', timeout: 30_000 });
+  }
+  const wholeReady = Boolean(richCopyAgain && cfhtml2.includes('StartFragment') && wholeHtmlFile);
+  if (wholeReady) {
+    const plainClip = readClipboardAsPlain(tmpRoot, 's7-whole-plain.txt');
+    if (plainClip.ok) wholePlainFile = plainClip.file;
+  }
+
+  // S7p 选段剪贴板抓取（批9-01 DoD）：重新设置诉讼请求节选区 → 复制 → 落盘待单实例 COM 顺序粘贴
+  writeClipboardText('b6-richcopy-s7-partial');
+  const partialAgain = await page.evaluate(() => {
+    const preview = document.querySelector('.legal-document-preview');
+    const btn = document.querySelector('[data-g6-rich-copy]');
+    if (!preview || !btn) return false;
+    const kids = [...preview.children];
+    const h2 = kids.find((el) => el.tagName === 'H2' && (el.textContent ?? '').includes('诉讼请求'));
+    if (!h2) return false;
+    const ol = kids[kids.indexOf(h2) + 1];
+    if (!ol || ol.tagName !== 'OL') return false;
+    const range = document.createRange();
+    range.setStartBefore(h2);
+    range.setEndAfter(ol);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    btn.click();
+    return true;
+  }).catch(() => false);
+  let cfhtmlPartial2 = '';
+  let partialHtmlFile = '';
+  let partialPlainFile = '';
+  {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      await sleep(500);
+      const clip = readClipboardAsHtml(tmpRoot, 's7-partial-html.bin');
+      if (clip.ok && clip.text && clip.text.includes('StartFragment')) {
+        cfhtmlPartial2 = clip.text;
+        partialHtmlFile = clip.file;
+        break;
       }
-      let parsedP = null;
-      try { parsedP = JSON.parse(readFileSync(psResultP, 'utf8').replace(/^\uFEFF/, '')); } catch { /* timeout/crash */ }
-      const wpsOkP = parsedP?.wps && parsedP.wps.textOk === true && parsedP.wps.bold !== 0;
-      const wordOkP = parsedP?.word && parsedP.word.textOk === true && parsedP.word.bold !== 0;
-      check('S7p-wps-paste', 'WPS(COM) 选段真粘贴只含该段（零表格/含诉讼请求/125,000/不含整篇）',
-        wpsOkP === true, JSON.stringify(parsedP?.wps ?? { error: qP.stderr?.slice(0, 120) || 'no result' }));
-      check('S7p-word-paste', 'Word(COM) 选段真粘贴只含该段（零表格/含诉讼请求/125,000/不含整篇）',
-        wordOkP === true, JSON.stringify(parsedP?.word ?? { error: 'no result' }));
     }
   }
+  const partialReady = Boolean(partialAgain && cfhtmlPartial2.includes('StartFragment') && partialHtmlFile);
+  if (partialReady) {
+    const plainClip = readClipboardAsPlain(tmpRoot, 's7-partial-plain.txt');
+    if (plainClip.ok) partialPlainFile = plainClip.file;
+  }
+
+  // 单次 PowerShell 进程执行预检 + 单实例 COM 套件（每引擎仅 New-Object 一次，顺序测 whole + partial）
+  const psScript = join(tmpRoot, 'com-paste-suite.ps1');
+  const psResult = join(tmpRoot, 'com-paste-result.json');
+  writeFileSync(psScript, buildSingleInstancePasteSuitePs({
+    fidelityLibPath: COM_FIDELITY_PS1,
+    resultPath: psResult,
+    wholeHtmlPath: wholeReady ? wholeHtmlFile : '',
+    wholePlainPath: wholeReady ? wholePlainFile : '',
+    partialHtmlPath: partialReady ? partialHtmlFile : '',
+    partialPlainPath: partialReady ? partialPlainFile : '',
+  }), 'utf8');
+
+  // 进程纪律：COM 服务器按 pid 增量清理（快照差集，非按映像名盲杀）
+  const snapPids = () => {
+    const qPid = spawnSync('powershell', ['-NoProfile', '-Command',
+      "Get-Process WINWORD,wps,wpp -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id"],
+      { encoding: 'utf8', timeout: 30_000 });
+    return new Set((qPid.stdout ?? '').split(/\s+/).filter(Boolean));
+  };
+  const before = snapPids();
+  const q = spawnSync('powershell', ['-STA', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+    '-File', psScript], { encoding: 'utf8', timeout: 180_000 });
+  const after = snapPids();
+  for (const pid of after) if (!before.has(pid)) {
+    spawnSync('powershell', ['-NoProfile', '-Command', `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`],
+      { stdio: 'ignore', timeout: 30_000 });
+  }
+
+  let parsed = null;
+  try { parsed = JSON.parse(readFileSync(psResult, 'utf8').replace(/^\uFEFF/, '')); } catch { /* timeout/crash */ }
+
+  const pf = parsed?.preflight;
+  const pfValid = Boolean(pf && ['standalone_word', 'compat_proxy', 'absent'].includes(pf.verdict)
+    && typeof pf.confidence === 'string' && pf.confidence.length > 0);
+  check('S7-word-preflight', 'Word 引擎独立在位预检（#224：区分 standalone_word / compat_proxy / absent，标注可信级别）',
+    pfValid, JSON.stringify(pf ?? { error: q.stderr?.slice(0, 120) || 'no preflight result' }));
+
+  const wpsWhole = parsed?.wps?.whole;
+  const wordWhole = parsed?.word?.whole;
+  const wpsOk = wholeReady && wpsWhole && wpsWhole.tables >= 1 && wpsWhole.textOk &&
+    /标题\s*1|Heading\s*1/i.test(wpsWhole.titleStyle ?? '') && wpsWhole.bold !== 0;
+  const wordOk = wholeReady && wordWhole && wordWhole.tables >= 1 && wordWhole.textOk &&
+    /标题\s*1|Heading\s*1/i.test(wordWhole.titleStyle ?? '') && wordWhole.bold !== 0;
+  check('S7-wps-paste', 'WPS(COM) 真粘贴结构保真（单实例编排：表格/标题1样式/粗体/具名文本）',
+    wpsOk === true,
+    wholeReady ? JSON.stringify(wpsWhole ?? { error: q.stderr?.slice(0, 120) || 'no result' }) : 'rich clipboard not ready');
+  check('S7-word-paste', 'Word(COM) 真粘贴结构保真（单实例编排：表格/标题1样式/粗体/具名文本）',
+    wordOk === true,
+    wholeReady ? JSON.stringify(wordWhole ?? { error: q.stderr?.slice(0, 120) || 'no result' }) : 'rich clipboard not ready');
+
+  const wpsPartial = parsed?.wps?.partial;
+  const wordPartial = parsed?.word?.partial;
+  const wpsOkP = partialReady && wpsPartial && wpsPartial.textOk === true && wpsPartial.bold !== 0;
+  const wordOkP = partialReady && wordPartial && wordPartial.textOk === true && wordPartial.bold !== 0;
+  check('S7p-wps-paste', 'WPS(COM) 选段真粘贴只含该段（单实例编排：零表格/含诉讼请求/125,000/不含整篇）',
+    wpsOkP === true,
+    partialReady ? JSON.stringify(wpsPartial ?? { error: q.stderr?.slice(0, 120) || 'no result' }) : 'rich clipboard not ready');
+  check('S7p-word-paste', 'Word(COM) 选段真粘贴只含该段（单实例编排：零表格/含诉讼请求/125,000/不含整篇）',
+    wordOkP === true,
+    partialReady ? JSON.stringify(wordPartial ?? { error: q.stderr?.slice(0, 120) || 'no result' }) : 'rich clipboard not ready');
 } catch (error) {
   check('B6-EXCEPTION', '探针异常', false, error instanceof Error ? error.message : String(error));
 } finally {

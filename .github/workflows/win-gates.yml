@@ -82,6 +82,7 @@ jobs:
           }
           Invoke-NodeGate 'publish-guard selftest' @('tools/publish-guard.mjs', '--selftest') 10
           Invoke-NodeGate 'publish-guard tree HEAD' @('tools/publish-guard.mjs', '--tree', 'HEAD') 10
+          Invoke-Gate -Name 'com-office-fidelity selftest (#224)' -Exe 'pwsh' -ArgList @('-NoProfile', '-File', 'tools/com-office-fidelity.ps1', '-SelfTest') -TimeoutMin 5 | Out-Null
           Invoke-NodeGate 'absorb PREP' @('probes/absorb-run.mjs', 'PREP') 15
           Invoke-NodeGate 'probe-health' @('probes/probe-health.mjs') 10
           Invoke-NodeGate 'probe-regress-http-face' @('probes/probe-regress-http-face.mjs') 10
@@ -106,7 +107,7 @@ jobs:
         run: |
           . .github/scripts/ci-lib.ps1
           Initialize-Ci
-          Invoke-NodeGate 'probe-b6-g6-rich-copy' @('probes/probe-b6-g6-rich-copy.mjs') 15 '(?s)FAIL \[S7-wps-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7-word-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7p-wps-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7p-word-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*b6-g6-rich-copy checks=37 pass=33 fail=4'
+          Invoke-NodeGate 'probe-b6-g6-rich-copy' @('probes/probe-b6-g6-rich-copy.mjs') 15 '(?s)PASS \[S7-word-preflight\][^\r\n]*"verdict":"absent".*FAIL \[S7-wps-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7-word-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7p-wps-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*FAIL \[S7p-word-paste\][^\r\n]*REGDB_E_CLASSNOTREG.*b6-g6-rich-copy checks=38 pass=34 fail=4'
           foreach ($p in @(
             'probe-210-sidebar-squeeze', 'probe-131-patent-ui', 'probe-137-gateway-ui',
             'probe-136-access-ui', 'probe-138-profile-ui', 'probe-144-calculator-ui', 'probe-144-finance-ui',
@@ -202,6 +203,8 @@ jobs:
             Invoke-Gate -Name 'verify.ps1 regenerated self-check' -Exe $ps -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
             # Never commit regenerated hashes or re-anchored artifact digests: restore tracked files.
             & git checkout -- tools/integrity-hashes.txt tools/verify.ps1
+            if ($LASTEXITCODE -ne 0) { Write-Warning "git checkout restore exited $LASTEXITCODE" }
+            $global:LASTEXITCODE = 0
           }
 
       - name: Packaged cold start x3 (#191 zero %APPDATA% writes)
@@ -250,6 +253,7 @@ jobs:
           Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
           # Ensure no stray Juscite/child process holds file locks before overwrite-upgrade.
           & taskkill.exe /IM Juscite.exe /T /F 2>&1 | Out-Null
+          $global:LASTEXITCODE = 0
           Start-Sleep -Seconds 3
           # Same-version overwrite install over an existing install (true N-1 -> N upgrade is NOT_RUN: no previous release installer exists).
           $i2 = Invoke-InstallerStep 'nsis overwrite-upgrade' $setup "/S --updated /D=$dir" 900
@@ -261,6 +265,7 @@ jobs:
           }
           Skip-Gate 'nsis true N-1 to N upgrade' 'no previous released installer available to install first'
           & taskkill.exe /IM Juscite.exe /T /F 2>&1 | Out-Null
+          $global:LASTEXITCODE = 0
           Start-Sleep -Seconds 3
           $u = Invoke-InstallerStep 'nsis silent uninstall' (Join-Path $dir 'Uninstall Juscite.exe') "/S _?=$dir" 300
           Start-Sleep -Seconds 5
