@@ -56,13 +56,15 @@ async function copyFileRetry(s: string, d: string): Promise<void> {
   }
 }
 
-export async function copyDirRecursive(src: string, dest: string, isPkgRoot = true): Promise<void> {
+export async function copyDirRecursive(src: string, dest: string, isPkgRoot = true, signal?: AbortSignal): Promise<void> {
   const filePairs: Array<[string, string]> = [];
   let queue: Array<{ s: string; d: string; root: boolean }> = [{ s: src, d: dest, root: isPkgRoot }];
   while (queue.length > 0) {
     const nextQueue: Array<{ s: string; d: string; root: boolean }> = [];
     for (let i = 0; i < queue.length; i += 16) {
+      signal?.throwIfAborted();
       const listed = await Promise.allSettled(queue.slice(i, i + 16).map(async (item) => ({ item, entries: await readdirAsync(item.s, { withFileTypes: true }) })));
+      signal?.throwIfAborted();
       for (const res of listed) {
         if (res.status === 'rejected') throw res.reason;
         const { item, entries } = res.value;
@@ -79,7 +81,8 @@ export async function copyDirRecursive(src: string, dest: string, isPkgRoot = tr
   }
   let cursor = 0, firstError: unknown;
   const workers = Array.from({ length: Math.min(8, filePairs.length) }, async () => {
-    while (firstError === undefined) {
+    // Drain outstanding copies before the host removes its staging directory.
+    while (firstError === undefined && !signal?.aborted) {
       const idx = cursor++;
       if (idx >= filePairs.length) break;
       try { await copyFileRetry(filePairs[idx]![0], filePairs[idx]![1]); } catch (err) { if (firstError === undefined) firstError = err; }
@@ -87,10 +90,11 @@ export async function copyDirRecursive(src: string, dest: string, isPkgRoot = tr
   });
   await Promise.allSettled(workers);
   if (firstError !== undefined) throw firstError;
+  signal?.throwIfAborted();
 }
 
 export async function stagePluginPackage(
-  dataDir: string, pkgDir: string, pkgName: string, stageId: number, stagedDirs: string[], dependencies?: Record<string, string>,
+  dataDir: string, pkgDir: string, pkgName: string, stageId: number, stagedDirs: string[], dependencies?: Record<string, string>, signal?: AbortSignal,
 ): Promise<string> {
   const bundledRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../plugins/dsh-engine');
   const bundled = existsSync(join(bundledRoot, 'node_modules/@deepseek-ai/dsh-tools/package.json'))
@@ -99,7 +103,7 @@ export async function stagePluginPackage(
   const shims = ['dsh-tools', 'schemastery', 'dsh-user-questions'];
   if (!bundled) {
     mkdirSync(stageDir, { recursive: true }); stagedDirs.push(stageDir);
-    await copyDirRecursive(pkgDir, stageDir);
+    await copyDirRecursive(pkgDir, stageDir, true, signal);
     const scopedDir = join(stageDir, 'node_modules', '@deepseek-ai');
     mkdirSync(scopedDir, { recursive: true });
     for (const shim of shims) symlinkSync(join(dshShimsRoot(), '@deepseek-ai', shim), join(scopedDir, shim), 'junction');

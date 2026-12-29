@@ -141,7 +141,7 @@ export class DshPluginHost {
     throw new RuntimeApiError('not_found', `unknown DSH plugin tool: ${toolName}`, 404);
   }
 
-  async mountPackage(pkgSourceDir: string, opts?: { config?: Record<string, unknown> }): Promise<DshPluginReport[]> {
+  async mountPackage(pkgSourceDir: string, opts?: { config?: Record<string, unknown>; signal?: AbortSignal }): Promise<DshPluginReport[]> {
     const { manifest, pkgDir } = readBundleManifest(pkgSourceDir);
     if (!platformSupported(manifest, this.opts.platform ?? process.platform)) {
       return [this.recordReport({ module: moduleNameFor(manifest.name, undefined), plugin: manifest.name, sourceDir: pkgDir, status: 'skipped', reason: `platform ${this.opts.platform ?? process.platform} not in dsh.bundle.platforms`, tools: [], commands: [], notes: [] })];
@@ -157,8 +157,9 @@ export class DshPluginHost {
     for (const patchPath of patchPathsOf(manifest)) {
       for (const row of readPatchRows(pkgDir, patchPath)) {
         if (row.disabled === true) { out.push(this.recordReport({ module: moduleNameFor(manifest.name, row.id), plugin: manifest.name, rowId: row.id, sourceDir: pkgDir, status: 'skipped', reason: 'patch row disabled:true', tools: [], commands: [], notes: [] })); continue; }
-        try { out.push(await this.mountRow(pkgDir, manifest, row, opts?.config)); }
+        try { out.push(await this.mountRow(pkgDir, manifest, row, opts?.config, opts?.signal)); }
         catch (err) {
+          if (opts?.signal?.aborted && err === opts.signal.reason) return out;
           out.push(this.recordReport({ module: moduleNameFor(manifest.name, row.id), plugin: manifest.name, rowId: row.id, sourceDir: pkgDir, status: 'failed', reason: `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${errorMessage(err)}`, tools: [], commands: [], notes: [] }));
           this.opts.logger?.error?.(`[dsh-host] row ${row.id ?? manifest.name} failed: ${errorMessage(err)}`, err);
         }
@@ -176,7 +177,7 @@ export class DshPluginHost {
       const sourceDir = resolve(dirname(manifestPath), entry.source);
       try {
         const cfg = entry.config ?? opts?.configForSource?.(entry.source);
-        for (const r of await this.mountPackage(sourceDir, cfg ? { config: cfg } : undefined)) (r.status === 'failed' ? report.failed : r.status === 'skipped' ? report.skipped : report.started).push(r);
+        for (const r of await this.mountPackage(sourceDir, { config: cfg, signal: opts?.signal })) (r.status === 'failed' ? report.failed : r.status === 'skipped' ? report.skipped : report.started).push(r);
       } catch (err) {
         report.failed.push({ module: '', plugin: entry.source, sourceDir, status: 'failed', reason: `${bridgeCodeOf(err) ?? 'bridge_plugin_failed'}: ${errorMessage(err)}`, tools: [], commands: [], notes: [] });
         this.opts.logger?.error?.(`[dsh-host] plugin ${entry.source} failed: ${errorMessage(err)}`, err);
@@ -206,15 +207,17 @@ export class DshPluginHost {
     return order;
   }
 
-  private async mountRow(pkgDir: string, manifest: DshPackageManifestLite, row: PatchRow, manifestConfig?: Record<string, unknown>): Promise<DshPluginReport> {
+  private async mountRow(pkgDir: string, manifest: DshPackageManifestLite, row: PatchRow, manifestConfig?: Record<string, unknown>, signal?: AbortSignal): Promise<DshPluginReport> {
     const notes: string[] = [];
     this.opts.logger?.info?.(`[dsh-host-phase] stage-before plugin=${manifest.name} at_ms=${Date.now()}`);
-    const stageDir = await stagePluginPackage(this.opts.dataDir, pkgDir, manifest.name, ++this.stageCounter, this.stagedDirs, manifest.dependencies);
+    const stageDir = await stagePluginPackage(this.opts.dataDir, pkgDir, manifest.name, ++this.stageCounter, this.stagedDirs, manifest.dependencies, signal);
+    signal?.throwIfAborted();
     this.opts.logger?.info?.(`[dsh-host-phase] stage-after plugin=${manifest.name} at_ms=${Date.now()}`);
     const entryRel = entryOf(manifest, stageDir);
     let mod: Record<string, unknown>;
     try { mod = (await import(pathToFileURL(join(stageDir, entryRel)).href)) as Record<string, unknown>; this.opts.logger?.info?.(`[dsh-host-phase] import-after plugin=${manifest.name} at_ms=${Date.now()}`); }
     catch (err) { throw new DshBridgeError('bridge_plugin_failed', `import of ${manifest.name} (entry ${entryRel}) failed: ${errorMessage(err)}`); }
+    signal?.throwIfAborted();
     const shape = detectShape(mod);
     if (!shape) throw new DshBridgeError('bridge_plugin_failed', `${manifest.name} exports neither {name, apply} nor a default service - not a mountable DSH plugin shape`);
     const dshName = shape.name ?? row.id ?? manifest.name, pluginId = `juscite.bridge.${sanitizeSegment(dshName)}`, inject = shape.inject ?? [];
