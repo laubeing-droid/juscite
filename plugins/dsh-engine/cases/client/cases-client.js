@@ -39,25 +39,6 @@ var init_define_import_meta_env = __esm({
   }
 });
 
-// plugins/dsh-engine/workspace/client/improve-shared.js
-var improve_shared_exports = {};
-__export(improve_shared_exports, {
-  improveApplyDecision: () => improveApplyDecision
-});
-function improveApplyDecision(value, currentText) {
-  const current = String(currentText ?? "");
-  if (!value || value.changed !== true || typeof value.improved !== "string" || value.improved === "") {
-    return { mode: "noop", reason: "nochange_or_failed" };
-  }
-  if (String(value.original ?? "") !== current) return { mode: "preview", reason: "stale_original_only_preview" };
-  return { mode: "apply", reason: "ok" };
-}
-var init_improve_shared = __esm({
-  "plugins/dsh-engine/workspace/client/improve-shared.js"() {
-    init_define_import_meta_env();
-  }
-});
-
 // plugins/dsh-engine/cases/client/own-words-shared.js
 var own_words_shared_exports = {};
 __export(own_words_shared_exports, {
@@ -240,9 +221,9 @@ var init_notes_styles = __esm({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/orderedmap/dist/index.cjs
+// shell-source/node_modules/orderedmap/dist/index.cjs
 var require_dist = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
+  "shell-source/node_modules/orderedmap/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     function OrderedMap(content2) {
@@ -365,9 +346,9 @@ var require_dist = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-model/dist/index.cjs
+// shell-source/node_modules/prosemirror-model/dist/index.cjs
 var require_dist2 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-model/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-model/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _createForOfIteratorHelper(r, e) {
@@ -601,14 +582,14 @@ var require_dist2 = __commonJS({
     function surrogateHigh2(ch) {
       return ch >= 55296 && ch < 56320;
     }
-    var Fragment = (function() {
-      function Fragment2(content2, size2) {
-        _classCallCheck(this, Fragment2);
+    var Fragment2 = (function() {
+      function Fragment3(content2, size2) {
+        _classCallCheck(this, Fragment3);
         this.content = content2;
         this.size = size2 || 0;
         if (size2 == null) for (var i = 0; i < content2.length; i++) this.size += content2[i].nodeSize;
       }
-      return _createClass(Fragment2, [{
+      return _createClass(Fragment3, [{
         key: "nodesBetween",
         value: function nodesBetween(from, to, f) {
           var nodeStart2 = arguments.length > 3 && arguments[3] !== void 0 ? arguments[3] : 0;
@@ -652,7 +633,7 @@ var require_dist2 = __commonJS({
             i = 1;
           }
           for (; i < other.content.length; i++) content2.push(other.content[i]);
-          return new Fragment2(content2, this.size + other.size);
+          return new Fragment3(content2, this.size + other.size);
         }
       }, {
         key: "cut",
@@ -672,14 +653,14 @@ var require_dist2 = __commonJS({
             }
             pos = end;
           }
-          return new Fragment2(result, size2);
+          return new Fragment3(result, size2);
         }
       }, {
         key: "cutByIndex",
         value: function cutByIndex(from, to) {
-          if (from == to) return Fragment2.empty;
+          if (from == to) return Fragment3.empty;
           if (from == 0 && to == this.content.length) return this;
-          return new Fragment2(this.content.slice(from, to));
+          return new Fragment3(this.content.slice(from, to));
         }
       }, {
         key: "replaceChild",
@@ -689,17 +670,17 @@ var require_dist2 = __commonJS({
           var copy2 = this.content.slice();
           var size2 = this.size + node.nodeSize - current.nodeSize;
           copy2[index] = node;
-          return new Fragment2(copy2, size2);
+          return new Fragment3(copy2, size2);
         }
       }, {
         key: "addToStart",
         value: function addToStart(node) {
-          return new Fragment2([node].concat(this.content), this.size + node.nodeSize);
+          return new Fragment3([node].concat(this.content), this.size + node.nodeSize);
         }
       }, {
         key: "addToEnd",
         value: function addToEnd(node) {
-          return new Fragment2(this.content.concat(node), this.size + node.nodeSize);
+          return new Fragment3(this.content.concat(node), this.size + node.nodeSize);
         }
       }, {
         key: "eq",
@@ -792,14 +773,14 @@ var require_dist2 = __commonJS({
       }], [{
         key: "fromJSON",
         value: function fromJSON(schema, value) {
-          if (!value) return Fragment2.empty;
+          if (!value) return Fragment3.empty;
           if (!Array.isArray(value)) throw new RangeError("Invalid input for Fragment.fromJSON");
-          return Fragment2.fromArray(value.map(schema.nodeFromJSON));
+          return Fragment3.fromArray(value.map(schema.nodeFromJSON));
         }
       }, {
         key: "fromArray",
         value: function fromArray(array) {
-          if (!array.length) return Fragment2.empty;
+          if (!array.length) return Fragment3.empty;
           var joined, size2 = 0;
           for (var i = 0; i < array.length; i++) {
             var node = array[i];
@@ -811,20 +792,20 @@ var require_dist2 = __commonJS({
               joined.push(node);
             }
           }
-          return new Fragment2(joined || array, size2);
+          return new Fragment3(joined || array, size2);
         }
       }, {
         key: "from",
         value: function from(nodes) {
-          if (!nodes) return Fragment2.empty;
-          if (nodes instanceof Fragment2) return nodes;
+          if (!nodes) return Fragment3.empty;
+          if (nodes instanceof Fragment3) return nodes;
           if (Array.isArray(nodes)) return this.fromArray(nodes);
-          if (nodes.attrs) return new Fragment2([nodes], nodes.nodeSize);
+          if (nodes.attrs) return new Fragment3([nodes], nodes.nodeSize);
           throw new RangeError("Can not convert " + nodes + " to a Fragment" + (nodes.nodesBetween ? " (looks like multiple versions of prosemirror-model were loaded)" : ""));
         }
       }]);
     })();
-    Fragment.empty = new Fragment([], 0);
+    Fragment2.empty = new Fragment2([], 0);
     var found = {
       index: 0,
       offset: 0
@@ -996,7 +977,7 @@ var require_dist2 = __commonJS({
           if (!json2) return Slice2.empty;
           var openStart = json2.openStart || 0, openEnd = json2.openEnd || 0;
           if (typeof openStart != "number" || typeof openEnd != "number") throw new RangeError("Invalid input for Slice.fromJSON");
-          return new Slice2(Fragment.fromJSON(schema, json2.content), openStart, openEnd);
+          return new Slice2(Fragment2.fromJSON(schema, json2.content), openStart, openEnd);
         }
       }, {
         key: "maxOpen",
@@ -1009,7 +990,7 @@ var require_dist2 = __commonJS({
         }
       }]);
     })();
-    Slice.empty = new Slice(Fragment.empty, 0, 0);
+    Slice.empty = new Slice(Fragment2.empty, 0, 0);
     function removeRange(content2, from, to) {
       var _content$findIndex = content2.findIndex(from), index = _content$findIndex.index, offset = _content$findIndex.offset, child = content2.maybeChild(index);
       var _content$findIndex2 = content2.findIndex(to), indexTo = _content$findIndex2.index, offsetTo = _content$findIndex2.offset;
@@ -1095,7 +1076,7 @@ var require_dist2 = __commonJS({
         if (openEnd) addNode(close(openEnd, replaceTwoWay($end, $to, depth + 1)), content2);
       }
       addRange2($to, null, depth, content2);
-      return new Fragment(content2);
+      return new Fragment2(content2);
     }
     function replaceTwoWay($from, $to, depth) {
       var content2 = [];
@@ -1105,12 +1086,12 @@ var require_dist2 = __commonJS({
         addNode(close(type, replaceTwoWay($from, $to, depth + 1)), content2);
       }
       addRange2($to, null, depth, content2);
-      return new Fragment(content2);
+      return new Fragment2(content2);
     }
     function prepareSliceForReplace(slice, $along) {
       var extra = $along.depth - slice.openStart, parent = $along.node(extra);
       var node = parent.copy(slice.content);
-      for (var i = extra - 1; i >= 0; i--) node = $along.node(i).copy(Fragment.from(node));
+      for (var i = extra - 1; i >= 0; i--) node = $along.node(i).copy(Fragment2.from(node));
       return {
         start: node.resolveNoCache(slice.openStart + extra),
         end: node.resolveNoCache(node.content.size - slice.openEnd - extra)
@@ -1359,7 +1340,7 @@ var require_dist2 = __commonJS({
         this.type = type;
         this.attrs = attrs;
         this.marks = marks2;
-        this.content = content2 || Fragment.empty;
+        this.content = content2 || Fragment2.empty;
       }
       return _createClass(Node2, [{
         key: "children",
@@ -1588,7 +1569,7 @@ var require_dist2 = __commonJS({
       }, {
         key: "canReplace",
         value: function canReplace(from, to) {
-          var replacement = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : Fragment.empty;
+          var replacement = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : Fragment2.empty;
           var start = arguments.length > 3 && arguments[3] !== void 0 ? arguments[3] : 0;
           var end = arguments.length > 4 && arguments[4] !== void 0 ? arguments[4] : replacement.childCount;
           var one = this.contentMatchAt(from).matchFragment(replacement, start, end);
@@ -1658,7 +1639,7 @@ var require_dist2 = __commonJS({
             if (typeof json2.text != "string") throw new RangeError("Invalid text node in JSON");
             return schema.text(json2.text, marks2);
           }
-          var content2 = Fragment.fromJSON(schema, json2.content);
+          var content2 = Fragment2.fromJSON(schema, json2.content);
           var node = schema.nodeType(json2.type).create(json2.attrs, content2, marks2);
           return node;
         }
@@ -1800,7 +1781,7 @@ var require_dist2 = __commonJS({
           var seen = [this];
           function search2(match, types4) {
             var finished = match.matchFragment(after, startIndex);
-            if (finished && (!toEnd || finished.validEnd)) return Fragment.from(types4.map(function(tp) {
+            if (finished && (!toEnd || finished.validEnd)) return Fragment2.from(types4.map(function(tp) {
               return tp.createAndFill();
             }));
             for (var i = 0; i < match.next.length; i++) {
@@ -2237,7 +2218,7 @@ var require_dist2 = __commonJS({
           var content2 = arguments.length > 1 ? arguments[1] : void 0;
           var marks2 = arguments.length > 2 ? arguments[2] : void 0;
           if (this.isText) throw new Error("NodeType.create can't construct text nodes");
-          return new Node(this, this.computeAttrs(attrs), Fragment.from(content2), Mark.setFrom(marks2));
+          return new Node(this, this.computeAttrs(attrs), Fragment2.from(content2), Mark.setFrom(marks2));
         }
       }, {
         key: "createChecked",
@@ -2245,7 +2226,7 @@ var require_dist2 = __commonJS({
           var attrs = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : null;
           var content2 = arguments.length > 1 ? arguments[1] : void 0;
           var marks2 = arguments.length > 2 ? arguments[2] : void 0;
-          content2 = Fragment.from(content2);
+          content2 = Fragment2.from(content2);
           this.checkContent(content2);
           return new Node(this, this.computeAttrs(attrs), content2, Mark.setFrom(marks2));
         }
@@ -2256,14 +2237,14 @@ var require_dist2 = __commonJS({
           var content2 = arguments.length > 1 ? arguments[1] : void 0;
           var marks2 = arguments.length > 2 ? arguments[2] : void 0;
           attrs = this.computeAttrs(attrs);
-          content2 = Fragment.from(content2);
+          content2 = Fragment2.from(content2);
           if (content2.size) {
             var before = this.contentMatch.fillBefore(content2);
             if (!before) return null;
             content2 = before.append(content2);
           }
           var matched = this.contentMatch.matchFragment(content2);
-          var after = matched && matched.fillBefore(Fragment.empty, true);
+          var after = matched && matched.fillBefore(Fragment2.empty, true);
           if (!after) return null;
           return new Node(this, attrs, content2.append(after), Mark.setFrom(marks2));
         }
@@ -2666,7 +2647,7 @@ var require_dist2 = __commonJS({
         value: function findWrapping(node) {
           if (!this.match) {
             if (!this.type) return [];
-            var fill = this.type.contentMatch.fillBefore(Fragment.from(node));
+            var fill = this.type.contentMatch.fillBefore(Fragment2.from(node));
             if (fill) {
               this.match = this.type.contentMatch.matchFragment(fill);
             } else {
@@ -2692,8 +2673,8 @@ var require_dist2 = __commonJS({
               else this.content[this.content.length - 1] = text.withText(text.text.slice(0, text.text.length - m[0].length));
             }
           }
-          var content2 = Fragment.from(this.content);
-          if (!openEnd && this.match) content2 = content2.append(this.match.fillBefore(Fragment.empty, true));
+          var content2 = Fragment2.from(this.content);
+          if (!openEnd && this.match) content2 = content2.append(this.match.fillBefore(Fragment2.empty, true));
           return this.type ? this.type.create(this.attrs, content2, this.marks) : content2;
         }
       }, {
@@ -3330,7 +3311,7 @@ var require_dist2 = __commonJS({
     exports.ContentMatch = ContentMatch;
     exports.DOMParser = DOMParser;
     exports.DOMSerializer = DOMSerializer;
-    exports.Fragment = Fragment;
+    exports.Fragment = Fragment2;
     exports.Mark = Mark;
     exports.MarkType = MarkType;
     exports.Node = Node;
@@ -3343,9 +3324,9 @@ var require_dist2 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-transform/dist/index.cjs
+// shell-source/node_modules/prosemirror-transform/dist/index.cjs
 var require_dist3 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-transform/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _wrapNativeSuper(t2) {
@@ -5470,9 +5451,9 @@ var require_dist3 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/transform/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/transform/index.cjs
 var require_transform = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/transform/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_transform = require_dist3();
     Object.keys(prosemirror_transform).forEach(function(k) {
@@ -5486,9 +5467,9 @@ var require_transform = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-state/dist/index.cjs
+// shell-source/node_modules/prosemirror-state/dist/index.cjs
 var require_dist4 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-state/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-state/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _get() {
@@ -6465,9 +6446,9 @@ var require_dist4 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-commands/dist/index.cjs
+// shell-source/node_modules/prosemirror-commands/dist/index.cjs
 var require_dist5 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-commands/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -7090,9 +7071,9 @@ var require_dist5 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/commands/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/commands/index.cjs
 var require_commands = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/commands/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_commands = require_dist5();
     Object.keys(prosemirror_commands).forEach(function(k) {
@@ -7106,9 +7087,9 @@ var require_commands = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/state/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/state/index.cjs
 var require_state = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/state/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_state = require_dist4();
     Object.keys(prosemirror_state).forEach(function(k) {
@@ -7122,9 +7103,9 @@ var require_state = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/model/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/model/index.cjs
 var require_model = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/model/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_model = require_dist2();
     Object.keys(prosemirror_model).forEach(function(k) {
@@ -7138,9 +7119,9 @@ var require_model = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-schema-list/dist/index.cjs
+// shell-source/node_modules/prosemirror-schema-list/dist/index.cjs
 var require_dist6 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-schema-list/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var prosemirrorTransform = require_dist3();
@@ -7381,9 +7362,9 @@ var require_dist6 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/schema-list/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/schema-list/index.cjs
 var require_schema_list = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/schema-list/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_schema_list = require_dist6();
     Object.keys(prosemirror_schema_list).forEach(function(k) {
@@ -7397,9 +7378,9 @@ var require_schema_list = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-view/dist/index.cjs
+// shell-source/node_modules/prosemirror-view/dist/index.cjs
 var require_dist7 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-view/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-view/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -13058,9 +13039,9 @@ var require_dist7 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/view/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/view/index.cjs
 var require_view = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/view/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_view = require_dist7();
     Object.keys(prosemirror_view).forEach(function(k) {
@@ -13074,9 +13055,9 @@ var require_view = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/w3c-keyname/index.cjs
+// shell-source/node_modules/w3c-keyname/index.cjs
 var require_w3c_keyname = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/w3c-keyname/index.cjs"(exports) {
+  "shell-source/node_modules/w3c-keyname/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -13190,9 +13171,9 @@ var require_w3c_keyname = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-keymap/dist/index.cjs
+// shell-source/node_modules/prosemirror-keymap/dist/index.cjs
 var require_dist8 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-keymap/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var w3cKeyname = require_w3c_keyname();
@@ -13263,9 +13244,9 @@ var require_dist8 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/keymap/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/keymap/index.cjs
 var require_keymap = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/keymap/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_keymap = require_dist8();
     Object.keys(prosemirror_keymap).forEach(function(k) {
@@ -13279,9 +13260,9 @@ var require_keymap = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/rope-sequence/dist/index.cjs
+// shell-source/node_modules/rope-sequence/dist/index.cjs
 var require_dist9 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
+  "shell-source/node_modules/rope-sequence/dist/index.cjs"(exports, module2) {
     "use strict";
     init_define_import_meta_env();
     var GOOD_LEAF_SIZE = 200;
@@ -13468,9 +13449,9 @@ var require_dist9 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-history/dist/index.cjs
+// shell-source/node_modules/prosemirror-history/dist/index.cjs
 var require_dist10 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-history/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-history/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -13895,9 +13876,9 @@ var require_dist10 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/history/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/history/index.cjs
 var require_history = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/history/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_history = require_dist10();
     Object.keys(prosemirror_history).forEach(function(k) {
@@ -13911,9 +13892,9 @@ var require_history = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/core/dist/index.cjs
+// shell-source/node_modules/@tiptap/core/dist/index.cjs
 var require_dist11 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/core/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/core/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
     var __defProp2 = Object.defineProperty;
@@ -19943,7 +19924,7 @@ img.ProseMirror-separator {
         return [child];
       });
     }
-    function Fragment(props) {
+    function Fragment2(props) {
       jsxFragments.add(props.children);
       return props.children;
     }
@@ -20716,7 +20697,7 @@ img.ProseMirror-separator {
     exports.Editor = Editor2;
     exports.Extendable = Extendable;
     exports.Extension = Extension;
-    exports.Fragment = Fragment;
+    exports.Fragment = Fragment2;
     exports.InlineDecoration = InlineDecoration;
     exports.InputRule = InputRule;
     exports.MappablePosition = MappablePosition;
@@ -20876,9 +20857,9 @@ img.ProseMirror-separator {
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-document/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-document/dist/index.cjs
 var require_dist12 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-document/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-document/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -20899,9 +20880,9 @@ var require_dist12 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-paragraph/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-paragraph/dist/index.cjs
 var require_dist13 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-paragraph/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -20960,9 +20941,9 @@ var require_dist13 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-text/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-text/dist/index.cjs
 var require_dist14 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-text/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-text/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -20985,9 +20966,9 @@ var require_dist14 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-hard-break/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-hard-break/dist/index.cjs
 var require_dist15 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-hard-break/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -21052,9 +21033,9 @@ var require_dist15 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
+// shell-source/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs
 var require_jsx_runtime = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/core/dist/jsx-runtime/jsx-runtime.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
     var jsxElements = /* @__PURE__ */ new WeakSet();
@@ -21074,7 +21055,7 @@ var require_jsx_runtime = __commonJS({
         return [child];
       });
     }
-    function Fragment(props) {
+    function Fragment2(props) {
       jsxFragments.add(props.children);
       return props.children;
     }
@@ -21114,7 +21095,7 @@ var require_jsx_runtime = __commonJS({
     var jsxDEV = (tag, attributes, _key, _isStaticChildren) => {
       return render(tag, attributes);
     };
-    exports.Fragment = Fragment;
+    exports.Fragment = Fragment2;
     exports.createElement = h25;
     exports.h = h25;
     exports.jsx = h25;
@@ -21123,17 +21104,17 @@ var require_jsx_runtime = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/core/jsx-runtime/index.cjs
+// shell-source/node_modules/@tiptap/core/jsx-runtime/index.cjs
 var require_jsx_runtime2 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
+  "shell-source/node_modules/@tiptap/core/jsx-runtime/index.cjs"(exports, module2) {
     init_define_import_meta_env();
     module2.exports = require_jsx_runtime();
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-bold/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-bold/dist/index.cjs
 var require_dist16 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-bold/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -21232,9 +21213,9 @@ var require_dist16 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-italic/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-italic/dist/index.cjs
 var require_dist17 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-italic/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -21330,9 +21311,9 @@ var require_dist17 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-strike/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-strike/dist/index.cjs
 var require_dist18 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-strike/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -21409,9 +21390,9 @@ var require_dist18 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-blockquote/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-blockquote/dist/index.cjs
 var require_dist19 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-blockquote/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -21520,9 +21501,9 @@ ${prefix}
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-code-block/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-code-block/dist/index.cjs
 var require_dist20 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-code-block/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -21768,9 +21749,9 @@ var require_dist20 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs
 var require_dist21 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-horizontal-rule/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -21843,9 +21824,9 @@ var require_dist21 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-list/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-list/dist/index.cjs
 var require_dist22 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-list/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-list/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
     var __defProp2 = Object.defineProperty;
@@ -23207,9 +23188,9 @@ var require_dist22 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/linkifyjs/dist/linkify.cjs
+// shell-source/node_modules/linkifyjs/dist/linkify.cjs
 var require_linkify = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
+  "shell-source/node_modules/linkifyjs/dist/linkify.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     var encodedTlds = "aaa1rp3bb0ott3vie4c1le2ogado5udhabi7c0ademy5centure6ountant0s9o1tor4d0s1ult4e0g1ro2tna4f0l1rica5g0akhan5ency5i0g1rbus3force5tel5kdn3l0ibaba4pay4lfinanz6state5y2sace3tom5m0azon4ericanexpress7family11x2fam3ica3sterdam8nalytics7droid5quan4z2o0l2partments8p0le4q0uarelle8r0ab1mco4chi3my2pa2t0e3s0da2ia2sociates9t0hleta5torney7u0ction5di0ble3o3spost5thor3o0s4w0s2x0a2z0ure5ba0by2idu3namex4d1k2r0celona5laycard4s5efoot5gains6seball5ketball8uhaus5yern5b0c1t1va3cg1n2d1e0ats2uty4er2rlin4st0buy5t2f1g1h0arti5i0ble3d1ke2ng0o3o1z2j1lack0friday9ockbuster8g1omberg7ue3m0s1w2n0pparibas9o0ats3ehringer8fa2m1nd2o0k0ing5sch2tik2on4t1utique6x2r0adesco6idgestone9oadway5ker3ther5ussels7s1t1uild0ers6siness6y1zz3v1w1y1z0h3ca0b1fe2l0l1vinklein9m0era3p2non3petown5ital0one8r0avan4ds2e0er0s4s2sa1e1h1ino4t0ering5holic7ba1n1re3c1d1enter4o1rn3f0a1d2g1h0anel2nel4rity4se2t2eap3intai5ristmas6ome4urch5i0priani6rcle4sco3tadel4i0c2y3k1l0aims4eaning6ick2nic1que6othing5ud3ub0med6m1n1o0ach3des3ffee4llege4ogne5m0mbank4unity6pany2re3uter5sec4ndos3struction8ulting7tact3ractors9oking4l1p2rsica5untry4pon0s4rses6pa2r0edit0card4union9icket5own3s1uise0s6u0isinella9v1w1x1y0mru3ou3z2dad1nce3ta1e1ing3sun4y2clk3ds2e0al0er2s3gree4livery5l1oitte5ta3mocrat6ntal2ist5si0gn4v2hl2iamonds6et2gital5rect0ory7scount3ver5h2y2j1k1m1np2o0cs1tor4g1mains5t1wnload7rive4tv2ubai3pont4rban5vag2r2z2earth3t2c0o2deka3u0cation8e1g1mail3erck5nergy4gineer0ing9terprises10pson4quipment8r0icsson6ni3s0q1tate5t1u0rovision8s2vents5xchange6pert3osed4ress5traspace10fage2il1rwinds6th3mily4n0s2rm0ers5shion4t3edex3edback6rrari3ero6i0delity5o2lm2nal1nce1ial7re0stone6mdale6sh0ing5t0ness6j1k1lickr3ghts4r2orist4wers5y2m1o0o0d1tball6rd1ex2sale4um3undation8x2r0ee1senius7l1ogans4ntier7tr2ujitsu5n0d2rniture7tbol5yi3ga0l0lery3o1up4me0s3p1rden4y2b0iz3d0n2e0a1nt0ing5orge5f1g0ee3h1i0ft0s3ves2ing5l0ass3e1obal2o4m0ail3bh2o1x2n1odaddy5ld0point6f2odyear5g0le4p1t1v2p1q1r0ainger5phics5tis4een3ipe3ocery4up4s1t1u0cci3ge2ide2tars5ru3w1y2hair2mburg5ngout5us3bo2dfc0bank7ealth0care8lp1sinki6re1mes5iphop4samitsu7tachi5v2k0t2m1n1ockey4ldings5iday5medepot5goods5s0ense7nda3rse3spital5t0ing5t0els3mail5use3w2r1sbc3t1u0ghes5yatt3undai7ibm2cbc2e1u2d1e0ee3fm2kano4l1m0amat4db2mo0bilien9n0c1dustries8finiti5o2g1k1stitute6urance4e4t0ernational10uit4vestments10o1piranga7q1r0ish4s0maili5t0anbul7t0au2v3jaguar4va3cb2e0ep2tzt3welry6io2ll2m0p2nj2o0bs1urg4t1y2p0morgan6rs3uegos6kaufen5ddi3e0rryhotels6properties14fh2g1h1i0a1ds2m1ndle4tchen5wi3m1n1oeln3matsu5sher5p0mg2n2r0d1ed3uokgroup8w1y0oto4z2la0caixa5mborghini8er3nd0rover6xess5salle5t0ino3robe5w0yer5b1c1ds2ease3clerc5frak4gal2o2xus4gbt3i0dl2fe0insurance9style7ghting6ke2lly3mited4o2ncoln4k2ve1ing5k1lc1p2oan0s3cker3us3l1ndon4tte1o3ve3pl0financial11r1s1t0d0a3u0ndbeck6xe1ury5v1y2ma0drid4if1son4keup4n0agement7go3p1rket0ing3s4riott5shalls7ttel5ba2c0kinsey7d1e0d0ia3et2lbourne7me1orial6n0u2rck0msd7g1h1iami3crosoft7l1ni1t2t0subishi9k1l0b1s2m0a2n1o0bi0le4da2e1i1m1nash3ey2ster5rmon3tgage6scow4to0rcycles9v0ie4p1q1r1s0d2t0n1r2u0seum3ic4v1w1x1y1z2na0b1goya4me2vy3ba2c1e0c1t0bank4flix4work5ustar5w0s2xt0direct7us4f0l2g0o2hk2i0co2ke1on3nja3ssan1y5l1o0kia3rton4w0ruz3tv4p1r0a1w2tt2u1yc2z2obi1server7ffice5kinawa6layan0group9lo3m0ega4ne1g1l0ine5oo2pen3racle3nge4g0anic5igins6saka4tsuka4t2vh3pa0ge2nasonic7ris2s1tners4s1y3y2ccw3e0t2f0izer5g1h0armacy6d1ilips5one2to0graphy6s4ysio5ics1tet2ures6d1n0g1k2oneer5zza4k1l0ace2y0station9umbing5s3m1n0c2ohl2ker3litie5rn2st3r0axi3ess3ime3o0d0uctions8f1gressive8mo2perties3y5tection8u0dential9s1t1ub2w0c2y2qa1pon3uebec3st5racing4dio4e0ad1lestate6tor2y4cipes5d0umbrella9hab3ise0n3t2liance6n0t0als5pair3ort3ublican8st0aurant8view0s5xroth6ich0ardli6oh3l1o1p2o0cks3deo3gers4om3s0vp3u0gby3hr2n2w0e2yukyu6sa0arland6fe0ty4kura4le1on3msclub4ung5ndvik0coromant12ofi4p1rl2s1ve2xo3b0i1s2c0b1haeffler7midt4olarships8ol3ule3warz5ience5ot3d1e0arch3t2cure1ity6ek2lect4ner3rvices6ven3w1x0y3fr2g1h0angrila6rp3ell3ia1ksha5oes2p0ping5uji3w3i0lk2na1gles5te3j1k0i0n2y0pe4l0ing4m0art3ile4n0cf3o0ccer3ial4ftbank4ware6hu2lar2utions7ng1y2y2pa0ce3ort2t3r0l2s1t0ada2ples4r1tebank4farm7c0group6ockholm6rage3e3ream4udio2y3yle4u0cks3pplies3y2ort5rf1gery5zuki5v1watch4iss4x1y0dney4stems6z2tab1ipei4lk2obao4rget4tamotors6r2too4x0i3c0i2d0k2eam2ch0nology8l1masek5nnis4va3f1g1h0d1eater2re6iaa2ckets5enda4ps2res2ol4j0maxx4x2k0maxx5l1m0all4n1o0day3kyo3ols3p1ray3shiba5tal3urs3wn2yota3s3r0ade1ing4ining5vel0ers0insurance16ust3v2t1ube2i1nes3shu4v0s2w1z2ua1bank3s2g1k1nicom3versity8o2ol2ps2s1y1z2va0cations7na1guard7c1e0gas3ntures6risign5m\xF6gensberater2ung14sicherung10t2g1i0ajes4deo3g1king4llas4n1p1rgin4sa1ion4va1o3laanderen9n1odka3lvo3te1ing3o2yage5u2wales2mart4ter4ng0gou5tch0es6eather0channel12b0cam3er2site5d0ding5ibo2r3f1hoswho6ien2ki2lliamhill9n0dows4e1ners6me2oodside6rk0s2ld3w2s1tc1f3xbox3erox4ihuan4n2xx2yz3yachts4hoo3maxun5ndex5e1odobashi7ga2kohama6u0tube6t1un3za0ppos4ra3ero3ip2m1one3uerich6w2";
@@ -24487,9 +24468,9 @@ var require_linkify = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-link/dist/index.cjs
+// shell-source/node_modules/@tiptap/extension-link/dist/index.cjs
 var require_dist23 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extension-link/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extension-link/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperties(exports, {
       __esModule: { value: true },
@@ -24985,9 +24966,9 @@ var require_dist23 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-dropcursor/dist/index.cjs
+// shell-source/node_modules/prosemirror-dropcursor/dist/index.cjs
 var require_dist24 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-dropcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25222,9 +25203,9 @@ var require_dist24 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/dropcursor/index.cjs
 var require_dropcursor = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/dropcursor/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_dropcursor = require_dist24();
     Object.keys(prosemirror_dropcursor).forEach(function(k) {
@@ -25238,9 +25219,9 @@ var require_dropcursor = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-gapcursor/dist/index.cjs
+// shell-source/node_modules/prosemirror-gapcursor/dist/index.cjs
 var require_dist25 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
+  "shell-source/node_modules/prosemirror-gapcursor/dist/index.cjs"(exports) {
     "use strict";
     init_define_import_meta_env();
     function _typeof(o) {
@@ -25568,9 +25549,9 @@ var require_dist25 = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
+// shell-source/node_modules/@tiptap/pm/dist/gapcursor/index.cjs
 var require_gapcursor = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/pm/dist/gapcursor/index.cjs"(exports) {
     init_define_import_meta_env();
     var prosemirror_gapcursor = require_dist25();
     Object.keys(prosemirror_gapcursor).forEach(function(k) {
@@ -25584,9 +25565,9 @@ var require_gapcursor = __commonJS({
   }
 });
 
-// ../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extensions/dist/index.cjs
+// shell-source/node_modules/@tiptap/extensions/dist/index.cjs
 var require_dist26 = __commonJS({
-  "../../laubeing-droid/juscite/shell-source/node_modules/@tiptap/extensions/dist/index.cjs"(exports) {
+  "shell-source/node_modules/@tiptap/extensions/dist/index.cjs"(exports) {
     init_define_import_meta_env();
     Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
     var _tiptap_core = require_dist11();
@@ -29507,7 +29488,7 @@ function CaseOcr({ caseId, wcall: wcall3, initial: initial2 }) {
   const [params, setParams] = useState5({ engine: "default", pages: "", dpi: 300, language: "chi_sim+eng", psm: 6, priority: "user-active", removeHeaders: false, crop: false, x: 0, y: 0, width: "", height: "" });
   const token = useRef4(null), google = useRef4(null), generation = useRef4(0), [consent, setConsent] = useState5(""), [retryConsent, setRetryConsent] = useState5("");
   const names2 = [...new Set(paths.split(/\r?\n/).map((p) => p.trim()).filter(Boolean))], path = names2.includes(chosen) ? chosen : names2[0], job = jobs.find((j) => j.id === id2) || jobs[0];
-  const suggestions = [...new Set([...(initial2?.jobs || []).flatMap((j) => (j.items || []).map((i) => i.path)), ...jobs.map((j) => j.path)].filter(relativeMaterial))];
+  const suggestions = [...new Set([...(Array.isArray(initial2?.jobs) ? initial2.jobs : []).flatMap((j) => (Array.isArray(j?.items) ? j.items : []).map((i) => i?.path)), ...(Array.isArray(jobs) ? jobs : []).map((j) => j?.path)].filter(relativeMaterial))];
   const engines = "/materials/ocr/engines", applyConfig = (v) => {
     setConfig(v);
     setEndpoint(v.endpoint || "");
@@ -31903,10 +31884,23 @@ init_define_import_meta_env();
 
 // plugins/dsh-engine/workspace/client/research-client.js
 init_define_import_meta_env();
-var React5 = require("react");
-var h6 = React5.createElement;
-var { useState: useState6, useEffect: useEffect6, useRef: useRef5, useCallback } = React5;
-var { improveApplyDecision: improveApplyDecision2 } = (init_improve_shared(), __toCommonJS(improve_shared_exports));
+
+// plugins/dsh-engine/workspace/client/ws-parts/api.js
+init_define_import_meta_env();
+var import_react6 = __toESM(require("react"), 1);
+var h6 = import_react6.default.createElement;
+var { useState: useState6, useEffect: useEffect6, useRef: useRef5, useCallback, Fragment } = import_react6.default;
+var API_ROOT = "/v1/dsh/plugin-api/api/";
+var WS_ROOT = API_ROOT + "juscite-workspace";
+
+// plugins/dsh-engine/workspace/client/ws-parts/research-shared.js
+init_define_import_meta_env();
+
+// plugins/dsh-engine/workspace/client/improve-shared.js
+init_define_import_meta_env();
+
+// plugins/dsh-engine/workspace/client/ws-parts/research-shared.js
+var researchPrefix = WS_ROOT + "/research/";
 function subscribeDraft(bridge, stream, update) {
   let sinceSeq = stream.seq ?? 0, text = stream.seq ? stream.text || "" : "", itemId = stream.itemId;
   let streamId, timer, closed = false;
@@ -31949,7 +31943,9 @@ function subscribeDraft(bridge, stream, update) {
 function ProvisionalStream({ stream }) {
   const [live, setLive] = useState6(stream);
   useEffect6(() => {
-    if (stream.status === "provisional" && stream.threadId && stream.turnId && window.dsGui?.startSse) return subscribeDraft(window.dsGui, stream, setLive);
+    if (stream.status === "provisional" && stream.threadId && stream.turnId && window.dsGui?.startSse) {
+      return subscribeDraft(window.dsGui, stream, setLive);
+    }
   }, [stream.threadId, stream.turnId, stream.status]);
   const draft = stream.status === "provisional" && live.seq > (stream.seq ?? 0) ? live.text : stream.text || live.text;
   if (stream.status === "validated") return h6("p", { role: "status" }, "\u5DF2\u901A\u8FC7\u539F\u6587\u6838\u9A8C \xB7 \u6CD5\u5F8B\u9002\u7528\u5F85\u6838");
@@ -31960,6 +31956,9 @@ function ProvisionalStream({ stream }) {
     stream.status === "provisional" ? h6("pre", { style: { whiteSpace: "pre-wrap" } }, draft) : h6("textarea", { "aria-label": "\u53EF\u7F16\u8F91\u7684\u64A4\u56DE\u8349\u7A3F", rows: 6, defaultValue: draft, style: { width: "100%" } })
   );
 }
+
+// plugins/dsh-engine/workspace/client/ws-parts/research-durable.js
+init_define_import_meta_env();
 
 // plugins/dsh-engine/cases/client/panels/contract-review-app.js
 var STATES = { draft: "\u5C1A\u672A\u5F00\u59CB", running: "\u5BA1\u67E5\u4E2D", partial: "\u90E8\u5206\u5B8C\u6210", completed: "\u5DF2\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88", needs_decision: "\u5F85\u51B3\u5B9A\uFF08dealbreaker \u547D\u4E2D\uFF09" };
@@ -34342,7 +34341,7 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
     setRoot(rootPath || "");
   }, [rootPath]);
   const disabled = busy || localBusy;
-  const statusLabels = { pending: "\u5F85\u626B\u63CF", running: "\u626B\u63CF\u4E2D", classifying: "\u5F52\u7C7B\u4E2D", completed: "\u5DF2\u5B8C\u6210", staged: "\u6682\u5B58\u5F85\u786E\u8BA4", failed: "\u5931\u8D25" };
+  const statusLabels2 = { pending: "\u5F85\u626B\u63CF", running: "\u626B\u63CF\u4E2D", classifying: "\u5F52\u7C7B\u4E2D", completed: "\u5DF2\u5B8C\u6210", staged: "\u6682\u5B58\u5F85\u786E\u8BA4", failed: "\u5931\u8D25" };
   const start = async (defer = false) => {
     setLocalBusy(true);
     setError("");
@@ -34351,7 +34350,7 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
       const v = await call2("/folders/scan/start", { ownerType: "contract", ownerId: contract.id, root, scope: scope.trim() || "all", ...defer ? { defer: true } : {} });
       setSession(v.session);
       setSelected([]);
-      setNotice((v.reused ? "\u5DF2\u590D\u7528\u6D3B\u52A8\u626B\u63CF\u4F1A\u8BDD " : "\u626B\u63CF\u4F1A\u8BDD\u5DF2\u521B\u5EFA ") + v.session.id + " \xB7 " + (statusLabels[v.session.status] || v.session.status));
+      setNotice((v.reused ? "\u5DF2\u590D\u7528\u6D3B\u52A8\u626B\u63CF\u4F1A\u8BDD " : "\u626B\u63CF\u4F1A\u8BDD\u5DF2\u521B\u5EFA ") + v.session.id + " \xB7 " + (statusLabels2[v.session.status] || v.session.status));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -34405,7 +34404,7 @@ function ScanSessionPanel({ contract, rootPath, api: requestApi, busy }) {
       h5(
         "p",
         { "data-scan-status": session.status },
-        "\u72B6\u6001\uFF1A" + (statusLabels[session.status] || session.status) + "\uFF08" + session.status + "\uFF09 \xB7 \u8FDB\u5EA6 " + session.progress + "%" + (session.status === "completed" && session.progress < 100 ? "\uFF08\u65E0 OCR \u540E\u5904\u7406\u65F6\u5C01\u9876 99\uFF09" : "")
+        "\u72B6\u6001\uFF1A" + (statusLabels2[session.status] || session.status) + "\uFF08" + session.status + "\uFF09 \xB7 \u8FDB\u5EA6 " + session.progress + "%" + (session.status === "completed" && session.progress < 100 ? "\uFF08\u65E0 OCR \u540E\u5904\u7406\u65F6\u5C01\u9876 99\uFF09" : "")
       ),
       session.error && h5("p", { "data-scan-error": true, role: "alert", style: { color: color.danger } }, "\u9519\u8BEF\uFF1A" + session.error),
       session.recognition?.filesScanned !== void 0 && h5(
@@ -39416,12 +39415,12 @@ init_define_import_meta_env();
 
 // plugins/dsh-engine/cases/client/evidence-records.js
 init_define_import_meta_env();
-var import_react11 = __toESM(require("react"), 1);
+var import_react12 = __toESM(require("react"), 1);
 
 // plugins/dsh-engine/cases/client/evidence-segments.js
 init_define_import_meta_env();
-var import_react6 = __toESM(require("react"), 1);
-var h7 = import_react6.default.createElement;
+var import_react7 = __toESM(require("react"), 1);
+var h7 = import_react7.default.createElement;
 var button3 = (label, onClick, disabled = false) => uiBtn(h7, label, onClick, disabled);
 var textOf = (row9) => row9.pageRanges.map(([from, to]) => from === to ? String(from) : from + "\u2013" + to).join("\uFF0C");
 var ref = (s) => ({ id: s.id, revision: s.revision });
@@ -39481,7 +39480,7 @@ function SegmentList({ rows, picked, pick, editing, edit: edit2, title, range, m
 }
 function MergeSplitControls({ ordered, items, batches, current, batch, inBatch, mergeName, rename, signed, confirm: confirm2, failed, picked, pick, publish }) {
   return h7(
-    import_react6.default.Fragment,
+    import_react7.default.Fragment,
     null,
     h7("h4", null, "\u9009\u5B9A\u987A\u5E8F"),
     h7("p", null, "\u8DE8\u8BC1\u636E\u9009\u62E9\u4F1A\u4FDD\u7559\uFF0C\u53D6\u6D88\u52FE\u9009\u518D\u9009\u53EF\u79FB\u5230\u672B\u5C3E\u3002\u53EA\u66FF\u6362\u6240\u9009\u76EE\u5F55\u4E2D\u7684\u6761\u76EE\uFF0C\u539F\u4EF6\u4E0E\u5386\u53F2\u7247\u6BB5\u4FDD\u7559\u3002"),
@@ -39515,11 +39514,11 @@ function MergeSplitControls({ ordered, items, batches, current, batch, inBatch, 
   );
 }
 function Panel({ state, run }) {
-  const [selected2, choose2] = (0, import_react6.useState)(""), [batchId, batch] = (0, import_react6.useState)("");
-  const [name2, title] = (0, import_react6.useState)(""), [pages2, range] = (0, import_react6.useState)(""), [editing, edit2] = (0, import_react6.useState)(null);
-  const [picked, pick] = (0, import_react6.useState)([]), [mergeName, rename] = (0, import_react6.useState)("");
-  const [signed, confirm2] = (0, import_react6.useState)(false), [busy, lock] = (0, import_react6.useState)(false), [task2, pending] = (0, import_react6.useState)(null);
-  const [message, report] = (0, import_react6.useState)(""), [retry, failed] = (0, import_react6.useState)(null), [historic, open] = (0, import_react6.useState)(null);
+  const [selected2, choose2] = (0, import_react7.useState)(""), [batchId, batch] = (0, import_react7.useState)("");
+  const [name2, title] = (0, import_react7.useState)(""), [pages2, range] = (0, import_react7.useState)(""), [editing, edit2] = (0, import_react7.useState)(null);
+  const [picked, pick] = (0, import_react7.useState)([]), [mergeName, rename] = (0, import_react7.useState)("");
+  const [signed, confirm2] = (0, import_react7.useState)(false), [busy, lock] = (0, import_react7.useState)(false), [task2, pending] = (0, import_react7.useState)(null);
+  const [message, report] = (0, import_react7.useState)(""), [retry, failed] = (0, import_react7.useState)(null), [historic, open] = (0, import_react7.useState)(null);
   const { items, batches, segments } = state;
   const item = items.find((r) => r.id === selected2) ?? items[0];
   const rows = segments.filter((s) => s.evidenceId === item?.id);
@@ -39609,8 +39608,8 @@ function Panel({ state, run }) {
 
 // plugins/dsh-engine/cases/client/evidence-exam.js
 init_define_import_meta_env();
-var import_react7 = __toESM(require("react"), 1);
-var { createElement: h8, useState: useState8, useRef: useRef6, useEffect: useEffect7 } = import_react7.default;
+var import_react8 = __toESM(require("react"), 1);
+var { createElement: h8, useState: useState8, useRef: useRef6, useEffect: useEffect7 } = import_react8.default;
 var kinds = { material: "\u539F\u6750\u6599", statement: "\u5F53\u4E8B\u4EBA\u9648\u8FF0", finding: "\u88C1\u5224\u8BA4\u5B9A", counsel: "\u5F8B\u5E08\u5224\u65AD" };
 var roles = { support: "\u652F\u6301", against: "\u53CD\u9A73" };
 var types = { cross_exam: "\u5BF9\u65B9\u4E3E\u8BC1", opponent_prosecution: "\u516C\u8BC9\u65B9\u4E3E\u8BC1" };
@@ -39651,7 +39650,7 @@ var choose = (row9, values2, update, label) => h8("label", null, h8("input", {
 var arrows = (group2, row9, save) => {
   const i = group2.indexOf(row9);
   const move = (step) => save(moveItem(group2.map(ref2), i, i + step));
-  return h8(import_react7.default.Fragment, null, button4("\u4E0A\u79FB", () => move(-1), i === 0), button4("\u4E0B\u79FB", () => move(1), i === group2.length - 1));
+  return h8(import_react8.default.Fragment, null, button4("\u4E0A\u79FB", () => move(-1), i === 0), button4("\u4E0B\u79FB", () => move(1), i === group2.length - 1));
 };
 async function exportFactsFile({ run, caseId, kind, selected: selected2, chosen, live }) {
   const reply = await run("facts", { action: "export", caseId, kind, rows: selected2.map(ref2), links: chosen.map(ref2) });
@@ -39988,8 +39987,8 @@ function ExamPanel({ state, run, caseId, locate }) {
 
 // plugins/dsh-engine/cases/client/evidence-gaps.js
 init_define_import_meta_env();
-var import_react8 = __toESM(require("react"), 1);
-var { createElement: h9, useState: useState9, useEffect: useEffect8, useRef: useRef7 } = import_react8.default;
+var import_react9 = __toESM(require("react"), 1);
+var { createElement: h9, useState: useState9, useEffect: useEffect8, useRef: useRef7 } = import_react9.default;
 var templates = { "\u5211\u4E8B": ["\u8BE2\u95EE\u7B14\u5F55", "\u7269\u8BC1", "\u4E66\u8BC1"], "\u7ECF\u6D4E\u7EA0\u7EB7": ["\u5408\u540C", "\u94F6\u884C\u6D41\u6C34", "\u4E66\u8BC1"], "\u91D1\u878D\u72AF\u7F6A": ["\u94F6\u884C\u6D41\u6C34", "\u5BA1\u8BA1\u62A5\u544A", "\u8BE2\u95EE\u7B14\u5F55", "\u7535\u5B50\u6570\u636E"] };
 var checks = (t2) => templates[t2].map((label) => ({ label, status: "", enabled: true }));
 var button5 = (name2, click, disabled = false) => uiBtn(h9, name2, click, disabled);
@@ -40188,12 +40187,12 @@ function Disposition({ c, busy, send: send2 }) {
 
 // plugins/dsh-engine/cases/client/evidence-integrity.js
 init_define_import_meta_env();
-var import_react10 = __toESM(require("react"), 1);
+var import_react11 = __toESM(require("react"), 1);
 
 // plugins/dsh-engine/cases/client/page-vision.js
 init_define_import_meta_env();
-var import_react9 = __toESM(require("react"), 1);
-var { createElement: h10, useState: useState10, useEffect: useEffect9, useRef: useRef8 } = import_react9.default;
+var import_react10 = __toESM(require("react"), 1);
+var { createElement: h10, useState: useState10, useEffect: useEffect9, useRef: useRef8 } = import_react10.default;
 var labels = { ok: "\u5DF2\u8BC6\u522B \xB7 \u5F85\u6838\u5BF9", blank: "\u7A7A\u767D \xB7 \u5F85\u786E\u8BA4", failed: "\u5931\u8D25 \xB7 \u672A\u8BFB", cancelled: "\u5DF2\u53D6\u6D88" };
 var states2 = { running: "\u6B63\u5728\u8BC6\u522B", done: "\u5B8C\u6210", partial: "\u90E8\u5206\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", interrupted: "\u4E0A\u6B21\u4E2D\u65AD", failed: "\u4F5C\u4E1A\u5931\u8D25" };
 var errors = {
@@ -40310,7 +40309,7 @@ function Pages({ caseId, evidenceId, api: api2, onPage }) {
 }
 
 // plugins/dsh-engine/cases/client/evidence-integrity.js
-var { useState: useState11, useEffect: useEffect10, useRef: useRef9, createElement: h11 } = import_react10.default;
+var { useState: useState11, useEffect: useEffect10, useRef: useRef9, createElement: h11 } = import_react11.default;
 var button7 = (label, onClick, disabled = false) => uiBtn(h11, label, onClick, disabled);
 var field3 = (label, value, set, props = {}) => h11("label", null, label, h11("input", { value, onChange: (e) => set(e.target.value), ...props }));
 var options = (values2, value, set) => h11("select", { value, onChange: (e) => set(e.target.value) }, values2.map((k) => h11("option", { value: k, key: k }, k)));
@@ -40457,7 +40456,7 @@ function PageTextEditor({ pageText, current, draft, change: change2, reason, why
 }
 function AnnotationsSection({ data: data2, marks: marks2, page: page3, current, type, choose: choose2, content: content2, note, editing, edit: edit2, selection: selection2, pick, geometry, rect, submit: submit2, begin, focusQuote, mark, save, request, onPage, history: history2, showHistory, tell }) {
   return h11(
-    import_react10.default.Fragment,
+    import_react11.default.Fragment,
     null,
     row4(
       options(["\u5907\u6CE8", "\u7591\u70B9", "\u8D28\u8BC1\u610F\u89C1", "\u8865\u8BC1\u5EFA\u8BAE", "\u91CD\u70B9", "\u5176\u4ED6"], type, choose2),
@@ -40596,7 +40595,7 @@ function IntegrityPanel({ caseId, evidenceId, page: page3, api: api2, image, onP
 }
 
 // plugins/dsh-engine/cases/client/evidence-records.js
-var { createElement: h12, useState: useState12, useRef: useRef10, useEffect: useEffect11 } = import_react11.default;
+var { createElement: h12, useState: useState12, useRef: useRef10, useEffect: useEffect11 } = import_react12.default;
 var statuses = { pending: "\u5F85\u7B5B\u9009", adopted: "\u5DF2\u91C7\u7EB3", alternative: "\u5907\u9009", excluded: "\u5DF2\u6392\u9664" };
 var parties = { ours: "\u6211\u65B9", opposing: "\u5BF9\u65B9" };
 var kinds2 = { draft: "\u8349\u7A3F", submitted: "\u5DF2\u63D0\u4EA4", initial: "\u9996\u6B21\u4E3E\u8BC1", supplementary: "\u8865\u5145\u4E3E\u8BC1" };
@@ -40626,7 +40625,7 @@ function Directory({ state, run, selected: selected2, act }) {
     h12("h3", null, "\u76EE\u5F55\u4E0E\u5206\u7EC4"),
     row5(text("\u6279\u6B21\u540D\u6216\u7EC4\u540D", title, setTitle), btn3("\u65B0\u5EFA\u6279\u6B21", () => directory("batches", { action: "create", title, entries: selected2.map((evidenceId) => ({ evidenceId })) }), !title.trim())),
     batch && h12(
-      import_react11.default.Fragment,
+      import_react12.default.Fragment,
       null,
       row5(
         h12("select", { "aria-label": "\u6279\u6B21", value: batch.id, onChange: (e) => select4(e.target.value) }, batches.map((b) => opt(b.id, b.sequence + " \xB7 " + b.title))),
@@ -40674,6 +40673,7 @@ function Directory({ state, run, selected: selected2, act }) {
             h12("strong", null, (entry.excluded ? "\u5DF2\u6392\u9664 \xB7 " + entry.reason : entry.sort) + "\u3000" + item.name),
             h12("select", { "aria-label": "\u5206\u7EC4 " + item.name, value: entry.groupId || "", onChange: (e) => chooseGroup(entry, e.target.value) }, opt("", "\u672A\u5206\u7EC4"), batch.groups.map((g) => opt(g.id, g.title))),
             btn3("\u524D\u79FB", () => reorder(i - 1), i === 0 || entry.groupId !== batch.entries[i - 1]?.groupId),
+            btn3("\u540E\u79FB", () => reorder(i + 1), i === batch.entries.length - 1 || entry.groupId !== batch.entries[i + 1]?.groupId),
             btn3(entry.excluded ? "\u6062\u590D" : "\u6392\u9664", () => save({ entries: batch.entries.map((e) => e === entry ? { ...e, excluded: !entry.excluded, reason: entry.excluded ? entry.reason : reason } : e) }), !entry.excluded && !reason.trim())
           ),
           batch.visibleColumns.filter((c) => c !== "name" && item[c]).map((c) => h12("span", { key: c, style: { marginRight: 10 } }, headings[c] + "\u3000" + (c === "party" ? parties[item[c]] : item[c])))
@@ -40765,7 +40765,7 @@ function OriginalPreview({ preview, setPreview, hearing, review, reviewPage, sta
 }
 function RegistryTab({ state, picked, pick, selected: selected2, select: select4, status, setStatus, reason, setReason, draft, edit: edit2, versions, rev, choose: choose2, show: show2, submit: submit2, exportCopy, locate, run, act, notice: notice2, navigate, caseId }) {
   return h12(
-    import_react11.default.Fragment,
+    import_react12.default.Fragment,
     null,
     h12(
       "details",
@@ -40895,7 +40895,7 @@ function EvidenceWorkbenchPanel({ caseId, api: api2, navigate }) {
   if (!state) return row5(alert2, btn3("\u8F7D\u5165\u8BC1\u636E\u5DE5\u4F5C\u53F0", () => act(refresh)));
   if (preview) return h12(OriginalPreview, { preview, setPreview, hearing, review, reviewPage, state, caseId, api: api2, alert: alert2, locate, refresh, run, act, edit: edit2, notice: notice2 });
   if (hearing) return h12(
-    import_react11.default.Fragment,
+    import_react12.default.Fragment,
     null,
     h12(Hearing, { rows: hearing, api: api2, caseId, act, locate: (r) => act(() => locate(r)), leave: () => {
       setHearing(null);
@@ -40924,8 +40924,8 @@ function EvidenceWorkbenchPanel({ caseId, api: api2, navigate }) {
 
 // plugins/dsh-engine/cases/client/case-ai-panel.js
 init_define_import_meta_env();
-var import_react12 = __toESM(require("react"), 1);
-var { createElement: h13, useState: useState13, useEffect: useEffect12, useRef: useRef11 } = import_react12.default;
+var import_react13 = __toESM(require("react"), 1);
+var { createElement: h13, useState: useState13, useEffect: useEffect12, useRef: useRef11 } = import_react13.default;
 var btn4 = (label, onClick, disabled = false, more = {}) => styledBtn(h13, label, onClick, disabled, {}, more);
 var KIND_LABEL = { timeline: "\u65F6\u95F4\u7EBF", keyFacts: "\u5173\u952E\u4E8B\u5B9E", legalRelationship: "\u6CD5\u5F8B\u5173\u7CFB", disputeFocus: "\u4E89\u8BAE\u7126\u70B9", claimBasis: "\u8BF7\u6C42\u6743\u57FA\u7840" };
 var STATUS_LABEL2 = { pending: "\u5F85\u5904\u7406", running: "\u751F\u6210\u4E2D", completed: "\u5DF2\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", skipped_fresh: "\u65B0\u9C9C\u8DF3\u8FC7", disabled: "\u5DF2\u5173\u95ED", idle: "\u7A7A\u95F2" };
@@ -40973,7 +40973,7 @@ function BriefingCard({ caseId, api: api2 }) {
     error && h13("p", { role: "alert" }, error),
     notice2 && h13("p", { role: "status" }, notice2),
     data2 && h13(
-      import_react12.default.Fragment,
+      import_react13.default.Fragment,
       null,
       h13(
         "div",
@@ -41024,7 +41024,7 @@ function SuggestionPanel({ caseId, api: api2 }) {
     error && h13("p", { role: "alert" }, error),
     notice2 && h13("p", { role: "status" }, notice2),
     data2 && h13(
-      import_react12.default.Fragment,
+      import_react13.default.Fragment,
       null,
       data2.llm?.truncation && h13("p", { "data-suggestion-truncation": true }, "\u622A\u65AD\uFF1A\u5DF2\u53D1\u9001 " + data2.llm.truncation.charsSent + " \u5B57\uFF0C\u7701\u7565 " + data2.llm.truncation.charsOmitted + " \u5B57\uFF0C\u672A\u8986\u76D6\u6750\u6599 " + (data2.llm.truncation.materialsOmitted || []).length + " \u4EF6"),
       (data2.uncovered || []).length > 0 && h13("p", { "data-suggestion-uncovered": true }, "\u672A\u8986\u76D6\u6750\u6599\uFF1A" + data2.uncovered.map((u) => u.materialId + "(" + u.reason + ")").join("\u3001")),
@@ -41050,7 +41050,7 @@ async function exportCatalogDocx(api2, caseId, setCat) {
 function CatalogSection({ plan, request }) {
   const r = request?.result, phases = request?.phases?.phases || {};
   return h13(
-    import_react12.default.Fragment,
+    import_react13.default.Fragment,
     null,
     plan && h13(
       "div",
@@ -41082,7 +41082,7 @@ function CatalogSection({ plan, request }) {
 }
 function CrossExamSection2({ units, instruction, setInstruction, preview, revise, generateCross, busy }) {
   return h13(
-    import_react12.default.Fragment,
+    import_react13.default.Fragment,
     null,
     h13("h4", null, "\u8D28\u8BC1\u610F\u89C1\uFF08\u9010\u5355\u5143\uFF09"),
     h13(
@@ -41110,7 +41110,7 @@ function CrossExamSection2({ units, instruction, setInstruction, preview, revise
 }
 function DeepPurposeSection({ deep, purpose }) {
   return h13(
-    import_react12.default.Fragment,
+    import_react13.default.Fragment,
     null,
     deep && h13(
       "div",
@@ -41138,7 +41138,7 @@ function DeepPurposeSection({ deep, purpose }) {
 }
 function OutputsSection({ kind, setKind, payload, setPayload, saveOutput, outputs, busy }) {
   return h13(
-    import_react12.default.Fragment,
+    import_react13.default.Fragment,
     null,
     h13("h4", null, "\u4E94\u7C7B\u5206\u6790\u4EA7\u51FA\uFF08\u7248\u672C\u5316\uFF09"),
     h13("div", { style: ROW }, Object.entries(KIND_LABEL).map(([key2, label]) => btn4(label, () => {
@@ -41281,17 +41281,17 @@ function AnalysisPanel({ caseId, api: api2, evidence = [] }) {
   );
 }
 function CaseAiAnalysisPanels(props) {
-  return h13(import_react12.default.Fragment, null, h13(AnalysisPanel, props), h13(BriefingCard, { caseId: props.caseId, api: props.api }), h13(SuggestionPanel, { caseId: props.caseId, api: props.api }));
+  return h13(import_react13.default.Fragment, null, h13(AnalysisPanel, props), h13(BriefingCard, { caseId: props.caseId, api: props.api }), h13(SuggestionPanel, { caseId: props.caseId, api: props.api }));
 }
 
 // plugins/dsh-engine/cases/client/material-pages.js
 init_define_import_meta_env();
-var import_react14 = __toESM(require("react"), 1);
+var import_react15 = __toESM(require("react"), 1);
 
 // plugins/dsh-engine/cases/client/material-excerpts.js
 init_define_import_meta_env();
-var import_react13 = __toESM(require("react"), 1);
-var { createElement: h14, useState: useState14, useRef: useRef12, useLayoutEffect } = import_react13.default;
+var import_react14 = __toESM(require("react"), 1);
+var { createElement: h14, useState: useState14, useRef: useRef12, useLayoutEffect } = import_react14.default;
 var row6 = { display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" };
 var literal = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
 function MaterialExcerpts(props) {
@@ -41434,7 +41434,7 @@ function Panel3({ caseId, api: api2, files, onPage }) {
 }
 
 // plugins/dsh-engine/cases/client/material-pages.js
-var h15 = import_react14.default.createElement;
+var h15 = import_react15.default.createElement;
 var panel = { ...BOX, margin: void 0, marginBlock: 10 };
 var names = { transcript: "\u539F\u9875\u8F6C\u5F55", understanding: "\u7406\u89E3\u4E0E\u6458\u8981", memo: "\u5F8B\u5E08\u7B14\u8BB0\u4E0E\u5224\u65AD", citation: "\u9010\u5B57\u5F15\u7528" };
 var actions = { split: "\u62C6\u5206", merge: "\u5408\u5E76", reclassify: "\u91CD\u5206\u7C7B", purposes: "\u8BC1\u660E\u76EE\u7684", delete: "\u79FB\u51FA\u76EE\u5F55", restore: "\u6062\u590D\u5386\u53F2" };
@@ -41455,8 +41455,8 @@ function buildCatalogOp(action, selected2, value) {
   return op;
 }
 function PageCard({ item, save, preview, retry, busy, image }) {
-  const [layer2, set] = (0, import_react14.useState)("memo"), [text, write] = (0, import_react14.useState)(""), [source, origin] = (0, import_react14.useState)("");
-  const [speaker, who] = (0, import_react14.useState)(""), [time, when] = (0, import_react14.useState)(""), [kind, classify] = (0, import_react14.useState)("\u539F\u4EF6\u6458\u5F55");
+  const [layer2, set] = (0, import_react15.useState)("memo"), [text, write] = (0, import_react15.useState)(""), [source, origin] = (0, import_react15.useState)("");
+  const [speaker, who] = (0, import_react15.useState)(""), [time, when] = (0, import_react15.useState)(""), [kind, classify] = (0, import_react15.useState)("\u539F\u4EF6\u6458\u5F55");
   const { physicalPage: num, layers } = item;
   return h15(
     "article",
@@ -41470,7 +41470,7 @@ function PageCard({ item, save, preview, retry, busy, image }) {
       Object.entries(names).map(([k, label]) => {
         const value = layers[k];
         return h15("section", { key: k, style: panel }, h15("strong", null, label), value ? h15(
-          import_react14.default.Fragment,
+          import_react15.default.Fragment,
           null,
           h15("p", { style: { whiteSpace: "pre-wrap" } }, value.text || stateLabel[value.status]),
           h15("small", null, [value.author, value.source, "v" + value.revision, stateLabel[value.status], value.kind, value.speaker, value.time].filter(Boolean).join(" \xB7 "))
@@ -41549,12 +41549,12 @@ function CatalogSection2({ catalog, errors: errors2, selected: selected2, select
   );
 }
 function useMaterialPagesState({ caseId, api: api2, onAskAgent }) {
-  const [file2, pick] = (0, import_react14.useState)(""), [start, from] = (0, import_react14.useState)("1"), [end, to] = (0, import_react14.useState)("1"), [context, extend] = (0, import_react14.useState)("0");
-  const [catalog, show2] = (0, import_react14.useState)(null), [result, display] = (0, import_react14.useState)(null), [image, view] = (0, import_react14.useState)(null);
-  const [selected2, select4] = (0, import_react14.useState)([]), [action, choose2] = (0, import_react14.useState)("split"), [value, type] = (0, import_react14.useState)(""), [reason, why] = (0, import_react14.useState)("");
-  const [preview, stage] = (0, import_react14.useState)(null), [edits, queue] = (0, import_react14.useState)([]), [errors2, report] = (0, import_react14.useState)({}), [busy, lock] = (0, import_react14.useState)(false), [notice2, tell] = (0, import_react14.useState)("");
-  const seq = (0, import_react14.useRef)(0);
-  (0, import_react14.useEffect)(() => () => {
+  const [file2, pick] = (0, import_react15.useState)(""), [start, from] = (0, import_react15.useState)("1"), [end, to] = (0, import_react15.useState)("1"), [context, extend] = (0, import_react15.useState)("0");
+  const [catalog, show2] = (0, import_react15.useState)(null), [result, display] = (0, import_react15.useState)(null), [image, view] = (0, import_react15.useState)(null);
+  const [selected2, select4] = (0, import_react15.useState)([]), [action, choose2] = (0, import_react15.useState)("split"), [value, type] = (0, import_react15.useState)(""), [reason, why] = (0, import_react15.useState)("");
+  const [preview, stage] = (0, import_react15.useState)(null), [edits, queue] = (0, import_react15.useState)([]), [errors2, report] = (0, import_react15.useState)({}), [busy, lock] = (0, import_react15.useState)(false), [notice2, tell] = (0, import_react15.useState)("");
+  const seq = (0, import_react15.useRef)(0);
+  (0, import_react15.useEffect)(() => () => {
     seq.current++;
   }, []);
   const changeFile = (id2) => {
@@ -41715,8 +41715,8 @@ function MaterialPages({ caseId, evidence, api: api2, onAskAgent }) {
 
 // plugins/dsh-engine/cases/client/material-volume.js
 init_define_import_meta_env();
-var import_react15 = __toESM(require("react"), 1);
-var { createElement: h16, useState: useState16, useEffect: useEffect14, useRef: useRef14 } = import_react15.default;
+var import_react16 = __toESM(require("react"), 1);
+var { createElement: h16, useState: useState16, useEffect: useEffect14, useRef: useRef14 } = import_react16.default;
 var button9 = (text, onClick, disabled = false) => h16("button", { type: "button", onClick, disabled }, text);
 function MaterialVolume({ api: api2, caseId }) {
   const [items, setItems] = useState16([]), [order, sort] = useState16([]), [prior, list] = useState16([]);
@@ -41823,16 +41823,16 @@ function MaterialVolume({ api: api2, caseId }) {
 
 // plugins/dsh-engine/cases/client/evidence-panel.js
 init_define_import_meta_env();
-var import_react16 = __toESM(require("react"), 1);
-var h17 = import_react16.default.createElement;
+var import_react17 = __toESM(require("react"), 1);
+var h17 = import_react17.default.createElement;
 var sectionStyle = { ...ROW, margin: "10px 0" };
 var FAILURE_REASON = { PASSWORD_REQUIRED: "\u5BC6\u7801\u4E0D\u6B63\u786E\u6216\u672A\u63D0\u4F9B", PDF_SIGNATURE_CONFIRM_REQUIRED: "\u7B7E\u540D\u6587\u6863\u9700\u8981\u786E\u8BA4", volume_interrupted: "\u5904\u7406\u610F\u5916\u4E2D\u65AD\uFF0C\u8BF7\u91CD\u8BD5", evidence_changed: "\u539F\u4EF6\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u66FF\u6362\u660E\u7EC6" };
 var TASK_STATUS = { processing: "\u5904\u7406\u4E2D", pending: "\u6392\u961F\u4E2D", failed: "\u672A\u751F\u6210", cancelled: "\u5DF2\u53D6\u6D88", completed: "\u5DF2\u5B8C\u6210", stale: "\u65E7\u7248\u4EA7\u7269" };
 function useEvidenceListState({ caseId, api: api2 }) {
-  const [rows, setRows] = (0, import_react16.useState)([]), [materials, setMaterials] = (0, import_react16.useState)([]), [index, select4] = (0, import_react16.useState)(0);
-  const [material, choose2] = (0, import_react16.useState)(""), [note, writeNote] = (0, import_react16.useState)(""), [purpose, writePurpose] = (0, import_react16.useState)("");
-  const [task2, track] = (0, import_react16.useState)(null), [error, report] = (0, import_react16.useState)(""), [busy, lock] = (0, import_react16.useState)(false);
-  const [confirmSignature, confirm2] = (0, import_react16.useState)(false), password = (0, import_react16.useRef)(null), [order, sort] = (0, import_react16.useState)([]);
+  const [rows, setRows] = (0, import_react17.useState)([]), [materials, setMaterials] = (0, import_react17.useState)([]), [index, select4] = (0, import_react17.useState)(0);
+  const [material, choose2] = (0, import_react17.useState)(""), [note, writeNote] = (0, import_react17.useState)(""), [purpose, writePurpose] = (0, import_react17.useState)("");
+  const [task2, track] = (0, import_react17.useState)(null), [error, report] = (0, import_react17.useState)(""), [busy, lock] = (0, import_react17.useState)(false);
+  const [confirmSignature, confirm2] = (0, import_react17.useState)(false), password = (0, import_react17.useRef)(null), [order, sort] = (0, import_react17.useState)([]);
   const row9 = rows[index], items = row9?.items || [], selected2 = materials.find((m) => m.id === material);
   const active = task2 && ["processing", "pending"].includes(task2.status);
   const act = async (fn) => {
@@ -41853,13 +41853,13 @@ function useEvidenceListState({ caseId, api: api2 }) {
     setMaterials(data2.materials);
   };
   const query2 = (id2, download3 = false) => api2("/volumes/supplement?" + new URLSearchParams({ caseId, jobId: id2, download: download3 ? "1" : "0" }));
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     sort(items.map((i) => i.id));
     track(row9?.latest || null);
     confirm2(false);
     if (password.current) password.current.value = "";
   }, [row9]);
-  (0, import_react16.useEffect)(() => {
+  (0, import_react17.useEffect)(() => {
     if (!active) return;
     let live = true;
     const timer = setTimeout(async () => {
@@ -42007,8 +42007,8 @@ function EvidencePanel({ caseId, api: api2, button: button11, control: control2 
 
 // plugins/dsh-engine/cases/client/party-certificates.js
 init_define_import_meta_env();
-var import_react17 = __toESM(require("react"), 1);
-var { createElement: h18, useState: useState18, useEffect: useEffect16, useRef: useRef16 } = import_react17.default;
+var import_react18 = __toESM(require("react"), 1);
+var { createElement: h18, useState: useState18, useEffect: useEffect16, useRef: useRef16 } = import_react18.default;
 var send = (path, input2) => pluginRequest(path, input2, { checkOkFalse: true });
 var certificates = (data2) => send("cases/party-certificates", data2);
 var task = (data2) => send("workspace/materials/jobs/certificate-ocr", data2);
@@ -42067,7 +42067,7 @@ function CertRow({ r, allTypes, busy, model, reading, run, recognize, refresh })
     h18("p", null, new Date(r.createdAt).toLocaleString() + " \xB7 " + (r.materialFid ? r.warning + " " + (r.expiry || "") : "\u5F85\u8865\u6587\u4EF6")),
     r.materialFid && button10("\u4E0B\u8F7D\u6B64\u7248", () => run(async () => download((await certificates({ ...r, action: "download" })).content)), busy),
     !r.history && r.materialFid && h18(
-      import_react17.default.Fragment,
+      import_react18.default.Fragment,
       null,
       button10("\u672C\u673A\u8BC6\u522B", () => run(() => recognize(r, false)), busy),
       button10("\u8BC6\u522B\u5E76\u8BF7\u6A21\u578B\u8F85\u52A9", () => run(() => recognize(r, true)), busy || !model.trim()),
@@ -69433,7 +69433,7 @@ var cssLanguage = /* @__PURE__ */ LRLanguage.define({
     wordChars: "-"
   }
 });
-function css() {
+function css2() {
   return new LanguageSupport(cssLanguage, cssLanguage.data.of({ autocomplete: cssCompletionSource }));
 }
 var scriptText = 55;
@@ -70462,7 +70462,7 @@ function html(config2 = {}) {
     htmlLanguage.data.of({ autocomplete: htmlCompletionSourceWith(config2) }),
     config2.autoCloseTags !== false ? autoCloseTags$1 : [],
     javascript().support,
-    css().support
+    css2().support
   ]);
 }
 var selfClosers = /* @__PURE__ */ new Set(/* @__PURE__ */ "area base br col command embed frame hr img input keygen link meta param source track wbr menuitem".split(" "));
@@ -83334,7 +83334,7 @@ function daNewEditor(parent, initial_contents, mode, keymapping, lineWrapping, c
     case "less":
     case "gss":
     case "css":
-      extensions.push(css());
+      extensions.push(css2());
       break;
     case "pxd":
     case "pxi":
@@ -83438,7 +83438,7 @@ function InterviewTablePanel({ current, update, btn: btn5, busy, run, post, down
           },
           h19("td", null, active ? input("\u59D3\u540D", edit2.name, (v) => set({ ...edit2, name: v })) : name2 ?? "\u672A\u586B"),
           h19("td", null, active ? input("\u5730\u5740", edit2.address, (v) => set({ ...edit2, address: v })) : address ?? "\u672A\u586B"),
-          h19("td", null, active ? h19("div", { style }, btn5("\u4FDD\u5B58\u672C\u884C", () => update("table/edit", { listPath, ...edit2 })), btn5("\u53D6\u6D88\u4FEE\u6539", () => set())) : remove2 === rowItemId ? h19("div", { style }, "\u79FB\u9664 " + name2 + "\uFF1F", btn5("\u786E\u8BA4\u5220\u9664\u672C\u884C", () => update("table/delete", { listPath, rowItemId, confirm: true })), btn5("\u4FDD\u7559", () => ask())) : h19(
+          h19("td", null, active ? h19("div", { style }, btn5("\u4FDD\u5B58\u672C\u884C", () => Promise.resolve(update("table/edit", { listPath, ...edit2 })).then(() => set())), btn5("\u53D6\u6D88\u4FEE\u6539", () => set())) : remove2 === rowItemId ? h19("div", { style }, "\u79FB\u9664 " + name2 + "\uFF1F", btn5("\u786E\u8BA4\u5220\u9664\u672C\u884C", () => Promise.resolve(update("table/delete", { listPath, rowItemId, confirm: true })).then(() => ask())), btn5("\u4FDD\u7559", () => ask())) : h19(
             "div",
             { style },
             btn5("\u7F16\u8F91", () => set({ rowItemId, name: name2, address }), !!edit2),
@@ -84866,7 +84866,7 @@ init_define_import_meta_env();
 
 // plugins/dsh-engine/cases/client/layout-editor.js
 init_define_import_meta_env();
-var import_react18 = __toESM(require("react"), 1);
+var import_react19 = __toESM(require("react"), 1);
 
 // plugins/dsh-engine/cases/mail-layout.js
 init_define_import_meta_env();
@@ -84921,7 +84921,7 @@ function renderLayout(document2) {
 }
 
 // plugins/dsh-engine/cases/client/layout-editor.js
-var h22 = import_react18.default.createElement;
+var h22 = import_react19.default.createElement;
 var uid = () => crypto.randomUUID();
 var logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAIAAAABc2X6AAABLklEQVR4nO3bS04DQQwA0ZpSjkBORzbkYKy4HZdggcSC8FESN0QUb2/LnvZoRuru7e7+gRKJkRiJkRiJkRiJkRiJkRiJkRiJkRiJ2Q3men56ZNr+cJxNKDESs+O2vb0mU7MtMRIjMbvBXFOv2YrPW3eFJUZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiJEZiXJH0mu2/09j94Th4tEWmvVZ8Wc8fRs3unjqY611xU4XOnlxyMNdph2f1vHQf/M02dVHr63K/XaXPwscPpm2DN9PGl2i8W2ZHekV947YVdw9HlnrR43NF0utrXTcsLsp7s+PtutSvPZ/V+QUht/UvvT+/9NWjsf1fmP7jJEZiJEZiJEZiJEZiJEZiJEZi/O0CftoLRdw8WOumaJ8AAAAASUVORK5CYII=";
 var flex = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" };
@@ -85083,10 +85083,10 @@ function LayoutModeBody({ mode, doc: doc2, type, pick, busy, mobile, resize, htm
   );
 }
 function LayoutEditor({ caseId, api: api2, apply }) {
-  const [doc2, set] = (0, import_react18.useState)(initial), [items, list] = (0, import_react18.useState)([]), [meta2, bind] = (0, import_react18.useState)({ revision: 0, title: "\u9080\u8BF7" });
-  const [mode, show2] = (0, import_react18.useState)("\u7F16\u8F91"), [mobile, resize] = (0, import_react18.useState)(false), [notice2, say] = (0, import_react18.useState)(""), [busy, lock] = (0, import_react18.useState)(false);
-  const [type, pick] = (0, import_react18.useState)("Text"), [json2, update] = (0, import_react18.useState)(""), [dirty, mark] = (0, import_react18.useState)(true);
-  const dragged = (0, import_react18.useRef)(null), file2 = (0, import_react18.useRef)(null);
+  const [doc2, set] = (0, import_react19.useState)(initial), [items, list] = (0, import_react19.useState)([]), [meta2, bind] = (0, import_react19.useState)({ revision: 0, title: "\u9080\u8BF7" });
+  const [mode, show2] = (0, import_react19.useState)("\u7F16\u8F91"), [mobile, resize] = (0, import_react19.useState)(false), [notice2, say] = (0, import_react19.useState)(""), [busy, lock] = (0, import_react19.useState)(false);
+  const [type, pick] = (0, import_react19.useState)("Text"), [json2, update] = (0, import_react19.useState)(""), [dirty, mark] = (0, import_react19.useState)(true);
+  const dragged = (0, import_react19.useRef)(null), file2 = (0, import_react19.useRef)(null);
   const call2 = (action, p = {}) => api2("/mail/builder/templates", { action, caseId, ...p });
   const load = async () => list((await call2("list")).items);
   const run = async (fn) => {
@@ -85100,7 +85100,7 @@ function LayoutEditor({ caseId, api: api2, apply }) {
       lock(false);
     }
   };
-  (0, import_react18.useEffect)(() => {
+  (0, import_react19.useEffect)(() => {
     void run(load);
   }, []);
   const button11 = (name2, fn, disabled) => h22("button", { type: "button", disabled: disabled || busy, onClick: () => run(fn) }, name2);
@@ -86460,11 +86460,11 @@ function CaseAccessPanel({ caseId, api: requestApi }) {
   );
 }
 var MATERIAL_DRAFT_FIELDS = [["summary", "\u6458\u8981\uFF08\u7559\u7A7A\u6E05\u7A7A\uFF09"], ["purposeNote", "\u8BC1\u660E\u76EE\u7684"], ["dateFrom", "\u8D77\u59CB\u65E5\u671F"], ["dateTo", "\u7ED3\u675F\u65E5\u671F"]];
-var renderMaterialsTable = ({ items, busy, setDragId, onDropRow, onEdit }) => h5(
+var renderMaterialsTable = ({ items, busy, setDragId, onDropRow, onMoveRow, onEdit }) => h5(
   "table",
   { style: { width: "100%", borderCollapse: "collapse" } },
   h5("thead", null, h5("tr", null, ["\u5E8F", "\u5927\u7C7B", "\u7ACB\u573A", "\u7C7B\u578B", "\u5F53\u4E8B\u4EBA", "\u8BC1\u660E\u76EE\u7684", "\u7248\u672C", "\u64CD\u4F5C"].map((t2) => h5("th", { key: t2 }, t2)))),
-  h5("tbody", null, items.map((m) => h5(
+  h5("tbody", null, items.map((m, i) => h5(
     "tr",
     {
       key: m.id,
@@ -86480,7 +86480,13 @@ var renderMaterialsTable = ({ items, busy, setDragId, onDropRow, onEdit }) => h5
     h5("td", null, (m.partyIds || []).join("\u3001")),
     h5("td", null, m.purposeNote),
     h5("td", null, `v${m.metadataRevision}`),
-    h5("td", null, button2("\u7F16\u8F91", () => onEdit(m), busy))
+    h5("td", null, h5(
+      "div",
+      { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
+      button2("\u7F16\u8F91", () => onEdit(m), busy),
+      button2("\u4E0A\u79FB", () => onMoveRow(i, i - 1), busy || i === 0),
+      button2("\u4E0B\u79FB", () => onMoveRow(i, i + 1), busy || i === items.length - 1)
+    ))
   )))
 );
 var renderMaterialEditor = ({ editing, draft, setDraft, busy, saveMeta, onCancel }) => h5(
@@ -86529,10 +86535,9 @@ function MaterialsTab({ caseId, api: requestApi } = {}) {
       setBusy(false);
     }
   };
-  const onDropRow = async (targetId) => {
-    if (!dragId || dragId === targetId) return;
-    const list = [...items], from = list.findIndex((x) => x.id === dragId), to = list.findIndex((x) => x.id === targetId);
-    if (from < 0 || to < 0) return;
+  const reorderRows = async (from, to) => {
+    if (from < 0 || to < 0 || from >= items.length || to >= items.length || from === to) return;
+    const list = [...items];
     list.splice(to, 0, list.splice(from, 1)[0]);
     setItems(list);
     setDragId(null);
@@ -86545,6 +86550,7 @@ function MaterialsTab({ caseId, api: requestApi } = {}) {
       await load();
     }
   };
+  const onDropRow = (targetId) => dragId && dragId !== targetId && reorderRows(items.findIndex((x) => x.id === dragId), items.findIndex((x) => x.id === targetId));
   return h5(
     "section",
     { "data-materials-tab": caseId || "" },
@@ -86557,7 +86563,7 @@ function MaterialsTab({ caseId, api: requestApi } = {}) {
     ),
     error && h5("p", { role: "alert", style: { color: color.danger } }, error),
     notice2 && h5("p", { role: "status" }, notice2),
-    renderMaterialsTable({ items, busy, setDragId, onDropRow, onEdit: (m) => {
+    renderMaterialsTable({ items, busy, setDragId, onDropRow, onMoveRow: reorderRows, onEdit: (m) => {
       setEditing(m);
       setDraft({ summary: m.summary || "", purposeNote: m.purposeNote || "", dateFrom: m.dateFrom || "", dateTo: m.dateTo || "" });
     } }),

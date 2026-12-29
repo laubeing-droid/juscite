@@ -50,16 +50,16 @@ export function usePlaybookAutosave(onSaved) {
 }
 
 function usePlaybookMutations(content, onChange, selectedRule, onSelectRule, disabled, setExpandedTopics) {
-  const ungrouped = content.rules ?? [], rules = [...ungrouped, ...content.topics.flatMap((t) => t.rules)]
+  const ungrouped = content?.rules ?? [], topics = content?.topics ?? [], rules = [...ungrouped, ...topics.flatMap((t) => t?.rules ?? [])]
   const expand = (id) => setExpandedTopics((cur) => new Set([...cur, id]))
   const addRule = (topicId) => {
     if (disabled) return
     const rule = createPlaybookRule(rules.length + 1)
-    onChange({ ...content, rules: topicId ? ungrouped : [...ungrouped, rule], topics: topicId ? content.topics.map((t) => (t.id === topicId ? { ...t, rules: [...t.rules, rule] } : t)) : content.topics })
+    onChange({ ...content, rules: topicId ? ungrouped : [...ungrouped, rule], topics: topicId ? topics.map((t) => (t.id === topicId ? { ...t, rules: [...(t.rules ?? []), rule] } : t)) : topics })
     if (topicId) expand(topicId)
     onSelectRule(rule.id)
   }
-  const addTopic = () => { if (disabled) return; const id = `topic-${crypto.randomUUID()}`; onChange({ ...content, topics: [...content.topics, { id, name: '新主题', rules: [] }] }); expand(id) }
+  const addTopic = () => { if (disabled) return; const id = `topic-${crypto.randomUUID()}`; onChange({ ...content, topics: [...topics, { id, name: '新主题', rules: [] }] }); expand(id) }
   const moveRule = (ruleId, target) => {
     if (disabled) return
     const next = movePlaybookRule(content, ruleId, target)
@@ -68,29 +68,30 @@ function usePlaybookMutations(content, onChange, selectedRule, onSelectRule, dis
   }
   const deleteRule = (ruleId) => {
     if (disabled) return
-    const rem = ungrouped.filter((r) => r.id !== ruleId), topics = content.topics.map((t) => ({ ...t, rules: t.rules.filter((r) => r.id !== ruleId) }))
-    onChange({ ...content, rules: rem, topics })
-    if (selectedRule?.id === ruleId) onSelectRule(rem[0]?.id ?? topics.find((t) => t.rules.length > 0)?.rules[0]?.id ?? null)
+    const rem = ungrouped.filter((r) => r.id !== ruleId), nextTopics = topics.map((t) => ({ ...t, rules: (t.rules ?? []).filter((r) => r.id !== ruleId) }))
+    onChange({ ...content, rules: rem, topics: nextTopics })
+    if (selectedRule?.id === ruleId) onSelectRule(rem[0]?.id ?? nextTopics.find((t) => t.rules.length > 0)?.rules[0]?.id ?? null)
   }
   const duplicateRule = (ruleId) => {
     if (disabled) return
     const src = rules.find((r) => r.id === ruleId); if (!src) return
     const copy = { ...JSON.parse(JSON.stringify(src)), id: `rule-${crypto.randomUUID()}`, name: `${ruleDisplayName(src)}（副本）` }
-    const ins = (list) => list.flatMap((r) => (r.id === ruleId ? [r, copy] : [r]))
-    onChange({ ...content, rules: ins(ungrouped), topics: content.topics.map((t) => ({ ...t, rules: ins(t.rules) })) })
-    const topic = content.topics.find((e) => e.rules.some((r) => r.id === ruleId)); if (topic) expand(topic.id)
+    const ins = (list) => (list ?? []).flatMap((r) => (r.id === ruleId ? [r, copy] : [r]))
+    onChange({ ...content, rules: ins(ungrouped), topics: topics.map((t) => ({ ...t, rules: ins(t?.rules) })) })
+    const topic = topics.find((e) => (e?.rules ?? []).some((r) => r.id === ruleId)); if (topic) expand(topic.id)
     onSelectRule(copy.id)
   }
   const removeTopic = (topicId) => {
     if (disabled) return
-    const topic = content.topics.find((e) => e.id === topicId); if (!topic) return
-    onChange({ ...content, rules: [...ungrouped, ...topic.rules], topics: content.topics.filter((e) => e.id !== topicId) })
+    const topic = topics.find((e) => e.id === topicId); if (!topic) return
+    onChange({ ...content, rules: [...ungrouped, ...(topic.rules ?? [])], topics: topics.filter((e) => e.id !== topicId) })
   }
-  const replaceRule = (next) => onChange({ ...content, rules: ungrouped.map((r) => (r.id === next.id ? next : r)), topics: content.topics.map((t) => ({ ...t, rules: t.rules.map((r) => (r.id === next.id ? next : r)) })) })
+  const replaceRule = (next) => onChange({ ...content, rules: ungrouped.map((r) => (r.id === next.id ? next : r)), topics: topics.map((t) => ({ ...t, rules: (t.rules ?? []).map((r) => (r.id === next.id ? next : r)) })) })
   return { ungrouped, rules, addRule, addTopic, moveRule, deleteRule, duplicateRule, removeTopic, replaceRule }
 }
 
 function PlaybookSidebar({ content, ungrouped, rules, selectedRule, expandedTopics, setExpandedTopics, disabled, onSelectRule, onChange, muts }) {
+  const topics = content?.topics ?? []
   const ruleButton = (rule, topicId = null) => h('div', { key: rule.id, style: { display: 'flex', alignItems: 'center', gap: 4 } },
     h('button', {
       type: 'button', 'aria-pressed': selectedRule?.id === rule.id, title: ruleDisplayName(rule), disabled, draggable: !disabled,
@@ -110,20 +111,21 @@ function PlaybookSidebar({ content, ungrouped, rules, selectedRule, expandedTopi
   h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 } },
     h('h2', { style: { fontSize: 13, margin: 0 } }, '规则'),
     h('span', { style: { display: 'flex', gap: 4 } }, h('button', { style: jbBtn, disabled, onClick: () => muts.addRule() }, '+ 规则'), h('button', { style: jbBtn, disabled, onClick: muts.addTopic }, '+ 主题'))),
-  rules.length === 0 && content.topics.length === 0 && h('p', { style: jbHelp }, '添加一条规则开始。'),
+  rules.length === 0 && topics.length === 0 && h('p', { style: jbHelp }, '添加一条规则开始。'),
   ungrouped.map((rule) => ruleButton(rule)),
-  content.topics.map((topic) => h('div', { key: topic.id, style: { marginTop: 6 } },
+  topics.map((topic) => h('div', { key: topic.id, style: { marginTop: 6 } },
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 4 } },
       h('button', { style: { ...jbBtn, padding: '2px 6px' }, 'aria-expanded': expandedTopics.has(topic.id), onClick: () => setExpandedTopics((cur) => { const n = new Set(cur); if (n.has(topic.id)) n.delete(topic.id); else n.add(topic.id); return n }) }, expandedTopics.has(topic.id) ? '▾' : '▸'),
-      h('input', { value: topic.name, 'aria-label': '主题名称', disabled, style: { ...jbInput, fontWeight: 600 }, onChange: (e) => onChange({ ...content, topics: content.topics.map((item) => (item.id === topic.id ? { ...item, name: e.target.value } : item)) }) }),
+      h('input', { value: topic.name, 'aria-label': '主题名称', disabled, style: { ...jbInput, fontWeight: 600 }, onChange: (e) => onChange({ ...content, topics: topics.map((item) => (item.id === topic.id ? { ...item, name: e.target.value } : item)) }) }),
       h('button', { style: { ...jbBtn, padding: '2px 5px' }, title: '添加规则到主题', disabled, onClick: () => muts.addRule(topic.id) }, '+'),
       h('button', { style: { ...jbBtn, padding: '2px 5px' }, title: '删除主题（保留规则）', disabled, onClick: () => muts.removeTopic(topic.id) }, '🗑')),
-    expandedTopics.has(topic.id) && h('div', { style: { marginTop: 4 } }, topic.rules.map((rule) => ruleButton(rule, topic.id))))))
+    expandedTopics.has(topic.id) && h('div', { style: { marginTop: 4 } }, (topic.rules ?? []).map((rule) => ruleButton(rule, topic.id))))))
 }
 
 export function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule, disabled }) {
-  const [expandedTopics, setExpandedTopics] = useState(() => new Set(content.topics.map((t) => t.id))), [ruleTab, setRuleTab] = useState('details')
-  const ungrouped = content.rules ?? [], rules = [...ungrouped, ...content.topics.flatMap((t) => t.rules)]
+  const topics = content?.topics ?? []
+  const [expandedTopics, setExpandedTopics] = useState(() => new Set(topics.map((t) => t.id))), [ruleTab, setRuleTab] = useState('details')
+  const ungrouped = content?.rules ?? [], rules = [...ungrouped, ...topics.flatMap((t) => t?.rules ?? [])]
   const selectedRule = rules.find((r) => r.id === selectedRuleId) ?? rules[0]
   const { notice, show, dismiss } = useUndoNotice()
   const muts = usePlaybookMutations(content, onChange, selectedRule, onSelectRule, disabled, setExpandedTopics)
@@ -132,8 +134,8 @@ export function PlaybookEditor({ content, onChange, selectedRuleId, onSelectRule
   const updateRule = (ruleId, recipe) => {
     const cur = latest.current; if (cur.disabled) return
     let found = false
-    const apply = (list) => list.map((r) => { if (r.id !== ruleId) return r; found = true; return recipe(r) })
-    const next = { ...cur.content, rules: apply(cur.content.rules ?? []), topics: cur.content.topics.map((t) => ({ ...t, rules: apply(t.rules) })) }
+    const apply = (list) => (list ?? []).map((r) => { if (r.id !== ruleId) return r; found = true; return recipe(r) })
+    const next = { ...cur.content, rules: apply(cur.content?.rules), topics: (cur.content?.topics ?? []).map((t) => ({ ...t, rules: apply(t?.rules) })) }
     if (!found) return
     cur.onChange(next); cur.onSelectRule(ruleId)
   }

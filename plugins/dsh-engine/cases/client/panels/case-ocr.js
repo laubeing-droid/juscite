@@ -96,7 +96,7 @@ export function CaseOcr({ caseId, wcall, initial }) {
   const [params, setParams] = useState({ engine: 'default', pages: '', dpi: 300, language: 'chi_sim+eng', psm: 6, priority: 'user-active', removeHeaders: false, crop: false, x: 0, y: 0, width: '', height: '' })
   const token = useRef(null), google = useRef(null), generation = useRef(0), [consent, setConsent] = useState(''), [retryConsent, setRetryConsent] = useState('')
   const names = [...new Set(paths.split(/\r?\n/).map((p) => p.trim()).filter(Boolean))], path = names.includes(chosen) ? chosen : names[0], job = jobs.find((j) => j.id === id) || jobs[0]
-  const suggestions = [...new Set([...(initial?.jobs || []).flatMap((j) => (j.items || []).map((i) => i.path)), ...jobs.map((j) => j.path)].filter(relativeMaterial))]
+  const suggestions = [...new Set([...(Array.isArray(initial?.jobs) ? initial.jobs : []).flatMap((j) => (Array.isArray(j?.items) ? j.items : []).map((i) => i?.path)), ...(Array.isArray(jobs) ? jobs : []).map((j) => j?.path)].filter(relativeMaterial))]
   const engines = '/materials/ocr/engines', applyConfig = (v) => { setConfig(v); setEndpoint(v.endpoint || '') }, reset = () => { setConsent(''); setRetryConsent('') }
   useEffect(() => { let a = true; wcall(engines).then((d) => { if (a) applyConfig(d) }).catch(() => { if (a) setError('无法读取 OCR 引擎配置') }); return () => { a = false; generation.current++ } }, [])
   useEffect(() => { if (initial) { setJobs((initial.ocrJobs || []).filter((j) => j.caseId === caseId)); setLoaded(true) } }, [initial])

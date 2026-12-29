@@ -138,7 +138,9 @@ function spawnWorkerProcess(flags, { python, workerArgs, environment, directory,
   })
 }
 
-export async function runOcrWorker(request, { signal, onPage } = {}) {
+export const cleanupTempDir = (directory, remove = rm) => (directory ? remove(directory, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch(() => {}) : Promise.resolve())
+
+export async function runOcrWorker(request, { signal, onPage, removeDir } = {}) {
   const networkMode = request.network_mode === undefined ? 'offline' : request.network_mode
   if (!['offline', 'loopback'].includes(networkMode)) throw failure('network_mode_invalid', '仅允许预定义的 offline 或 loopback 网络模式', 400)
   signal?.throwIfAborted()
@@ -166,7 +168,7 @@ export async function runOcrWorker(request, { signal, onPage } = {}) {
     if (flags.render) value.image = await readFile(join(directory, 'page.png'), 'base64')
     return value
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempDir(directory, removeDir)
   }
 }
 
@@ -197,7 +199,7 @@ export function pdfPageRecognizer(bytes, { signal, renderScale } = {}) {
         detail.push(...res.pages_detail ?? (Array.isArray(res.pages) ? res.pages : []))
       }
       return detail
-    } finally { await rm(directory, { recursive: true, force: true }) }
+    } finally { await cleanupTempDir(directory) }
   }
 }
 
@@ -320,7 +322,7 @@ export async function recognizeImageDocument(bytes, { signal } = {}, extension =
     const source = join(directory, 'source' + extension)
     await writeFile(source, bytes, { mode: 0o600 })
     return await runOcrWorker({ source }, { signal })
-  } finally { await rm(directory, { recursive: true, force: true }) }
+  } finally { await cleanupTempDir(directory) }
 }
 
 export async function probeFiles(inputs, { signal, waived = [] } = {}) {
@@ -353,7 +355,7 @@ export async function probeFiles(inputs, { signal, waived = [] } = {}) {
     } catch (error) {
       source.error = signal?.aborted ? 'intake_cancelled' : error.code || 'intake_probe_failed'
       if (signal?.aborted) result.cancelled = true
-    } finally { if (dir) await rm(dir, { recursive: true, force: true }) }
+    } finally { await cleanupTempDir(dir) }
     result[source.readStatus]++
   }
   return result

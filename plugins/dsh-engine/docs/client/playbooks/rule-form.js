@@ -32,9 +32,9 @@ export async function playbooksApi(action, body) {
 }
 
 export function movePlaybookRule(content, ruleId, target) {
-  const rootRules = content.rules ?? []
-  const rule = [...rootRules, ...content.topics.flatMap((t) => t.rules)].find((e) => e.id === ruleId)
-  const destination = target.topicId === null ? rootRules : content.topics.find((t) => t.id === target.topicId)?.rules
+  const rootRules = content?.rules ?? [], topics = content?.topics ?? []
+  const rule = [...rootRules, ...topics.flatMap((t) => t?.rules ?? [])].find((e) => e.id === ruleId)
+  const destination = target.topicId === null ? rootRules : topics.find((t) => t.id === target.topicId)?.rules
   if (!rule || !destination || target.ruleId === ruleId) return content
   if (target.ruleId && !destination.some((e) => e.id === target.ruleId)) return content
   const next = destination.filter((e) => e.id !== ruleId)
@@ -44,7 +44,7 @@ export function movePlaybookRule(content, ruleId, target) {
   return {
     ...content,
     rules: target.topicId === null ? next : rootRules.filter((e) => e.id !== ruleId),
-    topics: content.topics.map((t) => ({ ...t, rules: t.id === target.topicId ? next : t.rules.filter((e) => e.id !== ruleId) })),
+    topics: topics.map((t) => ({ ...t, rules: t.id === target.topicId ? next : (t?.rules ?? []).filter((e) => e.id !== ruleId) })),
   }
 }
 

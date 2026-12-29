@@ -40,7 +40,7 @@ export function fromTemplate(t){
   const keys=[...new Set([...t.placeholders,...Object.keys(t.field_schema)])]
   if(!keys.length||keys.length>80)bad('仅支持 1 至 80 个字段')
   const fields=keys.map(key=>{
-    if(!/^[\p{L}_][\p{L}\p{N}_-]{0,79}$/u.test(key)||Object.hasOwn(Object.prototype,key)||['prototype','__proto__'].includes(key))bad('模板字段名无效')
+    if(!/^[\p{L}_][\p{L}\p{N}_\-（）]{0,79}$/u.test(key)||Object.hasOwn(Object.prototype,key)||['prototype','__proto__'].includes(key))bad('模板字段名无效')
     const raw=t.field_schema[key]??{}, item=typeof raw==='string'?{type:raw}:raw
     const datatype=item.datatype||(item.type==='string'?'text':item.type)||'text'
     if(!types.includes(datatype))bad('不支持的模板字段 '+key)

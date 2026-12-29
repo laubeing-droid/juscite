@@ -47,7 +47,7 @@ export async function transformImage(bytes, { color, tolerance = 0 }, signal, py
       })
       child.stdin.end(bytes)
     })
-  } finally { await rm(cwd, { recursive: true, force: true }) }
+  } finally { await rm(cwd, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch(() => {}) }
 }
 
 function receipt(row) {
@@ -200,7 +200,7 @@ async function runImageToolAction({ ctx, jobs, materials, media }, action, args,
     let end = Math.min(text.length, offset + 8000)
     if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--
     return response({ ...anchor, mode, state: text ? 'ocr_only' : 'unread', text: text.slice(offset, end), total: text.length, next: end < text.length ? end : null, colorAndSelection: 'unknown', warning: '仅文字层，不能判断颜色及选中状态。' })
-  } finally { await rm(dir, { recursive: true, force: true }) }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch(() => {}) }
 }
 
 export function registerImageTools(ctx, { defineTool, dataDir, materials, apiRoute, json, media }) {

@@ -57,6 +57,7 @@ function Directory({ state, run, selected, act }) {
           row(h('strong', null, (entry.excluded ? '已排除 · ' + entry.reason : entry.sort) + '　' + item.name),
             h('select', { 'aria-label': '分组 ' + item.name, value: entry.groupId || '', onChange: e => chooseGroup(entry, e.target.value) }, opt('', '未分组'), batch.groups.map(g => opt(g.id, g.title))),
             btn('前移', () => reorder(i - 1), i === 0 || entry.groupId !== batch.entries[i - 1]?.groupId),
+            btn('后移', () => reorder(i + 1), i === batch.entries.length - 1 || entry.groupId !== batch.entries[i + 1]?.groupId),
             btn(entry.excluded ? '恢复' : '排除', () => save({ entries: batch.entries.map(e => e === entry ? { ...e, excluded: !entry.excluded, reason: entry.excluded ? entry.reason : reason } : e) }), !entry.excluded && !reason.trim())),
           batch.visibleColumns.filter(c => c !== 'name' && item[c]).map(c => h('span', { key: c, style: { marginRight: 10 } }, headings[c] + '　' + (c === 'party' ? parties[item[c]] : item[c]))))
       })))

@@ -101,7 +101,7 @@ async function handleWatermarkExt({ materialJobs, previews, verifyAccess, checkS
     const text = pages.find(p => p.page === page)?.text
     if (!text?.trim()) err('material_text_missing', '未识别到文字', 422)
     return { text, page, revision, processed: result.processed, temporary: true }
-  } finally { await rm(folder, { recursive: true, force: true }) }
+  } finally { await rm(folder, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch(() => {}) }
 }
 
 function createExtRouter({ apiRoute, json, loopback }) {

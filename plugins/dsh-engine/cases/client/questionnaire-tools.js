@@ -30,8 +30,8 @@ export function InterviewTablePanel({current,update,btn,busy,run,post,download,r
         onDragOver:e=>e.preventDefault(),onDrop:e=>{e.preventDefault();move(e.dataTransfer.getData('application/x-interview-row'),rowItemId)}},
         h('td',null,active?input('姓名',edit.name,v=>set({...edit,name:v})):name??'未填'),
         h('td',null,active?input('地址',edit.address,v=>set({...edit,address:v})):address??'未填'),
-        h('td',null,active?h('div',{style},btn('保存本行',()=>update('table/edit',{listPath,...edit})),btn('取消修改',()=>set())):
-          remove===rowItemId?h('div',{style},'移除 '+name+'？',btn('确认删除本行',()=>update('table/delete',{listPath,rowItemId,confirm:true})),btn('保留',()=>ask())):
+        h('td',null,active?h('div',{style},btn('保存本行',()=>Promise.resolve(update('table/edit',{listPath,...edit})).then(()=>set())),btn('取消修改',()=>set())):
+          remove===rowItemId?h('div',{style},'移除 '+name+'？',btn('确认删除本行',()=>Promise.resolve(update('table/delete',{listPath,rowItemId,confirm:true})).then(()=>ask())),btn('保留',()=>ask())):
           h('div',{style},btn('编辑',()=>set({rowItemId,name,address}),!!edit),btn('删除',()=>ask(rowItemId),!!edit),
             !sort&&btn('上移',()=>move(rowItemId,visible[i-1].rowItemId),!i||!!edit),
             !sort&&btn('下移',()=>move(rowItemId,visible[i+1].rowItemId),i===visible.length-1||!!edit))))

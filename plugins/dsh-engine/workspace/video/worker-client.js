@@ -55,7 +55,7 @@ export function layoutRecognizer(bytes,{extension='.pdf',signal}={}) {
           child.stdin.end(JSON.stringify({pages,path,pdf}))
         })
         return pages.map(n=>rows.get(n))
-      }finally{await rm(dir,{recursive:true,force:true})}
+      }finally{await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:150}).catch(()=>{})}
     })
   }
 }

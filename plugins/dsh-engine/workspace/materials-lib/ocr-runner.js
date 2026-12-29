@@ -42,7 +42,7 @@ export async function withTempSource(bytes, extension, signal, fn) {
     const source = join(dir, 'original' + extension)
     await writeFile(source, bytes, { mode: 0o600, signal })
     return await fn(source)
-  } finally { await rm(dir, { recursive: true, force: true }) }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch(() => {}) }
 }
 
 /** 仅在工作副本移走重复首尾行，保留行号、内容和原始识别框。 */

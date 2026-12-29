@@ -134,14 +134,17 @@ export function CaseAccessPanel({ caseId, api: requestApi }) {
                 `${r.caseId} · ${r.ok ? '成功 (' + r.action + ')' : '失败：' + (r.code || '') + ' ' + (r.error || '')}`)))))))
   }
 const MATERIAL_DRAFT_FIELDS = [['summary', '摘要（留空清空）'], ['purposeNote', '证明目的'], ['dateFrom', '起始日期'], ['dateTo', '结束日期']]
-const renderMaterialsTable = ({ items, busy, setDragId, onDropRow, onEdit }) => h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
+const renderMaterialsTable = ({ items, busy, setDragId, onDropRow, onMoveRow, onEdit }) => h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
   h('thead', null, h('tr', null, ['序', '大类', '立场', '类型', '当事人', '证明目的', '版本', '操作'].map((t) => h('th', { key: t }, t)))),
-  h('tbody', null, items.map((m) => h('tr', {
+  h('tbody', null, items.map((m, i) => h('tr', {
     key: m.id, draggable: true, onDragStart: () => setDragId(m.id), onDragOver: (e) => e.preventDefault(), onDrop: () => onDropRow(m.id),
   },
     h('td', null, m.groupOrder), h('td', null, m.category), h('td', null, m.side), h('td', null, m.type),
     h('td', null, (m.partyIds || []).join('、')), h('td', null, m.purposeNote), h('td', null, `v${m.metadataRevision}`),
-    h('td', null, button('编辑', () => onEdit(m), busy))))))
+    h('td', null, h('div', { style: { display: 'flex', gap: 4, flexWrap: 'wrap' } },
+      button('编辑', () => onEdit(m), busy),
+      button('上移', () => onMoveRow(i, i - 1), busy || i === 0),
+      button('下移', () => onMoveRow(i, i + 1), busy || i === items.length - 1)))))))
 const renderMaterialEditor = ({ editing, draft, setDraft, busy, saveMeta, onCancel }) => h('div', { 'data-material-editor': editing.id, style: { border: `1px solid ${color.border}`, padding: 8, marginTop: 8 } },
   h('div', null, `编辑 ${editing.evidenceName || editing.id}（v${editing.metadataRevision}）`),
   MATERIAL_DRAFT_FIELDS.map(([k, placeholder]) => h('input', { key: k, placeholder, value: draft[k], onChange: (e) => setDraft((d) => ({ ...d, [k]: e.target.value })), style: control })),
@@ -173,15 +176,15 @@ export function MaterialsTab({ caseId, api: requestApi } = {}) {
         if (String(e.message).includes('409') || String(e.code || '').includes('conflict')) await load()
       } finally { setBusy(false) }
     }
-    const onDropRow = async (targetId) => {
-      if (!dragId || dragId === targetId) return
-      const list = [...items], from = list.findIndex((x) => x.id === dragId), to = list.findIndex((x) => x.id === targetId)
-      if (from < 0 || to < 0) return
+    const reorderRows = async (from, to) => {
+      if (from < 0 || to < 0 || from >= items.length || to >= items.length || from === to) return
+      const list = [...items]
       list.splice(to, 0, list.splice(from, 1)[0])
       setItems(list); setDragId(null)
       try { await call('/materials/reorder', { caseId, orderedIds: list.map((x) => x.id) }); setNotice('分组顺序已保存'); await load() }
       catch (e) { setError(e.message); await load() }
     }
+    const onDropRow = (targetId) => dragId && dragId !== targetId && reorderRows(items.findIndex((x) => x.id === dragId), items.findIndex((x) => x.id === targetId))
     return h('section', { 'data-materials-tab': caseId || '' },
       h('h3', null, '案件材料体系'),
       h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
@@ -189,7 +192,7 @@ export function MaterialsTab({ caseId, api: requestApi } = {}) {
           h('input', { key: k, 'aria-label': aria, placeholder, value: filter[k], onChange: (e) => setFilter((f) => ({ ...f, [k]: e.target.value })), style: control })),
         h('label', null, h('input', { type: 'checkbox', checked: filter.pendingOnly, onChange: (e) => setFilter((f) => ({ ...f, pendingOnly: e.target.checked })) }), '仅待核')),
       error && h('p', { role: 'alert', style: { color: color.danger } }, error), notice && h('p', { role: 'status' }, notice),
-      renderMaterialsTable({ items, busy, setDragId, onDropRow, onEdit: (m) => { setEditing(m); setDraft({ summary: m.summary || '', purposeNote: m.purposeNote || '', dateFrom: m.dateFrom || '', dateTo: m.dateTo || '' }) } }),
+      renderMaterialsTable({ items, busy, setDragId, onDropRow, onMoveRow: reorderRows, onEdit: (m) => { setEditing(m); setDraft({ summary: m.summary || '', purposeNote: m.purposeNote || '', dateFrom: m.dateFrom || '', dateTo: m.dateTo || '' }) } }),
       editing && renderMaterialEditor({ editing, draft, setDraft, busy, saveMeta, onCancel: () => setEditing(null) }))
   }
 export function VolumePanel({ caseId, api: requestApi } = {}) {

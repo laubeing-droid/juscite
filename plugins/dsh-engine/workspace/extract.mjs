@@ -48,7 +48,7 @@ export async function tabularView(bytes, filename, signal) {
     await writeFile(source, bytes, { mode: 0o600, signal })
     return (await runDocWorkerWorker(source, { signal, type: 'tabular', filename })).payload
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await rm(directory, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch(() => {})
   }
 }
 
@@ -155,7 +155,7 @@ async function extractWithWorker(buffer, extension, options) {
       throw err
     }
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await rm(directory, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch(() => {})
   }
 }
 

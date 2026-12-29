@@ -210,7 +210,7 @@ async function fetchAuthorityItem(ctx, state, spec, item) {
     if (state.signal.aborted) throw error
     item.reason = reason(error)
     if (FATAL_ITEM_CODES.has(item.reason)) throw error
-  } finally { await rm(cwd, { force: true, recursive: true }) }
+  } finally { await rm(cwd, { force: true, recursive: true, maxRetries: 8, retryDelay: 150 }).catch(() => {}) }
 }
 
 async function runAuthorityBatch(ctx, base, inflight, input, headers, upstream, exec) {
