@@ -20,7 +20,6 @@ on:
           - probes
           - package
           - audit
-          - preserve
       source:
         description: Completed Windows Gates run
         type: string
@@ -44,64 +43,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  preserve-payload:
-    if: github.event_name == 'workflow_dispatch' && inputs.tier == 'preserve'
-    permissions:
-      actions: read
-      contents: write
-    runs-on: ubuntu-latest
-    env:
-      PINNED_RUN: '52612841899'
-      PINNED_SHA: '2883c6f51dc5b7c68e50c8e25c284735796f55cf'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            tools
-            .github/scripts
-
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52612841899
-          artifact-ids: 18183953986
-          merge-multiple: true
-          path: ${{ runner.temp }}/evidence/reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52612841899
-          artifact-ids: 18186311356
-          merge-multiple: true
-          path: ${{ runner.temp }}/evidence/candidate
-
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52612841899
-          artifact-ids: 18188645507
-          merge-multiple: true
-          path: ${{ runner.temp }}/evidence/logs
-
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52555781629
-          artifact-ids: 18159422792
-          merge-multiple: true
-          path: ${{ runner.temp }}/evidence/long
-
-      - run: python3 .github/scripts/preserve.py
-      - name: Preserve the reference and independent verification receipts on the evidence branch only
-        run: |
-          set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add --sparse -- "windows-reference/$PINNED_RUN/"
-          git commit -m "audit: preserve independently verified Windows candidate reference for $PINNED_SHA"
-          git push origin "HEAD:refs/heads/audit/windows-candidate-$PINNED_RUN"
-
   receipt-audit:
     if: github.event_name == 'workflow_dispatch' && inputs.tier == 'audit'
     permissions:
