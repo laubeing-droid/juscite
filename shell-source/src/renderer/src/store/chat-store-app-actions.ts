@@ -123,16 +123,18 @@ async function handleLoadComposerModels(ctx: AppActionState): Promise<void> {
   if (typeof window.dsGui === 'undefined') return
   const task = (async () => {
     const settings = await rendererRuntimeClient.getSettings()
-    const jusciteRuntime = settings.agents.juscite
-    const groups: ModelProviderModelGroup[] = (settings?.provider?.providers ?? []).flatMap((profile, index) => {
-      const configured = settings.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured ?? Boolean(profile.apiKey.trim())
-      return configured && profile.baseUrl.trim() && profile.models.length ? [{ providerId: profile.id, label: profile.name, modelIds: profile.models }] : []
+    const jusciteRuntime = settings?.agents?.juscite
+    const rawProviders = Array.isArray(settings?.provider?.providers) ? settings.provider.providers : []
+    const groups: ModelProviderModelGroup[] = rawProviders.flatMap((profile, index) => {
+      const configured = settings?.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured ?? Boolean((profile?.apiKey ?? '').trim())
+      const models = Array.isArray(profile?.models) ? profile.models : []
+      return configured && (profile?.baseUrl ?? '').trim() && models.length ? [{ providerId: profile.id, label: profile.name, modelIds: models }] : []
     })
-    const pick = [...new Set(groups.flatMap((g) => g.modelIds))]
+    const pick = [...new Set(groups.flatMap((g) => (Array.isArray(g?.modelIds) ? g.modelIds : [])))]
     ctx.set((state) => ({
       composerPickList: pick,
-      composerModel: state.composerModel || jusciteRuntime.model,
-      composerProviderId: state.composerProviderId || jusciteRuntime.providerId,
+      composerModel: state.composerModel || jusciteRuntime?.model || '',
+      composerProviderId: state.composerProviderId || jusciteRuntime?.providerId || '',
       composerModelGroups: groups
     }))
   })().finally(() => ctx.setComposerModelLoadPromise(null))

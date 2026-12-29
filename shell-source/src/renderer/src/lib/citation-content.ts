@@ -80,7 +80,7 @@ export function locatePageQuote(text:string,quote:string){
 type Node = {type:string;value?:string;url?:string;children?:Node[]}
 export function markerLinks(refs:DocumentCitationSource[]){
   return ()=>function visit(node:Node):void{
-    if(!node.children||['link','linkReference','inlineCode','code'].includes(node.type))return
+    if(!Array.isArray(node.children)||['link','linkReference','inlineCode','code'].includes(node.type))return
     node.children=node.children.flatMap(child=>{
       if(child.type!=='text'||!child.value){visit(child);return [child]}
       const result:Node[]=[]

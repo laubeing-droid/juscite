@@ -123,7 +123,7 @@ export function SidebarCommandRow({
       data-sidebar-hover-target
       data-sidebar-active={active ? 'true' : undefined}
       disabled={disabled}
-      title={disabled ? disabledHint : undefined}
+      title={disabled ? (disabledHint ?? label) : label}
       onClick={onClick}
       className={cx(
         'flex min-h-[34px] w-full items-center gap-2.5 rounded-[12px] px-3 py-1.5 transition',
@@ -146,7 +146,7 @@ export function SidebarCommandRow({
       >
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate text-left leading-5">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-left leading-5" title={label}>{label}</span>
       {shortcut ? (
         <kbd className="ds-kbd hidden items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11.5px] font-medium text-ds-faint sm:inline-flex">
           <Command className="h-2.5 w-2.5" strokeWidth={2} />
@@ -170,7 +170,7 @@ export function SidebarSectionHeader({
 }: SidebarSectionHeaderProps): ReactElement {
   return (
     <div className="flex items-center justify-between px-2.5 pb-2 pt-5">
-      <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wider text-[#9aa5b5] dark:text-white/35">
+      <span className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wider text-[#9aa5b5] dark:text-white/35" title={label}>
         {label}
       </span>
       {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
@@ -181,8 +181,11 @@ export function SidebarSectionHeader({
 type SidebarIconButtonProps = {
   title: string
   children: ReactNode
-  onClick?: () => void
+  onClick?: (event: ReactMouseEvent<HTMLButtonElement>) => void
   ariaLabel?: string
+  ariaExpanded?: boolean
+  ariaControls?: string
+  ariaHaspopup?: 'menu' | 'listbox' | 'dialog' | boolean
   disabled?: boolean
   active?: boolean
   tone?: 'default' | 'accent' | 'danger'
@@ -195,6 +198,9 @@ export function SidebarIconButton({
   children,
   onClick,
   ariaLabel,
+  ariaExpanded,
+  ariaControls,
+  ariaHaspopup,
   disabled,
   active,
   tone = 'default',
@@ -217,7 +223,7 @@ export function SidebarIconButton({
       }}
       onClick={(event) => {
         if (stopPropagation) event.stopPropagation()
-        onClick?.()
+        onClick?.(event)
       }}
       className={cx(
         'ds-no-drag inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-[#9a9a9a] transition disabled:cursor-not-allowed disabled:opacity-40 dark:text-white/45',
@@ -227,6 +233,9 @@ export function SidebarIconButton({
       title={title}
       aria-label={ariaLabel ?? title}
       aria-pressed={active}
+      aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
+      aria-haspopup={ariaHaspopup}
     >
       {children}
     </button>
@@ -234,6 +243,7 @@ export function SidebarIconButton({
 }
 
 type SidebarSearchFieldProps = {
+  id?: string
   value: string
   placeholder: string
   clearLabel: string
@@ -241,6 +251,7 @@ type SidebarSearchFieldProps = {
 }
 
 export function SidebarSearchField({
+  id,
   value,
   placeholder,
   clearLabel,
@@ -253,9 +264,11 @@ export function SidebarSearchField({
         strokeWidth={1.8}
       />
       <input
+        id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
+        aria-label={placeholder}
         className="h-8 w-full rounded-[8px] border border-transparent bg-[var(--ds-sidebar-field-bg)] pl-7 pr-7 text-[15px] text-[#1f1f1f] outline-none transition placeholder:text-[#9aa5b5] focus:bg-[var(--ds-sidebar-field-focus)] dark:text-white"
       />
       {value.trim() ? (
@@ -278,6 +291,8 @@ type SidebarTreeRowProps = {
   onClick?: () => void
   title?: string
   ariaLabel?: string
+  ariaExpanded?: boolean
+  ariaControls?: string
   onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void
   disabled?: boolean
   active?: boolean
@@ -292,7 +307,7 @@ type SidebarTreeRowProps = {
 }
 
 export function SidebarTreeRow({
-  children, onClick, title, ariaLabel, onContextMenu, disabled, active = false, activeVariant = 'rail',
+  children, onClick, title, ariaLabel, ariaExpanded, ariaControls, onContextMenu, disabled, active = false, activeVariant = 'rail',
   trailing, actions, actionsVisibility = 'subtle', actionsLayout = 'inline', className, buttonClassName, buttonStyle
 }: SidebarTreeRowProps): ReactElement {
   const actionsClass = actionsVisibility === 'hidden'
@@ -311,7 +326,7 @@ export function SidebarTreeRow({
       )}
     >
       {activeVariant === 'rail' ? <span aria-hidden className="absolute bottom-1 left-0 top-1 w-[2px] rounded-full bg-transparent opacity-0 transition" /> : null}
-      <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel} className={cx('flex min-w-0 flex-1 text-left disabled:cursor-not-allowed', buttonClassName ?? 'items-center gap-2 px-2.5 py-2')} style={buttonStyle}>
+      <button type="button" onClick={onClick} disabled={disabled} aria-label={ariaLabel} aria-expanded={ariaExpanded} aria-controls={ariaControls} className={cx('flex min-w-0 flex-1 text-left disabled:cursor-not-allowed', buttonClassName ?? 'items-center gap-2 px-2.5 py-2')} style={buttonStyle}>
         {children}
       </button>
       {trailing ? <div className={trailingWrapClass}>{trailing}</div> : null}

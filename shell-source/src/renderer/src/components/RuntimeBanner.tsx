@@ -13,7 +13,7 @@ type Props = {
 
 function RuntimeBannerDetails({ detailText, copied, onCopy, t }: { detailText: string; copied: boolean; onCopy: () => void; t: (k: string) => string }): ReactElement {
   return (
-    <div className="rounded-lg border border-amber-300/60 bg-white/70 p-3 dark:border-amber-800/50 dark:bg-amber-950/25">
+    <div id="runtime-banner-details" className="rounded-lg border border-amber-300/60 bg-white/70 p-3 dark:border-amber-800/50 dark:bg-amber-950/25">
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="text-[12px] font-semibold text-amber-950 dark:text-amber-100">{t('runtimeErrorTechnicalDetails')}</span>
         <AstryxButton variant="ghost" size="sm" onClick={onCopy} className="text-amber-900/80 hover:bg-amber-100/70 hover:text-amber-900 dark:text-amber-100 dark:hover:bg-amber-900/40">
@@ -44,12 +44,12 @@ export function RuntimeBanner({ message, detail, code, logPath, onOpenLogDir, on
   }
 
   return (
-    <div className="ds-no-drag shrink-0 border-b border-amber-200/70 bg-[rgba(255,248,235,0.82)] backdrop-blur-lg dark:border-amber-800/50 dark:bg-amber-950/35">
+    <div role="alert" className="ds-no-drag shrink-0 border-b border-amber-200/70 bg-[rgba(255,248,235,0.82)] backdrop-blur-lg dark:border-amber-800/50 dark:bg-amber-950/35">
       <div className={`${stageInsetClass} flex w-full min-w-0 flex-col gap-2 py-3`}>
         <div className="flex w-full min-w-0 items-start justify-between gap-3">
           <p className="min-w-0 flex-1 text-[14px] leading-6 text-amber-950 dark:text-amber-100">{message}</p>
           <div className="flex shrink-0 items-center gap-2">
-            {hasDetail ? <AstryxButton variant="ghost" size="sm" onClick={() => setDetailsOpen((v) => !v)} className={GHOST_AMBER_CLS}>{detailsOpen ? <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} /> : <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />}{t('runtimeErrorDetails')}</AstryxButton> : null}
+            {hasDetail ? <AstryxButton variant="ghost" size="sm" aria-expanded={detailsOpen} aria-controls="runtime-banner-details" onClick={() => setDetailsOpen((v) => !v)} className={GHOST_AMBER_CLS}>{detailsOpen ? <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} /> : <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />}{t('runtimeErrorDetails')}</AstryxButton> : null}
             {!runtimeReady ? (
               <>
                 <AstryxButton variant="outline" size="sm" onClick={onRetryConnection} className="border-amber-300/70 bg-white text-amber-950 hover:bg-amber-100/80 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-100 dark:hover:bg-amber-900/40">{t('retryConnection')}</AstryxButton>

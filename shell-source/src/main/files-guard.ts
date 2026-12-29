@@ -1,8 +1,8 @@
 /** Workspace path guard errors, MIME/preview policy, and admission probe ops. */
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import type { AdmissionProbeOps } from '../shared/local-path-hint.js';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { decideWorkspaceRootAdmission, type AdmissionProbeOps } from '../shared/local-path-hint.js';
 import { PNG_SIGNATURE } from './main-utils.js';
 
 export class PathGuardError extends Error {
@@ -115,6 +115,18 @@ export const DEFAULT_ADMISSION_OPS: AdmissionProbeOps = {
   dirname: (p) => dirname(p),
   home: () => homedir()
 };
+
+/** #203: Canonicalize a workspace root through the admission gate, returning null if rejected. */
+export function canonicalizeAdmittedRoot(rawPath: unknown): string | null {
+  const decision = decideWorkspaceRootAdmission(rawPath, DEFAULT_ADMISSION_OPS);
+  return decision.ok ? decision.path : null;
+}
+
+/** #203: True when canonical `candidate` equals or lies strictly inside canonical `admittedRoot`. */
+export function isPathInsideRoot(candidate: string, admittedRoot: string): boolean {
+  const rel = relative(admittedRoot, candidate);
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`));
+}
 
 /** Default editors probed by `editor:list`. */
 export function candidateEditorPaths(): Array<{ id: string; label: string; path: string }> {

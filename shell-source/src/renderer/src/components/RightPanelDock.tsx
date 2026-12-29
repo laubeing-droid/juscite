@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, type ReactElement } from 'react'
+import { lazy, Suspense, useMemo, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileEdit, Files, Globe2, ListTodo, MessageCircleMore, Package, Plus, X } from 'lucide-react'
 import type { WorkspaceFileTarget } from '@shared/workspace-file'
@@ -100,16 +100,25 @@ export function RightPanelDock(props: Props): ReactElement {
   const activeTab = visibleTabs.find((tab) => tab.id === props.activeTabId) ?? null
   const columns = launcherColumnsForWidth(props.panelWidthPx)
 
+  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (visibleTabs.length < 2) return
+    const idx = visibleTabs.findIndex((t) => t.id === activeTab?.id)
+    if (event.key === 'ArrowRight') { event.preventDefault(); props.onSelectTab(visibleTabs[(idx + 1) % visibleTabs.length]!.id) }
+    else if (event.key === 'ArrowLeft') { event.preventDefault(); props.onSelectTab(visibleTabs[(idx - 1 + visibleTabs.length) % visibleTabs.length]!.id) }
+    else if (event.key === 'Home') { event.preventDefault(); props.onSelectTab(visibleTabs[0]!.id) }
+    else if (event.key === 'End') { event.preventDefault(); props.onSelectTab(visibleTabs[visibleTabs.length - 1]!.id) }
+  }
+
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden" data-u1-right-dock="true">
-      <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-ds-border-muted bg-ds-sidebar px-1" role="tablist" aria-label={t('rightPanelLauncherTitle')} data-u1-tabbar="true">
+      <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-ds-border-muted bg-ds-sidebar px-1" role="tablist" aria-label={t('rightPanelLauncherTitle')} data-u1-tabbar="true" onKeyDown={onTabKeyDown}>
         {visibleTabs.map((tab) => {
           const selected = tab.id === activeTab?.id
           const label = tab.type === 'side' ? t('sidePanelTabTitle', { ordinal: sideOrdinalOf(tab, props.tabs) }) : TAB_TYPE_LABELS[tab.type]
           return (
             <div key={tab.id} className={`group/tab relative flex h-7 min-w-[60px] shrink-0 items-center gap-1 rounded-[6px] px-1.5 text-[12px] transition-colors duration-150 ${selected ? 'bg-ds-card text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>
-              <button type="button" role="tab" aria-selected={selected} onClick={() => props.onSelectTab(tab.id)} className="flex min-w-0 flex-1 items-center gap-1" title={label}>
-                {tabTypeIcon(tab.type)}<span className="min-w-0 truncate">{label}</span>
+              <button id={`right-panel-tab-${tab.id}`} type="button" role="tab" aria-selected={selected} aria-controls="right-panel-tabpanel" onClick={() => props.onSelectTab(tab.id)} className="flex min-w-0 flex-1 items-center gap-1" title={label}>
+                {tabTypeIcon(tab.type)}<span className="min-w-0 truncate" title={label}>{label}</span>
               </button>
               <button type="button" onClick={() => props.onCloseTab(tab.id)} aria-label={`${t('rightPanelCloseTab')}：${label}`} title={t('rightPanelCloseTab')} className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-0 transition group-hover/tab:opacity-100 focus-visible:opacity-100 data-[selected=true]:opacity-100" data-selected={selected}>
                 <X className="h-3 w-3" strokeWidth={2} />
@@ -119,7 +128,7 @@ export function RightPanelDock(props: Props): ReactElement {
         })}
         <button type="button" onClick={props.onClosePanel} aria-label={t('rightPanelCollapse')} title={t('rightPanelCollapse')} className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-ds-faint transition hover:bg-ds-hover hover:text-ds-ink"><X className="h-3.5 w-3.5" strokeWidth={1.9} /></button>
       </div>
-      <div className="min-h-0 flex-1" role="tabpanel">
+      <div id="right-panel-tabpanel" className="min-h-0 flex-1" role="tabpanel" aria-labelledby={activeTab ? `right-panel-tab-${activeTab.id}` : undefined}>
         {activeTab ? <RightPanelTabContent activeTab={activeTab} props={props} /> : <RightPanelLauncher props={props} columns={columns} t={t} />}
       </div>
     </div>

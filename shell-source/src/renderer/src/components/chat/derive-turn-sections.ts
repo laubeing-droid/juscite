@@ -89,9 +89,9 @@ function appendLiveBlocks(
 }
 
 function collectTurnFileChanges(blocks: ChatBlock[], isProcessing: boolean, workspaceRoot: string): ToolBlock[] {
-  if (isProcessing) return []
+  if (isProcessing || !Array.isArray(blocks)) return []
   return blocks.flatMap((block): ToolBlock[] => {
-    if (!(block.kind === 'tool' && block.toolKind === 'file_change' && block.status === 'success')) return []
+    if (!(block?.kind === 'tool' && block.toolKind === 'file_change' && block.status === 'success')) return []
     const detailText = extractUnifiedDiffText(block.detail)
     if (!detailText) return []
     const resolvedFilePath = formatFilePathForDisplay(

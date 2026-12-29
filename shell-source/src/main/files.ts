@@ -11,7 +11,9 @@ import {
   assertSafeSegment,
   BINARY_PREVIEW_MAGIC,
   BINARY_PREVIEW_TEXT_SUFFIXES,
+  canonicalizeAdmittedRoot,
   DEFAULT_ADMISSION_OPS,
+  isPathInsideRoot,
   mimeTypeFromPath,
   PathGuardError,
   READ_BINARY_MAX_BYTES,
@@ -104,13 +106,49 @@ export interface WorkspaceChangedErrorPayload {
 
 export type WorkspaceChangedEvent = WorkspaceChangedPayload | WorkspaceChangedErrorPayload;
 
+export interface WorkspaceFilesOptions {
+  enforceAdmittedRoots?: boolean;
+  admittedRoots?: Iterable<unknown>;
+}
+
 export class WorkspaceFiles {
   private readonly watchers = new Map<string, { stop: () => void; workspaceRoot: string }>();
+  private readonly admittedRoots = new Set<string>();
+  private enforceRegistry: boolean;
 
   constructor(
     private readonly rootProvider: () => string,
-    private readonly onChanged: (payload: WorkspaceChangedEvent) => void
-  ) {}
+    private readonly onChanged: (payload: WorkspaceChangedEvent) => void,
+    options?: WorkspaceFilesOptions
+  ) {
+    this.enforceRegistry = options?.enforceAdmittedRoots === true;
+    if (options?.admittedRoots) this.seedAdmittedRoots(options.admittedRoots);
+  }
+
+  /** #203: Admit a single directory into the main-process registry after admission validation. */
+  admitRoot(rawPath: unknown): string | null {
+    const canonical = canonicalizeAdmittedRoot(rawPath);
+    if (!canonical) return null;
+    this.admittedRoots.add(canonical);
+    return canonical;
+  }
+
+  /** #203: Seed multiple persisted roots into the main-process admitted registry. */
+  seedAdmittedRoots(roots: Iterable<unknown>): void {
+    for (const entry of roots) this.admitRoot(entry);
+  }
+
+  /** #203: Enable strict admitted-root enforcement for overrideRoot payloads and seed known roots. */
+  enableAdmittedRootRegistry(initialRoots?: Iterable<unknown>): void {
+    this.enforceRegistry = true;
+    this.admitRoot(this.rootProvider());
+    if (initialRoots) this.seedAdmittedRoots(initialRoots);
+  }
+
+  /** Snapshot of canonical roots currently admitted in this process. */
+  getAdmittedRoots(): readonly string[] {
+    return [...this.admittedRoots];
+  }
 
   private root(): string {
     const root = this.rootProvider();
@@ -118,11 +156,23 @@ export class WorkspaceFiles {
     return resolve(root);
   }
 
+  private isAdmittedOverride(canonical: string): boolean {
+    const active = canonicalizeAdmittedRoot(this.rootProvider());
+    if (active !== null && isPathInsideRoot(canonical, active)) return true;
+    for (const admitted of this.admittedRoots) {
+      if (isPathInsideRoot(canonical, admitted)) return true;
+    }
+    return false;
+  }
+
   private rootFor(overrideRoot?: string): string {
     if (typeof overrideRoot === 'string' && overrideRoot.trim()) {
       const decision = decideWorkspaceRootAdmission(overrideRoot, DEFAULT_ADMISSION_OPS);
       if (!decision.ok) {
         throw new PathGuardError(`workspace root override rejected (${decision.reason}): ${overrideRoot}`, '所选文件夹不能作为授权工作区，已拒绝该操作');
+      }
+      if (this.enforceRegistry && !this.isAdmittedOverride(decision.path)) {
+        throw new PathGuardError(`workspace root override rejected (override_root_not_admitted): ${overrideRoot}`, '所选文件夹尚未获准作为授权工作区，已拒绝该操作');
       }
       return decision.path;
     }

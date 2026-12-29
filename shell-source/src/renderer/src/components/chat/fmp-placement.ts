@@ -139,12 +139,13 @@ export function resolveComposerDisplayModel(
   _composerPickList: readonly string[],
   composerModelGroups: readonly ModelProviderModelGroup[] = []
 ): string {
-  const current = composerModel.trim()
+  const current = typeof composerModel === 'string' ? composerModel.trim() : ''
   if (current && current.toLowerCase() !== 'auto') return current
-  const groupedModelIds = composerModelGroups.flatMap((group) =>
-    group.modelIds.map((id) => id.trim()).filter((id) => id && id.toLowerCase() !== 'auto')
+  const safeGroups = Array.isArray(composerModelGroups) ? composerModelGroups : []
+  const groupedModelIds = safeGroups.flatMap((group) =>
+    (Array.isArray(group?.modelIds) ? group.modelIds : []).map((id) => String(id ?? '').trim()).filter((id) => id && id.toLowerCase() !== 'auto')
   )
-  if (composerModelGroups.length === 1 && groupedModelIds.length > 0) return groupedModelIds[0]
+  if (safeGroups.length === 1 && groupedModelIds.length > 0) return groupedModelIds[0]
   return current
 }
 
@@ -157,18 +158,21 @@ export function buildProviderMenuGroups(
   composerPickList: readonly string[],
   fallbackLabel: string
 ): ComposerModelMenuGroup[] {
-  const modelOptions = [...new Set(composerPickList.map((id) => id.trim()).filter(Boolean))]
+  const safePickList = Array.isArray(composerPickList) ? composerPickList : []
+  const safeGroups = Array.isArray(composerModelGroups) ? composerModelGroups : []
+  const modelOptions = [...new Set(safePickList.map((id) => String(id ?? '').trim()).filter(Boolean))]
   const groupedModelIds = new Set<string>()
-  const groups = composerModelGroups
+  const groups = safeGroups
     .map((group) => {
       const seen = new Set<string>()
-      const modelIds = group.modelIds.map((id) => id.trim()).filter((id) => {
+      const rawIds = Array.isArray(group?.modelIds) ? group.modelIds : []
+      const modelIds = rawIds.map((id) => String(id ?? '').trim()).filter((id) => {
         if (!id || seen.has(id)) return false
         seen.add(id)
         groupedModelIds.add(id)
         return true
       })
-      return { ...group, label: group.label.trim() || group.providerId, modelIds }
+      return { ...group, label: String(group?.label ?? '').trim() || String(group?.providerId ?? ''), modelIds }
     })
     .filter((group) => group.modelIds.length > 0)
   const ungrouped = modelOptions.filter((id) => id !== 'auto' && !groupedModelIds.has(id))

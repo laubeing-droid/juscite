@@ -55,8 +55,9 @@ export function ModelGatewaySettingsSection({ ctx }: { ctx: Record<string, any> 
 
 const editableProfile = (settings: Record<string, any>, id: string): ModelProviderProfileV1 => {
   const value = getModelProviderProfile(settings as any, id)
-  const index = settings.provider.providers.findIndex((r: ModelProviderProfileV1) => r.id === id)
-  const empty = settings.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured === false
+  const providers: ModelProviderProfileV1[] = Array.isArray(settings?.provider?.providers) ? settings.provider.providers : []
+  const index = providers.findIndex((r: ModelProviderProfileV1) => r.id === id)
+  const empty = settings?.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured === false
   return { ...value, apiKey: empty || !value.apiKey ? (id === 'ollama' ? 'ollama' : '') : value.apiKey }
 }
 
@@ -159,14 +160,15 @@ function DefaultModelSection({ m }: { m: ReturnType<typeof useModelSettingsContr
 export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
   const { form, juscite, showApiKey, setShowApiKey } = ctx
   const m = useModelSettingsController(ctx), local = m.selected === 'ollama'
+  const providers: ModelProviderProfileV1[] = Array.isArray(form?.provider?.providers) ? form.provider.providers : []
   const change = (v: Partial<ModelProviderProfileV1>): void => { m.setDraft((p) => ({ ...p, ...v })); m.setNotice(''); m.setError(''); if (v.apiKey !== undefined || v.baseUrl !== undefined || v.endpointFormat !== undefined) m.setModels([]) }
-  const configuredIds = new Set<string>(form.provider.providers.flatMap((r: ModelProviderProfileV1, i: number) => (form.credentialStatus?.[`provider.providers[${i}].apiKey`]?.configured === true ? [r.id] : [])))
+  const configuredIds = new Set<string>(providers.flatMap((r: ModelProviderProfileV1, i: number) => (form?.credentialStatus?.[`provider.providers[${i}].apiKey`]?.configured === true ? [r.id] : [])))
   const otherProviders = BUILTIN_MODEL_PROVIDER_PRESETS.filter((i) => !primaryProviders.includes(i.id)).map((i) => i.id)
   const card = (id: string): ReactElement | null => {
     const item = getBuiltinModelProviderPreset(id); if (!item) return null
-    const profile = getModelProviderProfile(form, id), idx = form.provider.providers.findIndex((r: ModelProviderProfileV1) => r.id === id)
-    const configured = form.credentialStatus?.[`provider.providers[${idx}].apiKey`]?.configured ?? (profile.apiKey && !profile.apiKey.startsWith('__JUSCITE_SECRET_'))
-    return <button key={id} type="button" disabled={m.busy} aria-pressed={m.selected === id} onClick={() => { m.setSelected(id); m.setDraft(editableProfile(form, id)); m.setModels([]); m.setDefaultModel(id === m.active.id ? juscite.model : ''); m.setNotice(''); m.setError('') }} className={`min-w-0 rounded-md border p-3 text-left transition ${m.selected === id ? 'border-ds-ink bg-ds-subtle' : 'border-ds-border bg-ds-card hover:bg-ds-hover'}`}><span className="block text-[13px] font-medium text-ds-ink">{item.name}{configuredIds.has(id) && <span className="ml-2 text-[11px] font-normal text-ds-muted">已配置，未测试</span>}</span><span className="mt-1 block truncate text-[11px] text-ds-muted">{id === m.active.id ? '当前使用' : id === 'ollama' ? '本机服务' : configured ? '已存密钥' : '未配置'}</span></button>
+    const profile = getModelProviderProfile(form, id), idx = providers.findIndex((r: ModelProviderProfileV1) => r.id === id)
+    const configured = form?.credentialStatus?.[`provider.providers[${idx}].apiKey`]?.configured ?? (profile.apiKey && !profile.apiKey.startsWith('__JUSCITE_SECRET_'))
+    return <button key={id} type="button" disabled={m.busy} aria-pressed={m.selected === id} onClick={() => { m.setSelected(id); m.setDraft(editableProfile(form, id)); m.setModels([]); m.setDefaultModel(id === m.active.id ? juscite.model : ''); m.setNotice(''); m.setError('') }} className={`min-w-0 rounded-md border p-3 text-left transition ${m.selected === id ? 'border-ds-ink bg-ds-subtle' : 'border-ds-border bg-ds-card hover:bg-ds-hover'}`}><span className="block text-[13px] font-medium text-ds-ink">{item.name}{configuredIds.has(id) && <span className="ml-2 text-[11px] font-normal text-ds-muted">已配置，未测试</span>}</span><span className="mt-1 block truncate text-[11px] text-ds-muted" title={id === m.active.id ? '当前使用' : id === 'ollama' ? '本机服务' : configured ? '已存密钥' : '未配置'}>{id === m.active.id ? '当前使用' : id === 'ollama' ? '本机服务' : configured ? '已存密钥' : '未配置'}</span></button>
   }
   return (
     <div className="space-y-7" data-model-gateway-models>

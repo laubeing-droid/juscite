@@ -77,7 +77,32 @@ export async function admitWorkspaceRoot(
       return { admitted: false, reason: 'declined' };
     }
   }
+  ctx.files?.admitRoot?.(decision.path);
   return { admitted: true, path: decision.path };
+}
+
+/** #203: Extract persisted workspace roots from settings snapshot for boot-time seeding. */
+export function collectPersistedWorkspaceRoots(settings: unknown): string[] {
+  const s = (settings && typeof settings === 'object' ? settings : {}) as Record<string, unknown>;
+  const write = (s.write && typeof s.write === 'object' ? s.write : {}) as Record<string, unknown>;
+  const schedule = (s.schedule && typeof s.schedule === 'object' ? s.schedule : {}) as Record<string, unknown>;
+  const claw = (s.claw && typeof s.claw === 'object' ? s.claw : {}) as Record<string, unknown>;
+  const clawIm = (claw.im && typeof claw.im === 'object' ? claw.im : {}) as Record<string, unknown>;
+  const candidates: unknown[] = [
+    s.workspaceRoot,
+    write.defaultWorkspaceRoot,
+    write.activeWorkspaceRoot,
+    ...(Array.isArray(write.workspaces) ? write.workspaces : []),
+    schedule.defaultWorkspaceRoot,
+    clawIm.workspaceRoot
+  ];
+  return candidates.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0);
+}
+
+/** #203: Enable admitted-root registry on ctx.files and seed persisted settings roots. */
+export function seedAdmittedRootsFromSettings(ctx: ShellContext): void {
+  const settingsSnapshot = typeof ctx.settings?.get === 'function' ? ctx.settings.get() : undefined;
+  ctx.files?.enableAdmittedRootRegistry?.(collectPersistedWorkspaceRoots(settingsSnapshot));
 }
 
 export function handleLocalPathHint(ctx: ShellContext, payload: unknown) {
@@ -185,7 +210,8 @@ function registerWorkspaceReadHandlers(ctx: ShellContext, put: PutFn): void {
     const path = ctx.files.resolvePath(requirePath((payload as { path?: unknown } | null)?.path), wsOverrideRoot(payload));
     const image = nativeImage.createFromPath(path);
     if (image.isEmpty()) throw new Error(`not a readable image: ${path}`);
-    return { ok: true, path, dataUrl: image.toDataURL(), mimeType: mimeTypeFromPath(path) || 'image/png', size: image.toPNG().length };
+    const png = image.toPNG();
+    return { ok: true, path, dataUrl: image.toDataURL(), mimeType: mimeTypeFromPath(path) || 'image/png', size: png.length };
   }));
 }
 

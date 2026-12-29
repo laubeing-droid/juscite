@@ -224,10 +224,28 @@ export function buildContextMenuTemplate(props: ContextMenuParams): MenuItemCons
   return template;
 }
 
+function seedPersistedThreadWorkspaces(
+  runtime: RuntimeSupervisor,
+  files: { seedAdmittedRoots(roots: Iterable<unknown>): void } | undefined,
+  logs: LogSink
+): void {
+  if (!files) return;
+  void runtime.request('/v1/threads?limit=200', 'GET').then((res) => {
+    if (!res.ok) return;
+    const parsed = JSON.parse(res.body) as { threads?: Array<{ workspace?: unknown; workspaceRoot?: unknown }> };
+    const list = Array.isArray(parsed?.threads) ? parsed.threads : [];
+    const roots = list.flatMap((t) => [t?.workspace, t?.workspaceRoot]).filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    if (roots.length > 0) files.seedAdmittedRoots(roots);
+  }).catch((error) => {
+    logs.append({ category: 'workspace', message: `seed persisted thread workspaces skipped: ${error instanceof Error ? error.message : String(error)}` });
+  });
+}
+
 export function schedulePostBootRuntimeChecks(deps: {
   runtime: RuntimeSupervisor;
   runtimeBoot: Promise<void>;
   templates: JsonCollection;
+  files?: { seedAdmittedRoots(roots: Iterable<unknown>): void };
   importMarker: string;
   importTemplatesOnce: (
     runtime: RuntimeSupervisor,
@@ -240,6 +258,7 @@ export function schedulePostBootRuntimeChecks(deps: {
   void deps.runtimeBoot.then(() => {
     deps.logs.append({ category: 'boot', message: `runtime boot joined; status=${JSON.stringify(deps.runtime.status())}` });
     if (!deps.runtime.isReady()) return;
+    seedPersistedThreadWorkspaces(deps.runtime, deps.files, deps.logs);
     void deps.runtime.request('/v1/runtime/info', 'GET').then((info) => {
       deps.logs.append({ category: 'runtime', message: `data-plane check: /v1/runtime/info -> ok=${info.ok} status=${info.status} bodyLen=${info.body.length}` });
     }).catch((error) => {

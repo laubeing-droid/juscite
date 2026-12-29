@@ -35,9 +35,13 @@ const entryMatchesQuery = (entry: AppDrawerEntry, query: string): boolean => {
 }
 
 function useAppDrawerEntries(entries: AppDrawerEntry[], query: string, pinned: string[], recent: string[], onOpenPluginPage?: (k: string) => void) {
-  const pluginPages = useSlotEntries('sidebar.pages')
+  const rawPluginPages = useSlotEntries('sidebar.pages')
+  const safeEntries = useMemo(() => (Array.isArray(entries) ? entries : []), [entries])
+  const safePinned = useMemo(() => (Array.isArray(pinned) ? pinned : []), [pinned])
+  const safeRecent = useMemo(() => (Array.isArray(recent) ? recent : []), [recent])
   const allEntries = useMemo(() => {
-    const pluginEntries: AppDrawerEntry[] = pluginPages.filter((e) => !e.decl.settingsTab).map((se) => {
+    const pluginPages = Array.isArray(rawPluginPages) ? rawPluginPages : []
+    const pluginEntries: AppDrawerEntry[] = pluginPages.filter((e) => e?.decl && !e.decl.settingsTab).map((se) => {
       let label = String(se.decl.id)
       try { label = typeof se.decl.label === 'function' ? se.decl.label() : (se.decl.label ?? label) } catch { label = String(se.decl.id) }
       return {
@@ -46,19 +50,19 @@ function useAppDrawerEntries(entries: AppDrawerEntry[], query: string, pinned: s
         enabled: Boolean(onOpenPluginPage), open: () => onOpenPluginPage?.(se.decl.key ?? se.decl.id)
       }
     })
-    return [...entries, ...pluginEntries]
-  }, [entries, pluginPages, onOpenPluginPage])
+    return [...safeEntries, ...pluginEntries]
+  }, [safeEntries, rawPluginPages, onOpenPluginPage])
 
   const filtered = useMemo(() => allEntries.filter((e) => e.enabled && entryMatchesQuery(e, query)), [allEntries, query])
-  const pinnedEntries = useMemo(() => pinned.map((id) => allEntries.find((e) => e.id === id)).filter((e): e is AppDrawerEntry => Boolean(e) && entryMatchesQuery(e!, query)).slice(0, MAX_PINNED), [allEntries, pinned, query])
-  const recentEntries = useMemo(() => recent.filter((id) => !pinned.includes(id)).map((id) => allEntries.find((e) => e.id === id)).filter((e): e is AppDrawerEntry => Boolean(e) && entryMatchesQuery(e!, query)).slice(0, MAX_RECENT), [allEntries, pinned, query, recent])
+  const pinnedEntries = useMemo(() => safePinned.map((id) => allEntries.find((e) => e.id === id)).filter((e): e is AppDrawerEntry => Boolean(e) && entryMatchesQuery(e!, query)).slice(0, MAX_PINNED), [allEntries, safePinned, query])
+  const recentEntries = useMemo(() => safeRecent.filter((id) => !safePinned.includes(id)).map((id) => allEntries.find((e) => e.id === id)).filter((e): e is AppDrawerEntry => Boolean(e) && entryMatchesQuery(e!, query)).slice(0, MAX_RECENT), [allEntries, safePinned, query, safeRecent])
   const categorized = useMemo(() => {
     const used = new Set([...pinnedEntries, ...recentEntries].map((e) => e.id))
     const groups = new Map<AppCategory, AppDrawerEntry[]>()
     for (const e of filtered) if (!used.has(e.id)) groups.set(e.category, [...(groups.get(e.category) ?? []), e])
     return (Object.keys(CATEGORY_LABELS) as AppCategory[]).filter((c) => groups.has(c)).map((c) => [c, groups.get(c)!] as const)
   }, [filtered, pinnedEntries, recentEntries])
-  const flatList = useMemo(() => [...pinnedEntries, ...recentEntries, ...categorized.flatMap(([, list]) => list)], [pinnedEntries, recentEntries, categorized])
+  const flatList = useMemo(() => [...pinnedEntries, ...recentEntries, ...(Array.isArray(categorized) ? categorized : []).flatMap(([, list]) => (Array.isArray(list) ? list : []))], [pinnedEntries, recentEntries, categorized])
   return { pinnedEntries, recentEntries, categorized, flatList }
 }
 
@@ -69,7 +73,7 @@ function DrawerRow({ entry, active, isPinned, onHover, onOpen, onTogglePin, pinL
   return (
     <div role="option" aria-selected={active} data-app-drawer-row={entry.id} tabIndex={-1} onMouseEnter={onHover} onClick={onOpen} className={`group/row flex min-h-[32px] cursor-pointer items-center gap-2 rounded-[8px] px-2 py-1 text-[13px] transition-colors duration-150 ${active ? 'bg-[color-mix(in_srgb,var(--ds-text)_8%,transparent)] text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>
       <Icon className="h-4 w-4 shrink-0 text-ds-faint" strokeWidth={1.7} />
-      <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+      <span className="min-w-0 flex-1 truncate" title={entry.label}>{entry.label}</span>
       <span className="shrink-0 text-[11px] text-ds-faint">{CATEGORY_LABELS[entry.category]}</span>
       <button type="button" onClick={(e) => { e.stopPropagation(); onTogglePin() }} aria-label={pinLabel} title={pinLabel} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ds-faint opacity-0 transition group-hover/row:opacity-100 focus-visible:opacity-100">
         {isPinned ? <PinOff className="h-3.5 w-3.5" strokeWidth={1.7} /> : <Pin className="h-3.5 w-3.5" strokeWidth={1.7} />}
@@ -112,7 +116,7 @@ export function AppDrawer({ open, entries, onClose, onOpenPluginPage, pluginBoot
   ]
 
   return (
-    <div className="ds-no-drag absolute inset-y-0 left-[48px] z-40 flex w-[32rem] max-w-[calc(100vw-96px)] flex-col border-r border-ds-border bg-ds-sidebar shadow-[0_4px_6px_-1px_rgb(0_0_0/10%),0_2px_4px_-2px_rgb(0_0_0/10%)]" role="dialog" aria-label={t('railApps')} data-u6-app-drawer="true" onKeyDown={onKeyDown}>
+    <div id="app-drawer-dialog" className="ds-no-drag absolute inset-y-0 left-[48px] z-40 flex w-[32rem] max-w-[calc(100vw-96px)] flex-col border-r border-ds-border bg-ds-sidebar shadow-[0_4px_6px_-1px_rgb(0_0_0/10%),0_2px_4px_-2px_rgb(0_0_0/10%)]" role="dialog" aria-modal="false" aria-label={t('railApps')} data-u6-app-drawer="true" onKeyDown={onKeyDown}>
       <div className="flex items-center gap-2 border-b border-ds-border-muted px-3 py-2.5">
         <Search className="h-4 w-4 shrink-0 text-ds-faint" strokeWidth={1.8} />
         <input ref={inputRef} value={query} onChange={(e) => { setQuery(e.target.value); setActiveIndex(0) }} placeholder={t('appDrawerSearch')} aria-label={t('appDrawerSearch')} className="h-9 min-w-0 flex-1 bg-transparent text-[14px] text-ds-ink outline-none placeholder:text-ds-faint" />

@@ -47,6 +47,7 @@ function RailButton({
   disabled = false,
   disabledHint,
   ariaExpanded,
+  ariaControls,
   dataState
 }: {
   icon: ReactElement
@@ -56,6 +57,7 @@ function RailButton({
   disabled?: boolean
   disabledHint?: string
   ariaExpanded?: boolean
+  ariaControls?: string
   dataState?: 'open' | 'closed'
 }): ReactElement {
   return (
@@ -66,6 +68,7 @@ function RailButton({
       aria-label={label}
       aria-current={active ? 'page' : undefined}
       aria-expanded={ariaExpanded}
+      aria-controls={ariaControls}
       data-state={dataState}
       title={disabled ? (disabledHint ?? label) : label}
       className={`group/rail relative flex h-8 w-8 items-center justify-center rounded-[8px] transition-colors duration-150 ${
@@ -89,7 +92,7 @@ export function ActivityRail({ activeView, activeRoute, appsDrawerOpen, phoneAct
   return (
     <nav aria-label={t('railLabel')} data-u6-activity-rail="true" className="ds-no-drag flex h-full w-[48px] shrink-0 flex-col items-center gap-1 border-r border-ds-border-muted bg-ds-sidebar px-2 py-3">
       <RailButton icon={<MessageSquareMore className="h-4 w-4" strokeWidth={1.75} />} label={t('railWorkbench')} onClick={onOpenWorkbench} active={onChatLikeRoute} />
-      <RailButton icon={<LayoutGrid className="h-4 w-4" strokeWidth={1.75} />} label={t('railApps')} onClick={onToggleAppsDrawer} active={appsDrawerOpen} ariaExpanded={appsDrawerOpen} dataState={appsDrawerOpen ? 'open' : 'closed'} />
+      <RailButton icon={<LayoutGrid className="h-4 w-4" strokeWidth={1.75} />} label={t('railApps')} onClick={onToggleAppsDrawer} active={appsDrawerOpen} ariaExpanded={appsDrawerOpen} ariaControls="app-drawer-dialog" dataState={appsDrawerOpen ? 'open' : 'closed'} />
       <RailButton icon={<Bot className="h-4 w-4" strokeWidth={1.75} />} label={t('railProactive')} disabled disabledHint={t('railProactiveUnavailable')} />
       <RailButton icon={<Clock3 className="h-4 w-4" strokeWidth={1.75} />} label={t('railAutomations')} onClick={onOpenAutomations} active={activeView === 'schedule'} />
       <RailButton icon={<Puzzle className="h-4 w-4" strokeWidth={1.75} />} label={t('railPlugins')} onClick={onOpenPlugins} active={activeRoute === 'plugins'} />

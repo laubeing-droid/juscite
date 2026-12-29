@@ -96,6 +96,7 @@ try {
 
   // CDP attach
   let page = null;
+  const pageErrors = [];
   {
     const deadline = Date.now() + 120_000;
     while (Date.now() < deadline && !page) {
@@ -105,6 +106,7 @@ try {
         const cand = pages.find((p) => /index\.html|workbench/i.test(p.url())) ?? pages[0] ?? null;
         if (cand && await cand.evaluate(() => typeof window.dsGui !== 'undefined').catch(() => false)) {
           page = cand;
+          page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 300)));
           globalThis.__browser = browser;
           break;
         }
@@ -132,6 +134,16 @@ try {
   check('SM2-composer-editable', 'composer 出且可编辑', composerMs !== null,
     composerMs !== null ? `${composerMs}ms` : 'timeout');
 
+  // Wait for slots boot to reach done (bounded 15s) before sampling pageerror guard (#215)
+  {
+    const slotsDeadline = Date.now() + 15_000;
+    while (Date.now() < slotsDeadline) {
+      const done = await page.evaluate(() => window.__JUSCITE_SLOTS_DEBUG__?.status === 'done').catch(() => false);
+      if (done) break;
+      await sleep(300);
+    }
+  }
+
   // DOM 行为面断言（改造①②上机）
   const dom = await page.evaluate(() => {
     const bodyText = document.body?.innerText ?? '';
@@ -155,6 +167,8 @@ try {
     dom.setupWizardText === false, `wizardText=${dom.setupWizardText}`);
 
   check('SM6-no-turn', '未发起任何回合（探针零发送，仅读 DOM）', true, 'no click/send performed');
+  check('SM8-zero-pageerror', '冷启动至 slots done 零未捕获 pageerror（#215）', pageErrors.length === 0,
+    pageErrors.length === 0 ? 'pageErrors=0' : JSON.stringify(pageErrors.slice(0, 6)));
 } catch (error) {
   check('SM-EXCEPTION', '探针异常', false, error instanceof Error ? error.message : String(error));
 } finally {

@@ -6311,7 +6311,7 @@ section('P11-W202', 'workspace:hint-root 两形 payload 兼容（裸字符串走
 // 本段 esbuild 直编 src/main/files.ts＋src/main/ipc.ts＋最小 electron mock＋真
 // WorkspaceFiles 实跑通道：盘根/home/unresolvable 三敌面具名拒绝且盘上无痕迹，
 // 授权类根重定基与配置根两合法面、越根逃逸面不回归。
-section('P11-W203', '工作区文件通道 overrideRoot 准入闸（盘根/home/unresolvable 具名拒绝；合法重定基面不回归）', async () => {
+section('P11-W203', '工作区文件通道 overrideRoot 准入登记表（盘根/home/未授权邻目录/系统目录读写双面具名拒绝；显式准入根放行）', async () => {
   const { default: assert } = await import('node:assert/strict');
   const { createRequire } = await import('node:module');
   const { mkdirSync, mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } = await import('node:fs');
@@ -6323,17 +6323,24 @@ section('P11-W203', '工作区文件通道 overrideRoot 准入闸（盘根/home/
   const repo = normalize(join(here, '..'));
   const shell = createRequire(join(repo, 'shell-source', 'package.json'));
 
-  // 合成材料：授权类根两枚（重定基合法面）＋配置根一枚；全部临时目录，finally 清理。
+  // 合成材料：配置根一枚＋待显式准入项目根一枚＋永不准入邻目录一枚；全部临时目录，finally 清理。
   const fsRoot = mkdtempSync(join(tmpdir(), 'p11-w203-root-'));
   const configuredRoot = join(fsRoot, '已授权根');
+  const configuredChild = join(configuredRoot, '子目录');
   const projectB = join(fsRoot, '另一个项目');
-  mkdirSync(configuredRoot, { recursive: true });
-  mkdirSync(projectB, { recursive: true });
+  const projectBChild = join(projectB, '案件子夹');
+  const unadmittedSibling = join(fsRoot, '未授权邻目录');
+  mkdirSync(configuredChild, { recursive: true });
+  mkdirSync(projectBChild, { recursive: true });
+  mkdirSync(unadmittedSibling, { recursive: true });
   writeFileSync(join(configuredRoot, '配置根内.txt'), '配置根合成正文', 'utf8');
+  writeFileSync(join(configuredChild, '子内.txt'), '子目录合成正文', 'utf8');
   writeFileSync(join(projectB, '项目b.txt'), '项目b合成正文', 'utf8');
-  // 敌面材料：不存在路径（path_unresolvable 面），指向临时根内、修复前写面会真落盘。
+  writeFileSync(join(unadmittedSibling, '机密邻件.txt'), 'CANARY_UNADMITTED_SIBLING_203', 'utf8');
   const unresolvableRoot = join(fsRoot, 'p11-w203-unresolvable', 'deep');
   const driveRoot = process.platform === 'win32' ? 'C:\\' : '/';
+  const systemDir = process.platform === 'win32' ? (process.env.SystemRoot || 'C:\\Windows') : '/etc';
+  const systemProbeFile = process.platform === 'win32' ? 'win.ini' : 'hosts';
   try {
     const settingsState = { workspaceRoot: configuredRoot };
     const win = {
@@ -6392,39 +6399,69 @@ section('P11-W203', '工作区文件通道 overrideRoot 准入闸（盘根/home/
 
     const invoke = (channel, payload) => entries.get(channel)(event, payload);
 
-    // R1 票面主断言（基线 blind-6 R13 LEAK-CONFIRMED 同形调用）：盘根重定基必须
-    // 具名拒绝——修复前这里回传 ok:true + 盘外文件全文（size=92）。
-    const r1 = await invoke('file:read-workspace', { path: 'Windows\\win.ini', workspaceRoot: driveRoot });
+    // R1 敌面一：盘根重定基具名 too_broad
+    const r1Path = process.platform === 'win32' ? 'Windows\\win.ini' : 'etc/hosts';
+    const r1 = await invoke('file:read-workspace', { path: r1Path, workspaceRoot: driveRoot });
     assert.ok(r1 && r1.ok === false, 'drive-root override must NOT read (was LEAK-CONFIRMED): ' + JSON.stringify(r1).slice(0, 200));
     assert.ok(/workspace root override rejected \(too_broad\)/.test(String(r1.message)), 'named too_broad rejection, got: ' + String(r1.message));
     assert.ok(r1.content === undefined, 'no content escapes the channel');
 
-    // R2 敌面二：用户主目录重定基（范围闸 home 侧）同样具名拒绝
+    // R2 敌面二：用户主目录重定基具名 too_broad
     const r2 = await invoke('file:read-workspace', { path: 'p11w203-nonexistent.txt', workspaceRoot: homedir() });
     assert.ok(r2 && r2.ok === false && /workspace root override rejected \(too_broad\)/.test(String(r2.message)), 'home-dir override named-rejected: ' + String(r2 && r2.message));
 
-    // R3 敌面三：realpath 解析不了的根具名 path_unresolvable
+    // R3/R4 敌面三四：realpath 不可解析路径具名 path_unresolvable（读+写双面且盘上零痕迹）
     const r3 = await invoke('file:resolve-workspace', { path: '.', workspaceRoot: unresolvableRoot });
     assert.ok(r3 && r3.ok === false && /workspace root override rejected \(path_unresolvable\)/.test(String(r3.message)), 'unresolvable root named-rejected: ' + String(r3 && r3.message));
-
-    // R4 敌面四（写面，修复前真落盘）：写通道对 unresolvable 根必须拒绝且盘上零痕迹
     const r4 = await invoke('file:write-workspace', { path: 'p11w203-hostile.txt', content: '敌面合成写', workspaceRoot: unresolvableRoot });
     assert.ok(r4 && r4.ok === false && /workspace root override rejected \(path_unresolvable\)/.test(String(r4.message)), 'write face named-rejected on unresolvable root: ' + String(r4 && r4.message));
     assert.ok(!existsSync(unresolvableRoot), 'hostile write face must not materialize the unresolvable root');
 
-    // R5 合法面一：授权类根重定基（多工作区写读面）照常工作
-    const r5 = await invoke('file:write-workspace', { path: '项目b-新稿.md', content: '合法重定基写', workspaceRoot: projectB });
-    assert.ok(r5 && r5.ok === true && existsSync(join(projectB, '项目b-新稿.md')), 'admitted-class override keeps the multi-workspace write face working');
-    const r5r = await invoke('file:read-workspace', { path: '项目b-新稿.md', workspaceRoot: projectB });
-    assert.ok(r5r && r5r.ok === true && r5r.content === '合法重定基写', 'admitted-class override keeps the read face working');
+    // R4b 敌面五（#203 登记表核心闭环）：现存但未显式准入的邻目录与待准入目录读写双面具名 override_root_not_admitted
+    const rSibRead = await invoke('file:read-workspace', { path: '机密邻件.txt', workspaceRoot: unadmittedSibling });
+    assert.ok(rSibRead && rSibRead.ok === false && /override_root_not_admitted/.test(String(rSibRead.message)) && rSibRead.content === undefined,
+      'unadmitted sibling read must be rejected with override_root_not_admitted: ' + JSON.stringify(rSibRead).slice(0, 200));
+    const rSibWrite = await invoke('file:write-workspace', { path: 'hostile-write.txt', content: '敌面写', workspaceRoot: unadmittedSibling });
+    assert.ok(rSibWrite && rSibWrite.ok === false && /override_root_not_admitted/.test(String(rSibWrite.message)),
+      'unadmitted sibling write must be rejected with override_root_not_admitted: ' + JSON.stringify(rSibWrite).slice(0, 200));
+    assert.ok(!existsSync(join(unadmittedSibling, 'hostile-write.txt')), 'unadmitted sibling write must not touch disk');
+    const rProjBefore = await invoke('file:read-workspace', { path: '项目b.txt', workspaceRoot: projectB });
+    assert.ok(rProjBefore && rProjBefore.ok === false && /override_root_not_admitted/.test(String(rProjBefore.message)),
+      'projectB before explicit admission must be rejected: ' + JSON.stringify(rProjBefore).slice(0, 200));
 
-    // R6 合法面二：不携带 override 的配置根面零改动；授权类根下的越根逃逸仍具名拒绝
+    // R4c 敌面六：现存系统目录（Windows=C:\Windows / POSIX=/etc）读写双面具名 override_root_not_admitted
+    const rSysRead = await invoke('file:read-workspace', { path: systemProbeFile, workspaceRoot: systemDir });
+    assert.ok(rSysRead && rSysRead.ok === false && /override_root_not_admitted/.test(String(rSysRead.message)) && rSysRead.content === undefined,
+      'system dir read must be rejected with override_root_not_admitted: ' + JSON.stringify(rSysRead).slice(0, 200));
+    const rSysWrite = await invoke('file:write-workspace', { path: 'p11-w203-should-not-write.txt', content: 'x', workspaceRoot: systemDir });
+    assert.ok(rSysWrite && rSysWrite.ok === false && /override_root_not_admitted/.test(String(rSysWrite.message)),
+      'system dir write must be rejected with override_root_not_admitted: ' + JSON.stringify(rSysWrite).slice(0, 200));
+
+    // R5 合法面一：启动种子配置根及其子目录直接放行
     const r6 = await invoke('file:read-workspace', { path: '配置根内.txt' });
     assert.ok(r6 && r6.ok === true && r6.content === '配置根合成正文', 'configured-root face unchanged');
+    const r6Sub = await invoke('file:read-workspace', { path: '子内.txt', workspaceRoot: configuredChild });
+    assert.ok(r6Sub && r6Sub.ok === true && r6Sub.content === '子目录合成正文', 'subdirectory inside admitted root allowed');
+
+    // R6 合法面二：经主进程显式准入（workspace:hint-root）后，projectB 及其子目录读写双面放行；
+    // 原种子根仍保活；未准入邻目录仍拒；跨根逃逸仍具名拒绝。
+    const admitRes = await invoke('workspace:hint-root', { path: projectB });
+    assert.ok(admitRes && admitRes.admitted === true, 'explicit main-process admission succeeds: ' + JSON.stringify(admitRes));
+    const r5 = await invoke('file:write-workspace', { path: '项目b-新稿.md', content: '合法重定基写', workspaceRoot: projectB });
+    assert.ok(r5 && r5.ok === true && existsSync(join(projectB, '项目b-新稿.md')), 'explicitly admitted override keeps write face working');
+    const r5r = await invoke('file:read-workspace', { path: '项目b-新稿.md', workspaceRoot: projectB });
+    assert.ok(r5r && r5r.ok === true && r5r.content === '合法重定基写', 'explicitly admitted override keeps read face working');
+    const r5Sub = await invoke('file:write-workspace', { path: '子稿.md', content: '子目录合法写', workspaceRoot: projectBChild });
+    assert.ok(r5Sub && r5Sub.ok === true && existsSync(join(projectBChild, '子稿.md')), 'subdirectory inside newly admitted root allowed');
+    const rPrevStillOk = await invoke('file:read-workspace', { path: '配置根内.txt', workspaceRoot: configuredRoot });
+    assert.ok(rPrevStillOk && rPrevStillOk.ok === true && rPrevStillOk.content === '配置根合成正文', 'previously admitted configuredRoot stays admitted for multi-workspace');
     const r6e = await invoke('file:read-workspace', { path: resolve(configuredRoot, '配置根内.txt'), workspaceRoot: projectB });
     assert.ok(r6e && r6e.ok === false && /escapes the workspace root/.test(String(r6e.message)), 'cross-root escape still named-rejected: ' + String(r6e && r6e.message));
+    const rSibStillDenied = await invoke('file:read-workspace', { path: '机密邻件.txt', workspaceRoot: unadmittedSibling });
+    assert.ok(rSibStillDenied && rSibStillDenied.ok === false && /override_root_not_admitted/.test(String(rSibStillDenied.message)),
+      'unadmitted sibling stays rejected after admitting projectB');
 
-    console.log('P11-W203 workspace file channel overrideRoot admission ALL PASS');
+    console.log('P11-W203 workspace file channel overrideRoot admitted-root registry ALL PASS');
   } finally {
     try { rmSync(fsRoot, { recursive: true, force: true }) } catch { /* Windows 句柄延迟由系统回收 */ }
   }
@@ -6544,39 +6581,31 @@ section('P11-W204', '工作区目录列表 junction 判型（链接目录条目 
   }
 });
 
-section('P11-W208', 'docs 正本模板字段面：中文占位符推断（民事起诉状选中后字段可填，不再 0 项信息）', async () => {
+section('P11-W208', 'docs 正本模板字段面：中文占位符推断（民事起诉状 8+1 字段完整渲染，不再 0 项信息）', async () => {
   const { default: assert } = await import('node:assert/strict');
-  // Node 26 原生 TS 直驱（P11-W51 devPreview 同款相对 import 面）；
-  // builtin-templates 是 main/renderer 共享零依赖数据模块，无需编译产物。
+  // Node 原生 TS 直驱（builtin-templates 为零依赖共享模块）+ docs 正本种子对齐。
   const { builtInTemplates, withInferredTemplateFields } = await import('../shell-source/src/shared/builtin-templates.ts');
+  const { DEFAULT_TEMPLATES, extractPlaceholders } = await import('../plugins/dsh-engine/docs/core/schemas.js');
 
-  // R1 票面主断言：docs 正本形 body（seed 民事起诉状同形：body 占位符已中文化）+
-  // 读回面 fields=[]（template-library.ts 交渲染端推断的既定契约）→
-  // withInferredTemplateFields 必须重建全部字段；修复前 ASCII-only 正则匹配不到
-  // 中文占位符 → 恰 0 字段（红形态=基线 flow-D「0 项信息」根因）。
-  const docsComplaintBody = [
-    '# 民事起诉状',
-    '',
-    '当事人：{{当事人}}',
-    '案由：{{案由}}',
-    '',
-    '## 诉讼请求',
-    '{{诉讼请求}}',
-    '',
-    '## 事实与理由',
-    '{{事实与理由}}',
-    '',
-    '具状人：{{具状人}}',
-    '',
-  ].join('\n');
+  const expectedEightFields = [
+    '原告信息', '被告信息', '法定代表人（如有）', '诉讼请求', '事实与理由', '证据清单', '管辖法院', '起诉日期'
+  ];
+
+  // R1 票面主断言（#208 8+1 闭环）：docs 正本 DEFAULT_TEMPLATES「民事起诉状」+
+  // 读回面 fields=[] → withInferredTemplateFields 必须重建全部 8 个正本字段（加 UI 主体项=8+1）。
+  const seedComplaint = DEFAULT_TEMPLATES.find((t) => t.name === '民事起诉状');
+  assert.ok(seedComplaint && typeof seedComplaint.body === 'string', 'docs DEFAULT_TEMPLATES must include 民事起诉状');
+  assert.deepEqual(extractPlaceholders(seedComplaint.body), expectedEightFields,
+    'docs 民事起诉状正本占位符必须对齐全部 8 项规范中文占位符（+1 主体项=8+1）');
+
   const docsBacked = withInferredTemplateFields({
     id: 'docs-complaint', name: '民事起诉状', category: 'litigation',
-    description: '', icon: '', content: docsComplaintBody, fields: [],
+    description: '', icon: '', content: seedComplaint.body, fields: [],
   });
-  assert.ok(docsBacked.fields.length === 5,
-    'docs 正本中文占位符必须全部推断为字段（修复前 0），got: ' + JSON.stringify(docsBacked.fields.map((f) => f.id)));
-  assert.deepEqual(docsBacked.fields.map((f) => f.id), ['当事人', '案由', '诉讼请求', '事实与理由', '具状人'],
-    '字段 id=首现序逐一对齐 docs 抽取面');
+  assert.equal(docsBacked.fields.length, 8,
+    'docs 正本中文占位符必须全部推断为 8 字段（+1 主体项=8+1），got: ' + JSON.stringify(docsBacked.fields.map((f) => f.id)));
+  assert.deepEqual(docsBacked.fields.map((f) => f.id), expectedEightFields,
+    '字段 id=首现序逐一对齐 docs 抽取面 8 项');
   for (const field of docsBacked.fields) {
     assert.ok(field.label === field.id && field.type === 'textarea',
       '中文占位符推断缺省面 label=词面/type=textarea，got: ' + JSON.stringify(field));
@@ -6602,12 +6631,14 @@ section('P11-W208', 'docs 正本模板字段面：中文占位符推断（民事
     'knownIds 不重复推断＋中文/带空格占位符照推');
   assert.equal(mixed.fields.find((f) => f.id === 'claims')?.label, '诉讼请求', '元数据字段原样保留');
 
-  // R4 内置 40 件常量面：民事起诉状元数据 8 字段照旧（推断只补缺、不删减）。
+  // R4 内置 40 件常量面：民事起诉状元数据 8 字段与 docs 正本 8 字段逐项对齐（+1 主体项=8+1）。
   const civilComplaint = builtInTemplates.find((t) => t.id === 'civil-complaint');
   const normalized = withInferredTemplateFields(civilComplaint);
-  assert.equal(normalized.fields.length, civilComplaint.fields.length, '内置元数据字段零删减');
+  assert.equal(normalized.fields.length, 8, '内置民事起诉状元数据保持 8 字段（+1 主体项=8+1）');
+  assert.deepEqual(normalized.fields.map((f) => f.label), expectedEightFields,
+    '内置民事起诉状 8 字段标签与 docs 正本 8 占位符逐项对齐');
 
-  console.log('P11-W208 docs 中文占位符字段推断 ALL PASS');
+  console.log('P11-W208 docs 中文占位符 8+1 字段推断 ALL PASS');
 });
 
 // ==== P11-W205：#205 工作区越界/读目录错误直出英文开发者串并整段暴露本机完整路径（2026-12-27 登记）====

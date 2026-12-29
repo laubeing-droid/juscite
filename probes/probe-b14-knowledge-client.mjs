@@ -706,6 +706,8 @@ let rt = null;
           }).catch(() => false);
           check('S9b-no-remount', '4.5s 观测窗内页体 DOM 节点恒等（行在场守卫=零周期重挂）', Boolean(stable.ok) && markLive,
             `markSet=${stable.ok} markLive=${markLive}`);
+          check('S-zero-pageerror', '冷启动至 slots done 及知识库全链零未捕获 pageerror（#215）', diag.pageErrors.length === 0,
+            diag.pageErrors.length === 0 ? 'pageErrors=0' : JSON.stringify(diag.pageErrors.slice(0, 6)));
         }
       }
 

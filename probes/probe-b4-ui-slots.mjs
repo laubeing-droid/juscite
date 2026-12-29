@@ -137,6 +137,7 @@ let rt = null;
       });
 
       let page = null;
+      const pageErrors = [];
       {
         const deadline = Date.now() + 90_000;
         while (Date.now() < deadline && !page) {
@@ -147,7 +148,10 @@ let rt = null;
               browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
               const pages = browser.contexts()[0]?.pages() ?? [];
               const cand = pages.find((p) => /index\.html|workbench/i.test(p.url())) ?? pages[0] ?? null;
-              if (cand && await cand.evaluate(() => typeof window.dsGui !== 'undefined').catch(() => false)) page = cand;
+              if (cand && await cand.evaluate(() => typeof window.dsGui !== 'undefined').catch(() => false)) {
+                page = cand;
+                page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 300)));
+              }
             }
           } catch { /* not up yet */ }
           if (!page) await sleep(500);
@@ -176,6 +180,8 @@ let rt = null;
           debug ? `applied=${JSON.stringify(debug.applied)} failed=${JSON.stringify(debug.failed)}` : 'debug face timeout');
         check('S1b-no-fail', 'boot 零具名失败', Array.isArray(debug?.failed) && debug.failed.length === 0,
           debug ? JSON.stringify(debug.failed) : 'no debug');
+        check('S0b-zero-pageerror', '冷启动至 slots done 零未捕获 pageerror（#215）', pageErrors.length === 0,
+          pageErrors.length === 0 ? 'pageErrors=0' : JSON.stringify(pageErrors.slice(0, 6)));
         check('S2-registry', '五族登记计数（header 2=动作+崩溃载荷 / toolview+sidebar+activity+approval 各 1）',
           Boolean(debug?.snapshot
             && debug.snapshot['conversation.session.header.actions'] === 2

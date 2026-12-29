@@ -49,15 +49,17 @@ async function requestJson<T>(path: string, method: string, errorFallback: strin
 }
 
 function mapThreadTurns(turns: CoreTurnJson[]): ChatBlock[] {
-  return mergeChatBlocks(turns.flatMap((turn) => {
-    const turnBlocks = (turn.items ?? []).flatMap((item) => {
+  const safeTurns = Array.isArray(turns) ? turns : []
+  return mergeChatBlocks(safeTurns.flatMap((turn) => {
+    const items = Array.isArray(turn?.items) ? turn.items : []
+    const turnBlocks = items.flatMap((item) => {
       const block = chatBlockFromItem({
         ...item, attachmentIds: turn.attachmentIds, activeSkillIds: turn.activeSkillIds,
         injectedMemoryIds: turn.injectedMemoryIds, skillInjectionBytes: turn.skillInjectionBytes
       })
       return block ? [block] : []
     })
-    if (turn.status === 'aborted' || (turn.status === 'failed' && turn.reason === 'guardrail-timeout')) {
+    if (turn?.status === 'aborted' || (turn?.status === 'failed' && turn?.reason === 'guardrail-timeout')) {
       turnBlocks.push({
         kind: 'system', id: `turn-interrupted-${turn.id}`, createdAt: turn.finishedAt,
         text: (turn.reason && ABORT_LABELS[turn.reason]) || '已中断，原因未知'
@@ -68,10 +70,12 @@ function mapThreadTurns(turns: CoreTurnJson[]): ChatBlock[] {
 }
 
 function mapBackgroundTurns(turns: CoreTurnJson[]): BackgroundTurn[] {
-  return turns.filter((turn) => turn.background).map((turn) => {
-    const active = turn.items?.filter((item) => item.kind === 'approval' && item.status === 'pending') ?? []
+  const safeTurns = Array.isArray(turns) ? turns : []
+  return safeTurns.filter((turn) => turn?.background).map((turn) => {
+    const items = Array.isArray(turn?.items) ? turn.items : []
+    const active = items.filter((item) => item.kind === 'approval' && item.status === 'pending')
     const expirations = active.flatMap((item) => item.expiresAt === undefined ? [] : [item.expiresAt])
-    const assistant = turn.items?.filter((item) => item.kind === 'assistant_text' && item.text?.trim()).at(-1)
+    const assistant = items.filter((item) => item.kind === 'assistant_text' && item.text?.trim()).at(-1)
     return {
       id: turn.id,
       status: turn.status === 'running' && active.length ? 'waiting' : turn.status,
@@ -124,8 +128,8 @@ export class JusciteRuntimeProvider implements AgentProvider {
       limit: options.limit ?? 50, sideParentId: options.sideParentId, search: options.search,
       include_archived: options.includeArchived, archived_only: options.archivedOnly
     })
-    const body = await requestJson<{ threads: CoreThreadSummaryJson[] }>(`/v1/threads${query}`, 'GET', 'failed to list threads', 'runtime returned an invalid thread list response')
-    return body.threads.map(threadFromCore)
+    const body = await requestJson<{ threads?: CoreThreadSummaryJson[] }>(`/v1/threads${query}`, 'GET', 'failed to list threads', 'runtime returned an invalid thread list response')
+    return (Array.isArray(body?.threads) ? body.threads : []).map(threadFromCore)
   }
 
   async createThread(input: { workspace?: string; title?: string; mode?: JusciteThreadMode; model?: string; sideParentId?: string }): Promise<NormalizedThread> {
@@ -145,9 +149,9 @@ export class JusciteRuntimeProvider implements AgentProvider {
     usage?: ThreadUsageSnapshot; goal?: NormalizedThread['goal']; todos?: NormalizedThread['todos']
   }> {
     const thread = await requestJson<CoreThreadJson>(jusciteThreadPath(threadId), 'GET', 'failed to load thread', 'runtime returned an invalid thread response')
-    const turns = Array.isArray(thread.turns) ? thread.turns : []
+    const turns = Array.isArray(thread?.turns) ? thread.turns : []
     const latestTurn = turns.at(-1)
-    const latestUserMessageId = turns.flatMap((t) => t.items ?? []).reverse().find((i) => i.kind === 'user_message')?.id
+    const latestUserMessageId = turns.flatMap((t) => (Array.isArray(t?.items) ? t.items : [])).reverse().find((i) => i?.kind === 'user_message')?.id
     return {
       blocks: mapThreadTurns(turns), latestSeq: thread.latestSeq ?? 0,
       threadStatus: thread.status ?? latestTurn?.status, latestTurnId: latestTurn?.id,

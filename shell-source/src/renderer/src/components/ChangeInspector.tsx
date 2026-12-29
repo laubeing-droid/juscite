@@ -32,8 +32,8 @@ export function ChangeInspector({ blocks, className, onCollapse }: { blocks: Cha
   const selectInspectorItem = useChatStore((s) => s.selectInspectorItem)
   const workspaceRoot = useChatStore((s) => s.workspaceRoot)
 
-  const fileChanges = useMemo<ToolBlock[]>(() => blocks.flatMap((b): ToolBlock[] => {
-    if (!(b.kind === 'tool' && b.toolKind === 'file_change')) return []
+  const fileChanges = useMemo<ToolBlock[]>(() => (Array.isArray(blocks) ? blocks : []).flatMap((b): ToolBlock[] => {
+    if (!(b?.kind === 'tool' && b.toolKind === 'file_change')) return []
     const detail = extractUnifiedDiffText(b.detail)
     return detail ? [{ ...b, detail, filePath: extractDiffFilePath(detail, b.filePath) }] : []
   }), [blocks])

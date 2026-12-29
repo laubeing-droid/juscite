@@ -189,7 +189,9 @@ function SideChatToggleButton(p: {
         </span>
       ) : null}
       {p.runningCount > 0 ? (
-        <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 animate-pulse rounded-full bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.18)]" />
+        <span role="status" aria-label={`${p.t('running')} (${p.runningCount})`} title={`${p.t('running')} (${p.runningCount})`} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 animate-pulse rounded-full bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.18)]">
+          <span className="sr-only">{p.t('running')}</span>
+        </span>
       ) : null}
     </button>
   )
@@ -215,7 +217,7 @@ export function WorkbenchTopBar(props: Props): ReactElement {
     <div
       data-liquid-surface="toolbar"
       data-liquid-reactive
-      className="chat-workbench-topbar ds-no-drag flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1"
+      className="chat-workbench-topbar ds-no-drag flex min-h-[32px] min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1"
     >
       <GuiUpdateButton guiUpdate={guiUpdate} />
       {onOpenSideChat ? (
@@ -246,7 +248,9 @@ export function WorkbenchTopBar(props: Props): ReactElement {
           </button>
         )
       })}
-      <SlotOutlet slot="conversation.session.header.actions" ownerProps={{}} />
+      <div className="inline-flex min-h-[32px] shrink-0 items-center gap-1" data-stable-slot-tray="header-actions">
+        <SlotOutlet slot="conversation.session.header.actions" ownerProps={{}} />
+      </div>
     </div>
   )
 }

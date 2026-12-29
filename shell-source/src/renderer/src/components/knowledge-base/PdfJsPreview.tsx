@@ -59,7 +59,7 @@ function PdfSelectablePage({ page, fileName, onAskAI, citation, rects }: {
         <div className="pointer-events-none absolute inset-0 z-[1]" aria-hidden="true">
           {citationRects.map((rect, i) => <span key={i} data-pdf-citation-highlight className="absolute rounded-sm bg-green-400/40 mix-blend-multiply" style={rect} />)}
           {rects?.map((r, i) => <div key={i} data-source-rect="" style={sourceOverlay(r, page.viewport)} />)}
-          {highlights.flatMap((h) => h.rects.map((rect, i) => <span key={`${h.id}_${i}`} className="pdfjs-persistent-highlight absolute rounded-[2px] mix-blend-multiply" style={rect} />))}
+          {(Array.isArray(highlights) ? highlights : []).flatMap((h) => (Array.isArray(h?.rects) ? h.rects : []).map((rect, i) => <span key={`${h.id}_${i}`} className="pdfjs-persistent-highlight absolute rounded-[2px] mix-blend-multiply" style={rect} />))}
         </div>
         <div ref={textLayerRef} className="textLayer pdfjs-text-layer" />
         {selection ? (

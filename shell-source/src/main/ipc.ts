@@ -14,7 +14,7 @@ import { registerRuntimePlumbingHandlers } from './ipc/runtime-plumbing.js';
 import { buildSettingsSnapshot, changesConnectionSecrets, readBalanceSnapshot, registerSettingsAndConfigHandlers } from './ipc/settings-balance.js';
 import { handleInlineCompletion, registerSkillsAndAuthoringHandlers } from './ipc/skills-authoring.js';
 import { NotImplementedError, requireString, type Handler, type IpcRegistrarDeps, type ProxyFn, type PutFn, type ShellContext } from './ipc/types.js';
-import { admitWorkspaceRoot as runAdmitWorkspaceRoot, handleLocalPathHint, registerWorkspaceFileHandlers } from './ipc/workspace-files.js';
+import { admitWorkspaceRoot as runAdmitWorkspaceRoot, handleLocalPathHint, registerWorkspaceFileHandlers, seedAdmittedRootsFromSettings } from './ipc/workspace-files.js';
 import { cancelMcpOauthLoopback, startMcpOauthLoopback, type McpLoopback } from './mcp-oauth-loopback.js';
 import { SECRET_MASK } from './settings.js';
 import { syncTrayState } from './tray-status.js';
@@ -281,6 +281,7 @@ export function isAllowedExternalUrl(url: string, serviceDomains: readonly strin
 }
 
 export function registerIpc(ctx: ShellContext): { restored: InvokeChannel[]; stubbed: InvokeChannel[] } {
+  seedAdmittedRootsFromSettings(ctx);
   const handlers = buildHandlers(ctx);
   const restored: InvokeChannel[] = [];
   const stubbed: InvokeChannel[] = [];

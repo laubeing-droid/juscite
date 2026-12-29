@@ -66,7 +66,7 @@ bootDataRootOrExit(dataRoot, logs);
 
 const settings = new SettingsStore(app.getPath('userData'), (message) => logs.append({ category: 'keychain', message }));
 const secrets = new SecretStore();
-const files = new WorkspaceFiles(() => settings.get().workspaceRoot, (payload) => broadcast('file:workspace-changed', payload));
+const files = new WorkspaceFiles(() => settings.get().workspaceRoot, (payload) => broadcast('file:workspace-changed', payload), { enforceAdmittedRoots: true });
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
 const fallbackController = new FallbackWindowController(appRoot, logs);
 const runtimeDataDir = resolveConfiguredDataDir(settings, dataRoot);
@@ -341,7 +341,7 @@ async function bootstrap(): Promise<void> {
     logs.append({ category: 'boot', message: `renderer load started (decoupled from runtime readiness; elapsed=${Date.now() - moduleLoadedAt}ms)` });
   }
   if (settings.runtime().autoStart) {
-    schedulePostBootRuntimeChecks({ runtime, runtimeBoot, templates, importMarker: join(userData, 'template-import-122.json'), importTemplatesOnce, logs });
+    schedulePostBootRuntimeChecks({ runtime, runtimeBoot, templates, files, importMarker: join(userData, 'template-import-122.json'), importTemplatesOnce, logs });
   }
   if (restored.length === 0) logs.append({ category: 'boot', message: 'WARN: no IPC handler restored - bridge would be empty' });
   if (Notification.isSupported()) logs.append({ category: 'boot', message: 'notifications available' });

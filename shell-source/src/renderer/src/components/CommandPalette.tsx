@@ -32,7 +32,7 @@ export function buildCommandPaletteItems(): CommandPaletteItem[] {
     { id: 'plugins', label: '外部工具与技能', description: '管理本地技能与已挂载扩展', keywords: ['plugin', 'skill', '插件', '技能'], run: () => s.openPlugins('chat') },
     { id: 'settings-model', label: '模型网关设置', description: '配置模型服务商、密钥与外部数据源', keywords: ['model', 'gateway', 'mcp', '模型', '网关', '密钥'], run: () => s.openSettings('mcp') },
     { id: 'settings-general', label: '打开设置', description: '调整外观、离线隐私保护与通用选项', keywords: ['settings', 'appearance', '设置', '外观'], shortcut: 'Ctrl+,', run: () => s.openSettings('general') },
-    { id: 'settings-shortcuts', label: '快捷键设置', description: '查看或自定义键盘快捷键', keywords: ['shortcut', 'keyboard', '快捷键', '键盘'], run: () => s.openSettings('shortcuts') }
+    { id: 'settings-shortcuts', label: '快捷键设置', description: '查看或自定义键盘快捷键', keywords: ['shortcut', 'keyboard', 'help', '快捷键', '键盘', '帮助'], shortcut: 'Ctrl+/', run: () => s.openSettings('shortcuts') }
   ]
 }
 
@@ -67,8 +67,8 @@ function CommandPaletteList({ items, activeIndex, onSelect, onHover }: {
             className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${index === activeIndex ? 'bg-ds-subtle text-ds-ink' : 'text-ds-ink hover:bg-ds-hover'}`}
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13.5px] font-medium">{item.label}</span>
-              <span className="mt-0.5 block truncate text-[12px] text-ds-muted">{item.description}</span>
+              <span className="block truncate text-[13.5px] font-medium" title={item.label}>{item.label}</span>
+              <span className="mt-0.5 block truncate text-[12px] text-ds-muted" title={item.description}>{item.description}</span>
             </span>
             {item.shortcut ? <kbd className="shrink-0 rounded-md border border-ds-border bg-ds-card px-1.5 py-0.5 font-mono text-[11px] text-ds-muted">{item.shortcut}</kbd> : null}
           </button>
@@ -97,6 +97,10 @@ function useCommandPaletteState(initialOpen: boolean, inputRef: RefObject<HTMLIn
         event.preventDefault()
         if (open) setOpen(false)
         else openPalette()
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === '/') {
+        if (hasOtherOpenModal()) return
+        event.preventDefault()
+        useChatStore.getState().openSettings('shortcuts')
       }
     }
     window.addEventListener('keydown', onKeyDown, true)

@@ -281,9 +281,10 @@ function FcToolbarStart({
 }: any): ReactElement {
   const { setVoiceActivity } = voice
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden">
+    <div className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden">
       <button
         ref={menuBtnRef} type="button" disabled={!derived.canOpenComposerMenu} aria-label={t('composerMenuTitle')} title={t('composerMenuTitle')}
+        aria-haspopup="menu" aria-expanded={composerMenuOpen}
         onClick={() => { if (!derived.canOpenComposerMenu) return; setGoalPanelOpen(false); setComposerMenuOpen((o: boolean) => !o); draft.focusComposer() }}
         className={`ds-no-drag flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ds-muted transition hover:bg-ds-hover hover:text-ds-ink disabled:cursor-not-allowed disabled:opacity-45 ${composerMenuOpen ? 'bg-ds-hover text-ds-ink' : ''}`}
       >
@@ -291,14 +292,16 @@ function FcToolbarStart({
       </button>
       {props.mode === 'plan' ? <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-ds-hover px-2.5 text-[13px] font-medium text-ds-muted" title={t('slashCommandPlanTitle')}><ListTodo className="h-3.5 w-3.5" strokeWidth={1.9} /><span>{t('slashCommandPlanTitle')}</span></span> : null}
       {store.activeThreadGoal?.status === 'active' ? <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-ds-hover px-2.5 text-[13px] font-medium text-ds-muted" title={t('slashCommandGoalTitle')}><Target className="h-3.5 w-3.5" strokeWidth={1.9} /><span>{t('slashCommandGoalTitle')}</span></span> : null}
-      <SlotOutlet slot="conversation.input.activity" ownerProps={{
-        mode: props.mode, threadId: store.activeThreadId ?? '', locked: props.busy, composerModel: props.composerModel,
-        providerId: props.composerProviderId, input: props.input, getText: () => draft.textareaRef.current?.value ?? '',
-        replaceIfUnchanged: voice.replaceIfUnchanged, draftBridge: props.draftBridge, draftKey: props.draftKey,
-        restoreDraftResources: props.restoreDraftResources, resourceIds: attachments.map((item: { id: string }) => item.id),
-        inputActions: { captureInsertion: voice.captureVoiceInsertion, insertText: voice.insertVoiceText },
-        onActiveChange: setVoiceActivity
-      }} />
+      <div className="inline-flex min-h-[32px] shrink-0 items-center gap-1" data-stable-slot-tray="composer-activity">
+        <SlotOutlet slot="conversation.input.activity" ownerProps={{
+          mode: props.mode, threadId: store.activeThreadId ?? '', locked: props.busy, composerModel: props.composerModel,
+          providerId: props.composerProviderId, input: props.input, getText: () => draft.textareaRef.current?.value ?? '',
+          replaceIfUnchanged: voice.replaceIfUnchanged, draftBridge: props.draftBridge, draftKey: props.draftKey,
+          restoreDraftResources: props.restoreDraftResources, resourceIds: attachments.map((item: { id: string }) => item.id),
+          inputActions: { captureInsertion: voice.captureVoiceInsertion, insertText: voice.insertVoiceText },
+          onActiveChange: setVoiceActivity
+        }} />
+      </div>
     </div>
   )
 }
