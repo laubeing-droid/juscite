@@ -7,6 +7,7 @@
 // @cat: 守卫
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -179,9 +180,13 @@ try {
     await button('查看来源', tasksPage.locator('[data-task-id="' + task.id + '"]')).click(); await page.getByRole('heading', { name: caseA.title, exact: true }).waitFor()
     await page.getByRole('tab', { name: '证据材料', exact: true }).click()
     const materialFile = join(root, '合成候选材料.txt'); writeFileSync(materialFile, '合成候选案件材料，仅用于隔离验收。')
-    await label('证据原件路径').fill(materialFile); await button('登记原件').click(); await page.getByText(/合成候选材料.txt.*完整性已记录/).waitFor()
+    await label('证据原件路径').fill(materialFile); await button('登记原件').click()
+    const evidenceRow = page.locator('[data-case-evidence-id]').filter({ hasText: /合成候选材料\.txt.*完整性已记录/ })
+    await evidenceRow.waitFor()
     const material = (await api('/evidence?caseId=' + caseA.id)).evidence.find(row => row.name === '合成候选材料.txt')
     verify('case-material', 'normal form registers an actual case-owned original with integrity metadata', !!material?.id && material.caseId === caseA.id && typeof material.sha256 === 'string' && material.sha256.length === 64)
+    assert.equal(await evidenceRow.getAttribute('data-case-evidence-id'), material.id)
+    assert.equal(material.sha256, createHash('sha256').update(readFileSync(materialFile)).digest('hex'))
     await page.getByRole('tab', { name: '办案笔记', exact: true }).click(); await label('新增办案笔记').fill('合成候选案件独有笔记')
     await button('保存笔记').click(); await page.getByText('合成候选案件独有笔记', { exact: true }).waitFor()
     verify('case-note', 'normal case note is durably associated with this case', (await api('/workbench/case?id=' + caseA.id)).notes.some(row => row.body === '合成候选案件独有笔记'))
