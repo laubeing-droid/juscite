@@ -34,47 +34,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Manual forensic export only. Never writes release files or pushes to the source branch.
-  historical-audit:
+  receipt-audit:
     if: github.event_name == 'workflow_dispatch' && inputs.tier == 'audit'
-    runs-on: ubuntu-latest
     permissions:
       actions: read
-      contents: write
+      contents: read
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             tools
-            plugins/dsh-engine
-            runtime/dsh-shims
+            .github/scripts
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 52535576924
-          artifact-ids: 18155960186
-          merge-multiple: true
-          path: ${{ runner.temp }}/historical
-      - name: Preserve the original failure table on an evidence-only branch
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo '16de1967a78fac3290bf14b01369264ae5caa0c57f95ac11f513f33dac3c649f  tools/integrity-hashes.txt' | sha256sum -c -
-          export OBSERVED=$(find "$RUNNER_TEMP/historical" -name integrity-hashes.regenerated.txt -type f)
-          test -f "$OBSERVED"
-          python3 - <<'PY'
-          import os
-          from tools.delivery_audit import audit
-          totals = audit("tools/integrity-hashes.txt", os.environ["OBSERVED"], "windows-52535576924.tsv")
-          print(totals)
-          if totals != dict(baseline=10626, actual=10562, hashed=6921, missing=3705, mismatched=2586, unexpected=3641):
-              raise SystemExit("Evidence does not reproduce the original Windows failure")
-          PY
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add --sparse -- windows-52535576924.tsv
-          git commit -m 'audit: preserve per-path Windows 52535576924 failures, not a release manifest'
-          git push origin "HEAD:refs/heads/audit/windows-52535576924-$GITHUB_RUN_ID"
+          name: win-gates-package-logs-52535576924
+          path: ${{ runner.temp }}/receipts/oldlogs
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52535576924
+          name: win-gates-probes-logs-52535576924
+          path: ${{ runner.temp }}/receipts/oldprobes
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52553431902
+          name: reference
+          path: ${{ runner.temp }}/receipts/a
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52555781629
+          name: reference
+          path: ${{ runner.temp }}/receipts/b
+
+      - run: python3 .github/scripts/inspect-receipts.py "${{ runner.temp }}/receipts"
 
   probes:
     name: Windows probes and UI
