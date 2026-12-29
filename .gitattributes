@@ -3,6 +3,8 @@
 packaging/assets-src/** -text
 packaging/vendor-licenses/** -text
 packaging/hashes/*.sha256 -text
+# 法规子集原件的锁定字节使用 CRLF。所有检出环境保留同一份署名文件。
+packaging/laws-subset/LCCC-LICENSE text eol=crlf
 # tools/verify.ps1 对 dsh-engine 与 dsh-shims 全树做 SHA-256 核验；禁 EOL 归一化避免 Windows 干净 clone 把 LF 翻成 CRLF 致 3200+ 误漂移
 plugins/dsh-engine/** -text
 runtime/dsh-shims/** -text

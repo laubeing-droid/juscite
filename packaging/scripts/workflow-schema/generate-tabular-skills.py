@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # 来源仓库与版本：mike-workflows @ 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1（MIT，全文见本目录 LICENSE.txt）
 # 原文件路径：workflow-schema/generate-tabular-skills.py
-# 改了什么（P12-W02/A0646，只动三处加一个过滤，其余逐字保留）：
+# 改了什么（P12-W02/A0646）：
 #   (a) ROOT 从母本仓根改为本脚本 parents[2]/'assets-src'/'skills'，rglob 递归
 #       扫描全部子目录（含 packs/*/成员目录）；只处理 frontmatter 带
 #       table-columns 的 SKILL.md，其余文件不触碰；
@@ -10,6 +10,7 @@
 #       替换文本里的 \ 反斜线转义）；canonical 块提取正则、## Instructions
 #       边界正则（替换到下一二级标题）、无 Instructions 的具名 SystemExit
 #       均按母本原样保留；校验先于写入（坏件不产生任何部分写入）。
+#   (d) 仅更新正文有变化的文件，保留资产原有换行。
 
 import re
 from pathlib import Path
@@ -39,6 +40,10 @@ for file, text in candidates:
         raise SystemExit(f"Instructions section not found: {file}")
 
 for file, text in candidates:
-    file.write_text(pattern.sub(lambda m: canonical, text, count=1), encoding="utf-8")
+    updated = pattern.sub(lambda m: canonical, text, count=1)
+    if updated != text:
+        newline = "\r\n" if b"\r\n" in file.read_bytes() else "\n"
+        with file.open("w", encoding="utf-8", newline=newline) as stream:
+            stream.write(updated)
 
 print(f"Generated canonical instructions for {len(candidates)} tabular skills.")

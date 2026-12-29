@@ -170,13 +170,19 @@ function loadAssetsSha() {
 
 function verify({ repair }) {
   const entries = loadAssetsSha();
+  // A warm app-dir can still contain the old, valid copy. Check the build
+  // inputs before writing any files, including when there is nothing to repair.
+  const drift = [];
+  for (const [repoRel, want] of entries) {
+    const src = p(repoRel);
+    if (!existsSync(src) || sha256File(src) !== want) drift.push(repoRel);
+  }
+  if (drift.length) die(`资产正本与清单不符，须核查来源（${drift.length} 件）：${drift.join(', ')}`);
 
   const collect = () => {
     const missing = [], mismatched = [];
     for (const [repoRel, want] of entries) {
-      const src = p(repoRel);
       const face = appDirFaceOf(repoRel);
-      if (!existsSync(src)) die(`正本缺失（基线与正本树失同步，重跑 gen）：${repoRel}`);
       if (!existsSync(face)) { missing.push(repoRel); continue; }
       if (sha256File(face) !== want) mismatched.push(repoRel);
     }
