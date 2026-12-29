@@ -93,8 +93,15 @@ function applyColumnMigrations(db) {
 
 export function initCasesRegistrySchema(db) {
   db.exec('PRAGMA journal_mode = WAL')
-  db.exec('PRAGMA busy_timeout = 4000')
+  db.exec('PRAGMA synchronous = NORMAL')
+  db.exec('PRAGMA busy_timeout = 5000')
   createCoreTables(db)
   createAuxiliaryTables(db)
   applyColumnMigrations(db)
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_cases_deleted_lifecycle_updated ON cases(deleted_at, lifecycle, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_case_stage_events_case_status ON case_stage_events(case_id, status);
+    CREATE INDEX IF NOT EXISTS idx_case_stage_events_status ON case_stage_events(status, case_id);
+    CREATE INDEX IF NOT EXISTS idx_case_parties_case ON case_parties(case_id);
+  `)
 }

@@ -76,6 +76,7 @@ async function sendBufferedPluginResponse(res: ServerResponse, response: Respons
       if (headers[key] === undefined) headers[key] = value;
     }
   }
+  headers['content-length'] = String(payload.length);
   res.writeHead(response.status, headers);
   res.end(payload);
 }

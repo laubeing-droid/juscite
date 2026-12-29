@@ -36,7 +36,7 @@ export class CasesRegistryStore {
       )
       .run(id, input.title, input.caseNo ?? null, input.party ?? null, input.owner ?? null, input.stage ?? 'intake', now, now)
     this.access?.created(id)
-    this.ensureCaseDir(id)
+    if (input.deferDir !== true) this.ensureCaseDir(id)
     // P07-W01：notes 主档挂载后随建案生成案件笔记本（nb_<caseId>，kind='case'）
     if (this.notesStore?.onCaseCreated) this.notesStore.onCaseCreated(id, input.title)
     return this.get(id)

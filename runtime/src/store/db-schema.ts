@@ -83,6 +83,8 @@ export const THREAD_PROJECTION_SQL = `SELECT t.*,m.marked,m.forced_unread,m.seen
 
 export function initStoreSchema(db: Database.Database): void {
   db.pragma('journal_mode = WAL');
+  db.pragma('synchronous = NORMAL');
+  db.pragma('busy_timeout = 5000');
   db.exec('BEGIN IMMEDIATE');
   const old = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
   if (old.length) {

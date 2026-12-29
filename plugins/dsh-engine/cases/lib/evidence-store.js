@@ -48,6 +48,8 @@ export function rowToEvidence(r) {
 
 function initEvidenceSchema(db) {
   db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA synchronous = NORMAL')
+  db.exec('PRAGMA busy_timeout = 5000')
   db.exec(`
     CREATE TABLE IF NOT EXISTS evidence (
       id TEXT PRIMARY KEY, case_id TEXT NOT NULL, name TEXT NOT NULL, file_name TEXT NOT NULL,

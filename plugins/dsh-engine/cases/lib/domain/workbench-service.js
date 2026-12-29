@@ -126,9 +126,7 @@ function relocateCaseWorkspace(ctx, input = {}) {
   })
 }
 
-function resolveCourtAndContext(ctx, input, current) {
-  const courtCols = new Set(ctx.db.prepare('PRAGMA table_info(cases)').all().map((col) => col.name))
-  const hasCourtMasterCols = courtCols.has('court_id') && courtCols.has('court_name_snapshot') && courtCols.has('court_legacy_text')
+function resolveCourtAndContext(ctx, input, current, hasCourtMasterCols) {
   const courtIdVal = typeof input.court_id === 'string' ? input.court_id.trim() : (current?.court_id ?? '')
   let courtSnapshotVal = typeof input.court_name_snapshot === 'string' ? input.court_name_snapshot.trim() : (current?.court_name_snapshot ?? '')
   if (courtIdVal && !courtSnapshotVal) {
@@ -188,6 +186,8 @@ function saveCaseRecord(ctx, input) {
       throw invalid(`指定法院主数据不存在：${input.court_id.trim()}`)
     }
   }
+  const courtCols = new Set(ctx.db.prepare('PRAGMA table_info(cases)').all().map((col) => col.name))
+  const hasCourtMasterCols = courtCols.has('court_id') && courtCols.has('court_name_snapshot') && courtCols.has('court_legacy_text')
   const isNew = !input.id
   const write = () => {
     const current = isNew ? undefined : ctx.cases.get(input.id)
@@ -199,9 +199,9 @@ function saveCaseRecord(ctx, input) {
     }
     const sameIntake = current?.case_status === 'active' && current.party === input.party.trim() && current.opponent === (input.opponent || '')
     const check = sameIntake ? null : checkIntakeGate(ctx, input)
-    const row = isNew ? ctx.cases.create({ title: input.title.trim(), party: input.party.trim(), caseNo: input.caseNo || null, owner: input.owner || null }) : current
+    const row = isNew ? ctx.cases.create({ title: input.title.trim(), party: input.party.trim(), caseNo: input.caseNo || null, owner: input.owner || null, deferDir: true }) : current
     if (!row) throw missing('案件不存在')
-    const meta = resolveCourtAndContext(ctx, input, current)
+    const meta = resolveCourtAndContext(ctx, input, current, hasCourtMasterCols)
     const colKeys = Object.keys(CASE_COLUMNS)
     const colValues = colKeys.map((k) => {
       if (k === 'context_json') return meta.nextContextJson
@@ -216,9 +216,11 @@ function saveCaseRecord(ctx, input) {
         ...(meta.hasCourtMasterCols ? [meta.courtIdVal, meta.courtSnapshotVal, meta.courtLegacyVal] : []),
         Date.now(), isNew ? 0 : 1, row.id)
     upsertCaseStagesAndParties(ctx, row, isNew, current, input, check)
-    return getCaseDetail(ctx, row.id)
+    return row.id
   }
-  return isNew ? withImmediateTx(ctx.db, write) : ctx.cases.mutateCase(input.id, input.expectedRevision, write)
+  const savedId = isNew ? withImmediateTx(ctx.db, write) : ctx.cases.mutateCase(input.id, input.expectedRevision, write)
+  if (isNew) ctx.cases.ensureCaseDir?.(savedId)
+  return getCaseDetail(ctx, savedId)
 }
 
 // P08-W06（A0536）：缺失日程复查检测——per-case 完整性只读读面。

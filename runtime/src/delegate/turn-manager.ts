@@ -16,6 +16,7 @@ import type { QuotedRef } from '../shared/quoted-ref.js';
 import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 import { structuredRequest, type StructuredRequest } from './structured-output.js';
 import { assertExistingTurnMatches, buildQueuedTurnParams, parseTurnGuiPlan, validateStartTurnInputs } from './turn-validation.js';
+import { armTurnGuardrails, EVENT_CAP, formatGuardrailMessage, type GuardKind, type LastToolCtx } from './turn-guardrails.js';
 import { isoNow, sha256Hex } from '../shared/runtime-utils.js';
 
 export interface StartTurnParams extends StructuredRequest {
@@ -33,17 +34,12 @@ export type InterruptReason = 'user-stop' | 'disposed' | 'guardrail-timeout' | '
 export type TurnControlMode = 'steer' | 'follow_up' | 'clear_queue';
 export interface StartTurnOptions { queue?: boolean; clientRequestId?: string; inlineAttachments?: unknown[]; publicModelSelection?: string | null }
 
-const SILENCE_MS = Number(process.env.JUSCITE_TURN_SILENCE_MS) || 150_000;
-const HARD_CAP_MS = Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000;
-const EVENT_CAP = 10_000;
-
-type GuardKind = 'silence' | 'hardcap' | 'eventstorm';
-type LastToolCtx = { toolName: string; callId: string; itemId?: string };
-
 export class TurnManager {
   private aborts = new Map<string, AbortController>();
-  private readonly activeRuns = new Set<string>();
+  private readonly activeByThread = new Map<string, Set<string>>();
   private readonly dispatching = new Set<string>();
+  private readonly recheckThreads = new Set<string>();
+  private dispatchScheduled = false;
   private readonly steerDigests = new Map<string, string>();
   private readonly queuedCookies = new Map<string, RequestCredentials>();
   private identityVerifier?: (creds: RequestCredentials) => Promise<{ ok: true; principalId?: string } | { ok: false; error: string }>;
@@ -60,9 +56,18 @@ export class TurnManager {
   ) {}
 
   signalOfRun(turnId: string | undefined): AbortSignal | undefined { return turnId ? this.aborts.get(turnId)?.signal : undefined; }
-
+  private markRunActive(threadId: string, turnId: string): void {
+    const set = this.activeByThread.get(threadId) ?? new Set<string>();
+    set.add(turnId); this.activeByThread.set(threadId, set);
+  }
+  private markRunInactive(threadId: string, turnId: string): void {
+    const set = this.activeByThread.get(threadId);
+    if (!set) return;
+    set.delete(turnId); if (set.size === 0) this.activeByThread.delete(threadId);
+  }
+  private hasActiveRun(threadId: string): boolean { return (this.activeByThread.get(threadId)?.size ?? 0) > 0; }
   hasActiveOrQueuedTurns(): boolean {
-    if (this.activeRuns.size > 0 || this.aborts.size > 0 || this.queuedCookies.size > 0) return true;
+    if (this.activeByThread.size > 0 || this.aborts.size > 0 || this.queuedCookies.size > 0) return true;
     if (this.store.listRunningTurns().length > 0) return true;
     return this.store.listThreads(100_000, undefined, true).some((t) => this.store.pendingTurnsOfThread(t.id).length > 0);
   }
@@ -105,11 +110,11 @@ export class TurnManager {
       this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: turn.id });
       const ac = new AbortController();
       this.aborts.set(turn.id, ac);
-      void this.runTurn(turn, params, ac, quoted).finally(() => this.aborts.delete(turn.id));
+      void this.runTurn(turn, params, ac, quoted);
       return { threadId, turnId: turn.id, userMessageItemId: userItem.id };
     } catch (err: any) {
       this.finishTurn(turn.id, 'failed', err?.message ?? String(err));
-      this.dispatchNextQueued();
+      this.scheduleDispatch();
       throw err;
     }
   }
@@ -123,8 +128,14 @@ export class TurnManager {
     if (!creds.identityRequired && !this.store.runningTurnOfThread(threadId)) {
       for (const queued of this.store.pendingTurnsOfThread(threadId)) if (!this.queuedCookies.has(queued.id)) this.queuedCookies.set(queued.id, creds);
     }
-    queueMicrotask(() => this.dispatchNextQueued());
+    this.scheduleDispatch();
     return { threadId, turnId, userMessageItemId, queued: true };
+  }
+
+  private scheduleDispatch(): void {
+    if (this.dispatchScheduled) return;
+    this.dispatchScheduled = true;
+    queueMicrotask(() => { this.dispatchScheduled = false; this.dispatchNextQueued(); });
   }
 
   existingTurnResponse(turn: TurnRecord, params: StartTurnParams, options: StartTurnOptions): StartTurnResponse {
@@ -132,92 +143,71 @@ export class TurnManager {
       (TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null; thinkingLevel?: TurnThinkingLevel }) | undefined;
     if (!item) throw new RuntimeApiError('turn_request_incomplete', 'existing request has no saved user message', 409);
     assertExistingTurnMatches(turn, item, params, options);
+    if (turn.status === 'queued') this.scheduleDispatch();
     return { threadId: turn.thread_id, turnId: turn.id, userMessageItemId: item.id, ...(turn.status === 'queued' ? { queued: true } : {}), duplicate: true };
   }
 
-  private dispatchNextQueued(): void {
-    for (const turnId of this.queuedCookies.keys()) {
+  private collectQueuedThreads(): Map<string, RequestCredentials | undefined> {
+    const threads = new Map<string, RequestCredentials | undefined>();
+    for (const [turnId, creds] of [...this.queuedCookies.entries()]) {
       const next = this.store.getTurn(turnId);
       if (!next || next.status !== 'queued') { this.queuedCookies.delete(turnId); continue; }
-      const threadId = next.thread_id;
-      if (this.dispatching.has(threadId) || [...this.activeRuns].some((id) => this.store.getTurn(id)?.thread_id === threadId)) continue;
-      if (this.store.pendingTurnsOfThread(threadId)[0]?.id !== next.id) continue;
-      this.dispatching.add(threadId);
-      try { this.launchClaimedTurn(next, threadId); } finally { this.dispatching.delete(threadId); }
+      if (!threads.has(next.thread_id) || (!threads.get(next.thread_id) && !creds.identityRequired)) threads.set(next.thread_id, creds.identityRequired ? undefined : creds);
     }
+    return threads;
   }
 
-  private launchClaimedTurn(next: TurnRecord, threadId: string): void {
-    const queuedThread = this.store.getThread(threadId);
-    if (!queuedThread) return this.finishTurn(next.id, 'aborted', 'thread deleted while turn was queued');
-    if (queuedThread.scope === 'document') return this.finishTurn(next.id, 'aborted', 'document_turn_no_queue');
-    if (!this.store.claimQueuedTurn(next.id)) return;
-    const userItem = this.store.listItemsOfTurn(next.id).find((i) => i.kind === 'user_message');
-    if (!userItem) return this.finishTurn(next.id, 'failed', 'queued turn lost its user message');
-    let structured: StructuredRequest = {};
-    if (next.structured_request != null) {
-      try { structured = structuredRequest(JSON.parse(next.structured_request)); if (!structured.responseSchema) throw new Error(); }
-      catch { return this.finishTurn(next.id, 'failed', 'invalid_response_schema'); }
-    }
-    const creds = this.queuedCookies.get(next.id);
-    this.queuedCookies.delete(next.id);
-    if (!creds || (creds.identityRequired && (!creds.cookie || !creds.principalId))) {
-      return this.finishTurn(next.id, 'failed', 'principal_authorization_missing: 身份模式下排队回合缺少原发起授权');
-    }
-    this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: next.id });
-    const params = buildQueuedTurnParams(next, userItem, structured);
-    const ac = new AbortController();
-    this.aborts.set(next.id, ac);
-    void requestCredentials.run(creds, () => this.runTurn(next, params, ac, userItem.quoted)).finally(() => this.aborts.delete(next.id));
-  }
-
-  private armGuardrails(turn: TurnRecord, params: StartTurnParams, ac: AbortController) {
-    let eventCount = 0, lastActivity = Date.now(), waitingForApproval = false;
-    let lastToolCtx: LastToolCtx | undefined, guard: GuardKind | undefined;
-    let guardErr: (Error & { guardrail: GuardKind }) | undefined;
-    let rejectGuard: ((err: Error) => void) | undefined;
-    const guardFailure = new Promise<never>((_, reject) => { rejectGuard = reject; });
-    guardFailure.catch(() => {});
-    const trip = (reason: GuardKind) => {
-      if (guard) return;
-      guard = reason;
-      guardErr = Object.assign(new Error(`turn guardrail: ${reason}`), { guardrail: reason });
-      ac.abort(Object.assign(new DOMException(`turn guardrail: ${reason}`, 'AbortError'), { reason: reason === 'eventstorm' ? 'eventstorm' : 'guardrail-timeout' }));
-      void this.delegate.abort(turn);
-      rejectGuard?.(guardErr);
-    };
-    const emit = (kind: any, fields: Record<string, unknown>, itemId?: string) => {
-      if (ac.signal.aborted) {
-        if (kind === 'usage' && fields.accountCancelledModelStep === true) {
-          const { accountCancelledModelStep: _i, ...acc } = fields;
-          return this.bus.emit(turn.thread_id, kind, acc, { turnId: turn.id });
+  private dispatchNextQueued(): void {
+    for (let pass = 0; pass <= this.queuedCookies.size + 1; pass += 1) {
+      const threads = this.collectQueuedThreads();
+      if (threads.size === 0) return;
+      let progressed = false;
+      for (const [threadId, fallbackCreds] of threads) {
+        if (this.dispatching.has(threadId)) { this.recheckThreads.add(threadId); continue; }
+        if (this.hasActiveRun(threadId) || this.store.runningTurnOfThread(threadId)) continue;
+        const head = this.store.pendingTurnsOfThread(threadId)[0];
+        if (!head) continue;
+        if (!this.queuedCookies.has(head.id)) {
+          if (fallbackCreds && !fallbackCreds.identityRequired) this.queuedCookies.set(head.id, fallbackCreds);
+          else continue;
         }
-        return;
+        this.dispatching.add(threadId);
+        try { if (this.launchClaimedTurn(head, threadId)) progressed = true; }
+        finally { this.dispatching.delete(threadId); if (this.recheckThreads.delete(threadId)) progressed = true; }
       }
-      eventCount += 1; lastActivity = Date.now();
-      const c = fields as { toolName?: unknown; callId?: unknown; item?: { toolName?: unknown; callId?: unknown; id?: string } };
-      const tn = c.toolName ?? c.item?.toolName, ci = c.callId ?? c.item?.callId;
-      if (typeof tn === 'string' && tn && typeof ci === 'string' && ci) lastToolCtx = { toolName: tn, callId: ci, itemId: itemId ?? c.item?.id };
-      if (eventCount > EVENT_CAP) trip('eventstorm');
-      if (kind === 'item_updated') { const item = (fields as { item?: TurnItem }).item; if (item?.id) this.store.updateItem(item.id, item); }
-      return this.bus.emit(turn.thread_id, kind, fields, { turnId: turn.id, itemId });
-    };
-    const watchdog = setInterval(() => {
-      if (waitingForApproval || this.userInputGate?.pendingOfTurn(turn.id) || this.delegation?.pendingOfTurn(turn.id)) return;
-      if (Date.now() - lastActivity > SILENCE_MS) trip('silence');
-    }, Math.min(5_000, Math.max(50, Math.round(SILENCE_MS / 10))));
-    let budgetRemaining = HARD_CAP_MS, budgetStarted = Date.now();
-    let hardcap = setTimeout(() => trip('hardcap'), budgetRemaining);
-    const stopApproval = params.background && this.approvalGate?.watchTurnWait(turn.id, (pending) => {
-      waitingForApproval = pending;
-      const now = Date.now();
-      if (pending) { clearTimeout(hardcap); budgetRemaining -= now - budgetStarted; if (budgetRemaining <= 0) trip('hardcap'); }
-      else { lastActivity = now; budgetStarted = now; hardcap = setTimeout(() => trip('hardcap'), Math.max(0, budgetRemaining)); }
-    });
-    return {
-      emit, guardFailure, getGuard: () => guard, getGuardErr: () => guardErr, getLastTool: () => lastToolCtx,
-      dispose: () => { clearInterval(watchdog); if (stopApproval) stopApproval(); clearTimeout(hardcap); },
-    };
+      if (!progressed) return;
+    }
+  }
+
+  private launchClaimedTurn(next: TurnRecord, threadId: string): boolean {
+    const queuedThread = this.store.getThread(threadId);
+    if (!queuedThread) { this.finishTurn(next.id, 'aborted', 'thread deleted while turn was queued'); return true; }
+    if (queuedThread.scope === 'document') { this.finishTurn(next.id, 'aborted', 'document_turn_no_queue'); return true; }
+    if (!this.store.claimQueuedTurn(next.id)) return false;
+    try {
+      const userItem = this.store.listItemsOfTurn(next.id).find((i) => i.kind === 'user_message');
+      if (!userItem) { this.finishTurn(next.id, 'failed', 'queued turn lost its user message'); return true; }
+      let structured: StructuredRequest = {};
+      if (next.structured_request != null) {
+        try { structured = structuredRequest(JSON.parse(next.structured_request)); if (!structured.responseSchema) throw new Error(); }
+        catch { this.finishTurn(next.id, 'failed', 'invalid_response_schema'); return true; }
+      }
+      const creds = this.queuedCookies.get(next.id);
+      this.queuedCookies.delete(next.id);
+      if (!creds || (creds.identityRequired && (!creds.cookie || !creds.principalId))) {
+        this.finishTurn(next.id, 'failed', 'principal_authorization_missing: 身份模式下排队回合缺少原发起授权');
+        return true;
+      }
+      this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: next.id });
+      const params = buildQueuedTurnParams(next, userItem, structured);
+      const ac = new AbortController();
+      this.aborts.set(next.id, ac);
+      void requestCredentials.run(creds, () => this.runTurn(next, params, ac, userItem.quoted));
+      return true;
+    } catch (err: any) {
+      this.finishTurn(next.id, 'failed', err?.message ?? String(err));
+      return true;
+    }
   }
 
   private async resolveAttachmentsBounded(turn: TurnRecord, params: StartTurnParams, signal: AbortSignal, guardFailure: Promise<never>, getGuard: () => GuardKind | undefined) {
@@ -248,17 +238,19 @@ export class TurnManager {
     }
   }
 
-  private handleRunTurnError(turn: TurnRecord, err: any, signal: AbortSignal, lastToolCtx: LastToolCtx | undefined, emit: DelegateTurnInput['emit']): void {
+  private handleRunTurnError(
+    turn: TurnRecord, err: any, signal: AbortSignal, lastToolCtx: LastToolCtx | undefined,
+    emit: DelegateTurnInput['emit'], silenceMs: number, hardCapMs: number,
+  ): void {
     if (err?.guardrail) {
-      const capLabel = HARD_CAP_MS >= 60_000 ? `${Math.round(HARD_CAP_MS / 60_000)}min` : `${HARD_CAP_MS}ms`;
-      const message = err.guardrail === 'silence' ? `event stream silent for over ${Math.round(SILENCE_MS / 1000)}s - turn finalized by guardrail`
-        : err.guardrail === 'hardcap' ? `turn exceeded its ${capLabel} hard cap (JUSCITE_TURN_HARD_CAP_MS)` : `event count exceeded ${EVENT_CAP} - event storm breaker`;
+      const message = formatGuardrailMessage(err.guardrail, silenceMs, hardCapMs);
       if (err.guardrail === 'eventstorm' && lastToolCtx) {
         this.bus.emit(turn.thread_id, 'tool_storm_suppressed', { toolName: lastToolCtx.toolName, callId: lastToolCtx.callId, message: `event count exceeded ${EVENT_CAP} - tool storm suppressed while streaming ${lastToolCtx.toolName}` }, { turnId: turn.id, ...(lastToolCtx.itemId ? { itemId: lastToolCtx.itemId } : {}) });
       }
       const reason = err.guardrail === 'eventstorm' ? 'eventstorm' : 'guardrail-timeout';
-      this.bus.emit(turn.thread_id, 'error', { message, guardrail: err.guardrail, reason }, { turnId: turn.id });
-      this.finishTurn(turn.id, 'failed', message, { guardrail: err.guardrail, reason });
+      const code = err.guardrail === 'silence' ? 'upstream_silent_timeout' : undefined;
+      this.bus.emit(turn.thread_id, 'error', { message, guardrail: err.guardrail, reason, ...(code ? { code } : {}) }, { turnId: turn.id });
+      this.finishTurn(turn.id, 'failed', message, { guardrail: err.guardrail, reason, ...(code ? { code } : {}) });
       return;
     }
     if (signal.aborted || err?.code === 'aborted') return this.finishTurn(turn.id, 'aborted');
@@ -272,10 +264,14 @@ export class TurnManager {
 
   private async runTurn(turn: TurnRecord, params: StartTurnParams, ac: AbortController, quoted: QuotedRef[] | undefined): Promise<void> {
     const signal = ac.signal;
-    this.activeRuns.add(turn.id);
+    this.markRunActive(turn.thread_id, turn.id);
     const turnGuiPlan = parseTurnGuiPlan(turn);
-    const g = this.armGuardrails(turn, params, ac);
+    const g = armTurnGuardrails({ store: this.store, bus: this.bus, delegate: this.delegate, userInputGate: this.userInputGate, delegation: this.delegation, approvalGate: this.approvalGate }, turn, params, ac);
     const createItem = (item: TurnItem) => (signal.aborted ? item : this.store.createItem(item));
+    const abortSettle = new Promise<void>((resolve) => {
+      if (signal.aborted) resolve();
+      else signal.addEventListener('abort', () => resolve(), { once: true });
+    });
     try {
       const attachments = await this.resolveAttachmentsBounded(turn, params, signal, g.guardFailure, g.getGuard);
       const thread = this.store.getThread(turn.thread_id);
@@ -294,19 +290,24 @@ export class TurnManager {
         approvalPolicy: this.approvalPolicy, workspace: thread?.workspace, ...(attachments ? { attachments } : {}),
         emit: g.emit, createItem, signal,
       } as DelegateTurnInput & { thinkingLevel?: TurnThinkingLevel };
-      await this.verifyLivePrincipal();
+      await Promise.race([this.verifyLivePrincipal(), g.guardFailure, abortSettle]);
+      if (g.getGuardErr()) throw g.getGuardErr();
+      if (signal.aborted) { this.finishTurn(turn.id, 'aborted'); return; }
       const run = this.delegate.execute(delegateInput);
       run.catch(() => {});
-      await Promise.race([run, g.guardFailure]);
+      await Promise.race([run, g.guardFailure, abortSettle]);
       if (g.getGuardErr()) throw g.getGuardErr();
+      if (signal.aborted) { this.finishTurn(turn.id, 'aborted'); return; }
       this.finishTurn(turn.id, 'completed');
     } catch (err: any) {
-      this.handleRunTurnError(turn, err, signal, g.getLastTool(), g.emit);
+      this.handleRunTurnError(turn, err, signal, g.getLastTool(), g.emit, g.silenceMs, g.hardCapMs);
     } finally {
-      g.dispose();
-      this.approvalGate?.expireTurn(turn.id, signal.aborted ? 'cancelled' : 'expired');
-      this.activeRuns.delete(turn.id);
+      try { g.dispose(); } catch {}
+      try { this.approvalGate?.expireTurn(turn.id, signal.aborted ? 'cancelled' : 'expired'); } catch {}
+      this.aborts.delete(turn.id);
+      this.markRunInactive(turn.thread_id, turn.id);
       this.dispatchNextQueued();
+      if (this.queuedCookies.size > 0) this.scheduleDispatch();
     }
   }
 
@@ -328,6 +329,7 @@ export class TurnManager {
     this.steerDigests.delete(turnId);
     const kind = status === 'completed' ? 'turn_completed' : status === 'failed' ? 'turn_failed' : 'turn_aborted';
     this.bus.emit(turn.thread_id, kind, { status, text: status === 'completed' ? undefined : error, message: error, ...details }, { turnId });
+    if (this.queuedCookies.size > 0) this.scheduleDispatch();
   }
 
   private convergeOpenItems(turnId: string, status: 'completed' | 'failed' | 'aborted'): void {
@@ -341,16 +343,19 @@ export class TurnManager {
     if (!turn || turn.thread_id !== threadId) throw new RuntimeApiError('not_found', 'turn not found', 404);
     if (turn.status !== 'running' && turn.status !== 'queued') throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
     const wasQueued = turn.status === 'queued';
+    if (!wasQueued) {
+      const abortErr = Object.assign(new DOMException(reason, 'AbortError'), { reason });
+      this.aborts.get(turnId)?.abort(abortErr);
+      void Promise.resolve(this.delegate.abort(turn)).catch(() => {});
+    }
     this.store.updateTurn(turnId, { status: 'aborted', error: `interrupt:${reason}` });
-    this.approvalGate?.expireTurn(turnId, 'cancelled');
+    try { this.approvalGate?.expireTurn(turnId, 'cancelled'); } catch {}
     this.steerDigests.delete(turnId);
     this.queuedCookies.delete(turnId);
     if (discard && !wasQueued) this.discardTurnItems(threadId, turnId);
     this.convergeOpenItems(turnId, 'aborted');
     this.bus.emit(threadId, 'turn_aborted', { status: 'aborted', reason }, { turnId });
-    if (wasQueued) return;
-    this.aborts.get(turnId)?.abort(Object.assign(new DOMException(reason, 'AbortError'), { reason }));
-    void this.delegate.abort(turn);
+    if (this.queuedCookies.size > 0) this.scheduleDispatch();
   }
 
   private discardTurnItems(threadId: string, turnId: string): void {

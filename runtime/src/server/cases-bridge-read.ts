@@ -28,17 +28,26 @@ function loadBuiltinDatabaseSync(): SqliteCtor | null {
   }
 }
 
+function openReadOnlySqlite(DatabaseSync: SqliteCtor, path: string): any {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec('PRAGMA query_only = ON');
+  } catch { /* fallback to default pragmas if unsupported */ }
+  return db;
+}
+
 export function openCasesBridgeRead(dbPaths: { cases: string; clients: string; tasks?: string }): CasesBridgeRead | null {
   if (!existsSync(dbPaths.cases) || !existsSync(dbPaths.clients)) return null;
   const DatabaseSync = loadBuiltinDatabaseSync();
   if (!DatabaseSync) return null;
   try {
-    const casesDb = new DatabaseSync(dbPaths.cases);
-    const clientsDb = new DatabaseSync(dbPaths.clients);
+    const casesDb = openReadOnlySqlite(DatabaseSync, dbPaths.cases);
+    const clientsDb = openReadOnlySqlite(DatabaseSync, dbPaths.clients);
     let tasksDb: any = null;
     const tasksDbNow = (): any => {
       if (tasksDb || !dbPaths.tasks || !existsSync(dbPaths.tasks)) return tasksDb;
-      try { tasksDb = new DatabaseSync(dbPaths.tasks); } catch { tasksDb = null; }
+      try { tasksDb = openReadOnlySqlite(DatabaseSync, dbPaths.tasks); } catch { tasksDb = null; }
       return tasksDb;
     };
     return {
