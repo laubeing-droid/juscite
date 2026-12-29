@@ -1,35 +1,27 @@
-"""Read-only analysis for fixed CI runs. Print only gate status and build paths."""
+"""Confirm historical reproduction and the effect of shell build deduplication."""
 from pathlib import Path
 import hashlib,sys,csv,json,collections
-sys.path.insert(0, str(Path('tools').resolve()))
-from delivery_audit import inventory, POOL
+sys.path.insert(0,str(Path('tools').resolve()))
+from delivery_audit import inventory
 root=Path(sys.argv[1])
-def notice(message):
-    print('::notice::'+str(message).replace('%','%25').replace('\n',' ').replace('\r',' ')[:1200])
-for log in sorted(root.glob('*/results.tsv')):
-    rows=list(csv.DictReader(log.open(encoding='utf-8-sig'), delimiter='\t'))
-    notice((log.parent.name, collections.Counter(r['status'] for r in rows),
-        [(r['gate'],r['status'],r['seconds']) for r in rows if r['status']!='PASS' or r['gate'].startswith(('installed ', 'nsis ', 'cold-start ', 'probe-213','gates-five'))]))
-for log in sorted(root.glob('*/gate.ps1_-Steps_all.log')):
-    for ln in log.read_text(encoding='utf-8-sig',errors='replace').splitlines():
-        if 'B9X-REPACK-OK' in ln or 'asar size out of band:' in ln:notice((log.parent.name,ln[:175]))
-manifests={}
-for directory in sorted(root.glob('*/payload.txt')):
-    meta=json.loads(directory.with_name('receipt.json').read_text())
-    assert hashlib.sha256(directory.read_bytes()).hexdigest()==meta['inventory']
-    data=inventory(directory)
-    assert len(data)==meta['count']
-    manifests[directory.parent.name]=data
-    notice((directory.parent.name,meta))
-    notice((directory.parent.name,'renderer assets',sum('/out/renderer/dsh/docs/' in p for p in data)))
-if len(manifests)>1:
-    baseline=next(iter(manifests))
-    for k,b in list(manifests.items())[1:]:
-        a=manifests[baseline]
-        removed=sorted(a.keys()-b.keys())
-        added=sorted(b.keys()-a.keys())
-        changed=sorted(p for p in b.keys()&a.keys() if a[p]!=b[p])
-        notice((baseline,k,'removed',len(removed),'changed',len(changed),'added',len(added)))
-        for label,paths in [('missing',removed),('content',changed),('new',added)]:
-            distinct=[s.removeprefix(POOL) for s in paths if not s.startswith(POOL+'skills/casework-assets/')]
-            notice((label,len(distinct),distinct[:18]))
+def delta(a,b):
+    return dict(expected=len(a),actual=len(b),hashed=len(a.keys()&b.keys()),missing=len(a.keys()-b.keys()),
+                changed=sum(a[i]!=b[i] for i in a.keys()&b.keys()),extra=len(b.keys()-a.keys()))
+def show(label, value):
+    print('::notice::'+label+' '+json.dumps(value))
+observed={}
+for name in ['old','rerun']:
+    folder=root/name
+    observed[name]=inventory(next(folder.rglob('integrity-hashes.regenerated.txt')))
+    show(name,delta(inventory('tools/integrity-hashes.txt'),observed[name]))
+    rows=csv.DictReader(next(folder.rglob('results.tsv')).open(encoding='utf-8-sig'),delimiter='\t')
+    summary=[(r['gate'],r['status'],r['seconds']) for r in rows]
+    show(name,summary)
+show('historical observations',delta(observed['old'],observed['rerun']))
+def load(name):
+    d=root/name
+    meta=json.loads((d/'receipt.json').read_text())
+    assert hashlib.sha256((d/'payload.txt').read_bytes()).hexdigest()==meta['inventory']
+    return inventory(d/'payload.txt')
+show('first pair',delta(load('firstReference'),load('firstCandidate')))
+show('deduplicated build',delta(load('repairedReference'),load('optimizedReference')))

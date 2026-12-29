@@ -53,28 +53,42 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 52535576924
           name: win-gates-package-logs-52535576924
-          path: ${{ runner.temp }}/receipts/oldlogs
+          path: ${{ runner.temp }}/receipts/old
 
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52535576924
-          name: win-gates-probes-logs-52535576924
-          path: ${{ runner.temp }}/receipts/oldprobes
+          run-id: 52551326023
+          name: win-gates-package-logs-52551326023
+          path: ${{ runner.temp }}/receipts/rerun
 
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 52553431902
           name: reference
-          path: ${{ runner.temp }}/receipts/a
+          path: ${{ runner.temp }}/receipts/firstReference
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52553431902
+          name: candidate
+          path: ${{ runner.temp }}/receipts/firstCandidate
 
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 52555781629
           name: reference
-          path: ${{ runner.temp }}/receipts/b
+          path: ${{ runner.temp }}/receipts/repairedReference
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52559575560
+          name: reference
+          path: ${{ runner.temp }}/receipts/optimizedReference
 
       - run: python3 .github/scripts/inspect-receipts.py "${{ runner.temp }}/receipts"
 
