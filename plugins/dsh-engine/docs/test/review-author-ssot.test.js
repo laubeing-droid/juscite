@@ -68,6 +68,7 @@ async function mountDocsHost(root) {
     host,
     cleanup: async () => {
       await host.disposeAllAsync()
+      try { store.close() } catch { /* ignore */ }
       if (savedData === undefined) delete process.env.JUSCITE_DATA_DIR; else process.env.JUSCITE_DATA_DIR = savedData
       if (savedDocsDb === undefined) delete process.env.JUSCITE_DOCS_DB; else process.env.JUSCITE_DOCS_DB = savedDocsDb
       if (savedDsh === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = savedDsh
@@ -120,7 +121,7 @@ test('contract-reviews 与 deliveries 共用 DEFAULT_REVIEW_AUTHOR 单常量，�
   } finally {
     db.close()
     await cleanup()
-    rmSync(root, { recursive: true, force: true })
+    try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) } catch { /* Windows handle release */ }
   }
 })
 
@@ -155,7 +156,7 @@ test('/review/revisions 缺省署名落 DEFAULT_REVIEW_AUTHOR，且允许 UI 显
     assert.equal(customXml.includes(`w:author="${DEFAULT_REVIEW_AUTHOR}"`), false)
   } finally {
     await cleanup()
-    rmSync(root, { recursive: true, force: true })
+    try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) } catch { /* Windows handle release */ }
   }
 })
 

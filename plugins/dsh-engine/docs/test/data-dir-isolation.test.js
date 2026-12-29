@@ -73,10 +73,11 @@ test('JUSCITE_DATA_DIR 隔离缝：docs 插件 DB 与 /state.exportDir 严格落
         assert.equal(isInside(body.exportDir, realDsh), false, `/state.exportDir 不得指向 ~/.dsh，实际: ${body.exportDir}`)
       } finally {
         await host.disposeAllAsync()
+        try { store.close() } catch { /* ignore */ }
       }
     })
   } finally {
-    rmSync(tmpRoot, { recursive: true, force: true })
+    try { rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) } catch { /* Windows handle release */ }
   }
 })
 
@@ -107,6 +108,6 @@ test('resolveDbPath 优先级：config.dbPath > JUSCITE_DOCS_DB > DSH_HOME > dat
       assert.equal(resolveDbPath({}), join(homedir(), '.dsh', 'data', 'juscite-docs', 'docs.db'))
     })
   } finally {
-    rmSync(tmpRoot, { recursive: true, force: true })
+    try { rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) } catch { /* Windows handle release */ }
   }
 })

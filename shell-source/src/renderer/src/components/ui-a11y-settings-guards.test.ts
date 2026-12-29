@@ -3,7 +3,8 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { defaultWriteSettings } from '@shared/app-settings'
 import zhSettings from '../locales/zh/settings.json'
@@ -126,7 +127,7 @@ describe('#177 12-item UI accessibility/operability & #137 settings declutter gu
     }))
     expect(topbarHtml).toContain('min-h-[32px]')
     expect(topbarHtml).toContain('data-stable-slot-tray="header-actions"')
-    const composerSrc = readFileSync(join(process.cwd(), 'src', 'renderer', 'src', 'components', 'chat', 'FloatingComposer.tsx'), 'utf8')
+    const composerSrc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'chat', 'FloatingComposer.tsx'), 'utf8')
     expect(composerSrc).toContain('data-stable-slot-tray="composer-activity"')
   })
 

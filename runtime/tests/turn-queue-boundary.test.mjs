@@ -20,7 +20,7 @@ function makeHarness(delegateImpl, approvalGate) {
     dir, store, bus, turns, thread,
     cleanup() {
       try { store.close(); } catch {}
-      rmSync(dir, { recursive: true, force: true });
+      try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* Windows SQLite handle release */ }
     },
   };
 }

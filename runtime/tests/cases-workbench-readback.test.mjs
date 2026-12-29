@@ -133,12 +133,12 @@ test('#227: 10/10 rapid save-case -> immediate GET /workbench/cases readback mee
   } finally {
     server.closeAllConnections?.();
     server.close();
-    host.disposeAll();
-    store.close();
+    await host.disposeAllAsync();
+    try { store.close(); } catch { /* ignore */ }
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(root, { recursive: true, force: true });
+    try { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* Windows SQLite handle release */ }
   }
 });

@@ -56,6 +56,7 @@ function startStreamingUpstream(modelId) {
         records,
         close() {
           for (const t of activeTimers) clearInterval(t);
+          server.closeAllConnections?.();
           server.close();
         },
       });
@@ -104,7 +105,7 @@ test('#217: interruptTurn aborts upstream AbortController synchronously before D
     await new Promise((r) => setImmediate(r));
   } finally {
     store.close();
-    rmSync(dir, { recursive: true, force: true });
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* Windows SQLite handle release */ }
   }
 });
 
@@ -162,6 +163,6 @@ test('#217: 10/10 streaming turns interrupt mid-stream with p95 < 1s and upstrea
     upstream.close();
     await new Promise((r) => setImmediate(r));
     store.close();
-    rmSync(dir, { recursive: true, force: true });
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* Windows SQLite handle release */ }
   }
 });
