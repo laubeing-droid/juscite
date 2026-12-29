@@ -86008,7 +86008,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
       await refreshSelected();
       setNotice("\u53D1\u9001\u4EFB\u52A1\u5DF2\u63D0\u4EA4\uFF0C\u8BF7\u7B49\u5F85\u670D\u52A1\u5668\u56DE\u6267\u3002");
     }), busy, { style: primaryControl }), button2("\u53D6\u6D88\u53D1\u9001\u90AE\u4EF6", () => setConfirm(null), busy)))),
-    jobs.length > 0 && h5("details", { open: live, style: { marginTop: 24 } }, h5("summary", null, "\u6536\u53D1\u4EFB\u52A1\u4E0E\u56DE\u6267\uFF08" + jobs.length + "\uFF09"), jobs.slice(0, 30).map((row9) => h5("div", { key: row9.id, className: "mail-card" }, h5("div", { className: "mail-actions" }, h5("strong", null, ({ receive: "\u6536\u53D6\u90AE\u4EF6", send: "\u53D1\u9001\u90AE\u4EF6", smtp_verify: "\u9A8C\u8BC1SMTP", imap_verify: "\u9A8C\u8BC1IMAP" }[row9.operation] || row9.operation) + " \xB7 " + names2[row9.status]), h5("span", { className: "mail-muted" }, new Date(row9.created_at).toLocaleString()), row9.scope && h5("span", { className: "mail-muted" }, row9.scope), row9.status === "running" && button2("\u53D6\u6D88\u4EFB\u52A1 " + row9.id, () => run(async () => {
+    jobs.length > 0 && h5("details", { open: live || ["failed", "partial", "unknown", "cancelled"].includes(jobs[0].status), style: { marginTop: 24 } }, h5("summary", null, "\u6536\u53D1\u4EFB\u52A1\u4E0E\u56DE\u6267\uFF08" + jobs.length + "\uFF09"), jobs.slice(0, 30).map((row9) => h5("div", { key: row9.id, "data-mail-job": row9.id, className: "mail-card" }, h5("div", { className: "mail-actions" }, h5("strong", null, ({ receive: "\u6536\u53D6\u90AE\u4EF6", send: "\u53D1\u9001\u90AE\u4EF6", smtp_verify: "\u9A8C\u8BC1SMTP", imap_verify: "\u9A8C\u8BC1IMAP" }[row9.operation] || row9.operation) + " \xB7 " + names2[row9.status]), h5("span", { className: "mail-muted" }, new Date(row9.created_at).toLocaleString()), row9.scope && h5("span", { className: "mail-muted" }, row9.scope), row9.status === "running" && button2("\u53D6\u6D88\u4EFB\u52A1 " + row9.id, () => run(async () => {
       await api("/mail/jobs/cancel", { id: row9.id });
       await load();
       await refreshSelected();
@@ -86017,14 +86017,16 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
   );
 }
 function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
-  const labels2 = { preparing: "\u5F85\u5BC4\u9001", in_transit: "\u5DF2\u5BC4\u51FA/\u8DDF\u8FDB\u4E2D", delivered: "\u5DF2\u7B7E\u6536", exception: "\u5F02\u5E38\u5F85\u5904\u7406", cancelled: "\u5DF2\u64A4\u9500" }, [rows, setRows] = useState5([]), [cases, setCases] = useState5([]), [selected2, setSelected] = useState5(null), [form3, setForm] = useState5(null), [materials, setMaterials] = useState5([]);
+  const labels2 = { preparing: "\u5F85\u5BC4\u9001", in_transit: "\u5DF2\u5BC4\u51FA/\u8DDF\u8FDB\u4E2D", delivered: "\u5DF2\u7B7E\u6536", exception: "\u5F02\u5E38\u5F85\u5904\u7406", cancelled: "\u5DF2\u64A4\u9500" }, [page3, setPage] = useState5(null), [cases, setCases] = useState5([]), [selected2, setSelected] = useState5(null), [form3, setForm] = useState5(null), [materials, setMaterials] = useState5([]);
   const [query2, setQuery] = useState5(""), [caseId, setCaseId] = useState5(""), [status, setStatus] = useState5(""), [sort, setSort] = useState5("updated"), [archive, setArchive] = useState5("active"), [eventForm, setEventForm] = useState5(null), [due, setDue] = useState5(""), [remind, setRemind] = useState5(false), [error, setError] = useState5(""), [notice2, setNotice] = useState5(""), [busy, setBusy] = useState5(false), [duplicate, setDuplicate] = useState5(null), sequence = useRef4(0);
   const [track, setTrack] = useState5(null), [phone4, setPhone4] = useState5(""), [configure, setConfigure] = useState5(null);
   const filters = () => new URLSearchParams({ q: query2, ...caseId ? { caseId } : {}, status, sort, archive }).toString();
+  const filterKey = filters(), rows = page3?.key === filterKey ? page3.records : null;
   const refresh = async () => {
-    const seq = ++sequence.current, [value, owners] = await Promise.all([api("/couriers?" + filters()), api("/workbench/cases")]);
+    const seq = ++sequence.current;
+    const [value, owners] = await Promise.all([api("/couriers?" + filterKey), api("/workbench/cases")]);
     if (seq === sequence.current) {
-      setRows(value.records);
+      setPage({ key: filterKey, records: value.records });
       setCases(owners.cases);
     }
   };
@@ -86068,8 +86070,8 @@ function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
   });
   const field5 = (label, key2, type = "text") => h5("label", null, label, h5("input", { "aria-label": label, type, value: form3[key2] || "", onChange: (e) => setForm({ ...form3, [key2]: e.target.value }) }));
   const chooseCase = (value, onChange, label, required = false) => h5("label", null, label, h5("select", { "aria-label": label, value, required, onChange: (e) => onChange(e.target.value) }, h5("option", { value: "" }, required ? "\u9009\u62E9\u6848\u4EF6" : "\u5168\u90E8\u6848\u4EF6"), cases.map((row9) => h5("option", { key: row9.id, value: row9.id }, row9.title))));
-  const navigate = (page3, target) => {
-    if (!onNavigateApplication?.(page3, target)) setError("\u76EE\u6807\u5E94\u7528\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5165\u53E3\u540E\u91CD\u8BD5\u3002");
+  const navigate = (page4, target) => {
+    if (!onNavigateApplication?.(page4, target)) setError("\u76EE\u6807\u5E94\u7528\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5165\u53E3\u540E\u91CD\u8BD5\u3002");
   };
   const exportRows = (format) => run(async () => {
     const value = await api("/couriers/export?" + filters() + "&format=" + format), bytes = Uint8Array.from(atob(value.base64), (c) => c.charCodeAt(0)), url = URL.createObjectURL(new Blob([bytes], { type: value.contentType })), a = document.createElement("a");
@@ -86206,7 +86208,7 @@ function CourierApplication({ navigationTarget, onNavigateApplication } = {}) {
         await refresh();
         setNotice("\u5DF2\u5BFC\u5165 " + result.count + " \u6761\u4EBA\u5DE5\u8BB0\u5F55\uFF0C\u672A\u58F0\u660E\u5916\u90E8\u6838\u9A8C\u3002");
       });
-    } }))), rows.length ? h5("table", { "aria-label": "\u5BC4\u6536\u8BB0\u5F55\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 16 } }, h5("thead", null, h5("tr", null, ["\u5BC4\u6536\u4E3B\u9898 / \u6848\u4EF6", "\u627F\u8FD0\u4EBA / \u5355\u53F7", "\u767B\u8BB0\u72B6\u6001 / \u65E5\u671F"].map((label) => h5("th", { key: label, style: leadCell }, label)))), h5("tbody", null, rows.map((row9) => h5("tr", { key: row9.id }, h5("td", { style: leadCell }, button2(row9.title, () => run(() => open(row9.id)), busy), h5("div", { className: "courier-muted" }, cases.find((value) => value.id === row9.case_id)?.title || row9.case_id)), h5("td", { style: leadCell }, row9.carrier, h5("div", null, row9.tracking_no || "\u5355\u53F7\u672A\u767B\u8BB0")), h5("td", { style: leadCell }, labels2[row9.status], h5("div", { className: "courier-muted" }, "\u5BC4\u51FA " + (row9.sent_on || "\u672A\u767B\u8BB0") + " \xB7 \u7B7E\u6536 " + (row9.received_on || "\u672A\u767B\u8BB0"))))))) : h5("p", { className: "courier-muted", style: { marginTop: 24 } }, "\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u5BC4\u6536\u8BB0\u5F55\u3002\u70B9\u51FB\u201C\u767B\u8BB0\u5BC4\u6536\u201D\u8BB0\u5F55\u6750\u6599\u4E0E\u8DDF\u8FDB\u3002"))
+    } }))), !rows ? error ? null : h5("p", { className: "courier-muted" }, "\u6B63\u5728\u8BFB\u53D6\u5BC4\u6536\u8BB0\u5F55\u2026") : rows.length ? h5("table", { "aria-label": "\u5BC4\u6536\u8BB0\u5F55\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 16 } }, h5("thead", null, h5("tr", null, ["\u5BC4\u6536\u4E3B\u9898 / \u6848\u4EF6", "\u627F\u8FD0\u4EBA / \u5355\u53F7", "\u767B\u8BB0\u72B6\u6001 / \u65E5\u671F"].map((label) => h5("th", { key: label, style: leadCell }, label)))), h5("tbody", null, rows.map((row9) => h5("tr", { key: row9.id }, h5("td", { style: leadCell }, button2(row9.title, () => run(() => open(row9.id, caseId || row9.case_id)), busy), h5("div", { className: "courier-muted" }, cases.find((value) => value.id === row9.case_id)?.title || row9.case_id)), h5("td", { style: leadCell }, row9.carrier, h5("div", null, row9.tracking_no || "\u5355\u53F7\u672A\u767B\u8BB0")), h5("td", { style: leadCell }, labels2[row9.status], h5("div", { className: "courier-muted" }, "\u5BC4\u51FA " + (row9.sent_on || "\u672A\u767B\u8BB0") + " \xB7 \u7B7E\u6536 " + (row9.received_on || "\u672A\u767B\u8BB0"))))))) : h5("p", { className: "courier-muted", style: { marginTop: 24 } }, "\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u5BC4\u6536\u8BB0\u5F55\u3002\u70B9\u51FB\u201C\u767B\u8BB0\u5BC4\u6536\u201D\u8BB0\u5F55\u6750\u6599\u4E0E\u8DDF\u8FDB\u3002"))
   );
 }
 

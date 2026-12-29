@@ -113,6 +113,8 @@ async function findOwnerCase(svc, kind, id) {
 }
 
 async function authorizeRoute(svc, path, req, handle) {
+  // Unread mail is filtered by mailbox ACL and organization even on a single-user desktop.
+  if (!svc.team && path === '/notification-sources') return runAsActor(svc, req.signal, () => handle())
   if (!svc.team) return handle()
   return runAsActor(svc, req.signal, async (actor) => {
     const post = req.method === 'POST', q = queryOf(req), b = post ? await req.clone().json() : Object.fromEntries(q)
