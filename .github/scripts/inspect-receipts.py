@@ -1,29 +1,41 @@
-"""Confirm historical reproduction and the effect of shell build deduplication."""
+"""Read completed Windows CI logs without rerunning code from the archive."""
+import csv, hashlib, json, re, sys
 from pathlib import Path
-import hashlib,sys,csv,json,collections
-sys.path.insert(0,str(Path('tools').resolve()))
-from delivery_audit import inventory
-root=Path(sys.argv[1])
-def delta(a,b):
-    return dict(expected=len(a),actual=len(b),hashed=len(a.keys()&b.keys()),missing=len(a.keys()-b.keys()),
-                changed=sum(a[i]!=b[i] for i in a.keys()&b.keys()),extra=len(b.keys()-a.keys()))
-def show(label, value):
-    print('::notice::'+label+' '+json.dumps(value))
-observed={}
-for name in ['old','rerun']:
-    folder=root/name
-    observed[name]=inventory(next(folder.rglob('integrity-hashes.regenerated.txt')))
-    show(name,delta(inventory('tools/integrity-hashes.txt'),observed[name]))
-    rows=csv.DictReader(next(folder.rglob('results.tsv')).open(encoding='utf-8-sig'),delimiter='\t')
-    summary=[(r['gate'],r['status'],r['seconds']) for r in rows]
-    show(name,summary)
-show('historical observations',delta(observed['old'],observed['rerun']))
-def load(name):
-    d=root/name
-    meta=json.loads((d/'receipt.json').read_text())
-    assert hashlib.sha256((d/'payload.txt').read_bytes()).hexdigest()==meta['inventory']
-    return inventory(d/'payload.txt')
-show('first pair',delta(load('firstReference'),load('firstCandidate')))
-show('deduplicated build',delta(load('repairedReference'),load('optimizedReference')))
-a,b=load('firstReference'),load('firstCandidate')
-show('candidate-only path and SHA256',[(p,b[p]) for p in sorted(b.keys()-a.keys())[:5]])
+
+root = Path(sys.argv[1])
+out = next(root.rglob('results.tsv')).parent
+
+
+def notice(key, data):
+    print('::notice::' + key + ' ' + json.dumps(data, ensure_ascii=False).replace('%', '%25'))
+
+
+rows = list(csv.DictReader((out / 'results.tsv').open(encoding='utf-8-sig'), delimiter='\t'))
+notice('results', [(r['gate'], r['status'], r['seconds']) for r in rows])
+checks = {}
+errors = {}
+for row in rows:
+    label = row['gate']
+    file = out / (re.sub(r'[^A-Za-z0-9._-]', '_', label) + '.log')
+    if not file.is_file():
+        if label.startswith(('nsis ', 'cold-start ')):
+            checks[label] = re.findall(r'(?:remaining|appdataLeak|alive|owner|timeout|exit|install_exit|exeLeft)=(?:\d+|True|False)', row['note'])
+        continue
+    text = file.read_text(encoding='utf-8-sig', errors='replace')
+    tokens = re.findall(r'(?:[0-9]+ hash failures \([0-9]+ missing, [0-9]+ mismatched, [0-9]+ unexpected\) of [0-9]+ baseline \([0-9]+ hashed\)|\[PASS\] b2-a4-threadops \(\d+s\)|\[packaged import\] [a-z-]+|NSIS uninstaller SHA-256 [a-f0-9]{64}|(?:integrity hashes verified|Installed payload verified|ZIP verified against Windows reference): [0-9]+ files|Juscite-[a-zA-Z0-9.\-]+ sha256 [0-9a-f]{64})', text)
+    if tokens:
+        checks[label] = tokens
+    if row['status'] == 'FAIL' and label.startswith(('installed ', 'ZIP ', 'verify.ps1 independent')):
+        # Only synthetic fixtures from installed-product probes. No system or network traces.
+        lines = [line.strip()[:280] for line in text.splitlines()
+                 if re.search(r'(?:AssertionError|TypeError|TimeoutError|Error:|Error \[|waiting for (?:getBy|locator)|(?:probe-(?:installed-lawyer|candidate-[a-z-]+)|candidate-product-rig)\.mjs:\d+|^[0-9]+ !== [0-9]+|^\[FAIL\])', line)
+                 and not re.search(r'(?i)(?:token|cookie|password|bearer|api.?key|auth|headers|https?://|secret)', line)]
+        errors[label] = lines[:8]
+notice('checks', checks)
+notice('failures', errors)
+lawyer = out / 'lawyer/lawyer-result.json'
+if lawyer.is_file():
+    data = json.loads(lawyer.read_text())
+    doc = (out / 'lawyer/lawyer-opinion.docx').read_bytes()
+    assert data['syntheticOnly'] and hashlib.sha256(doc).hexdigest() == data['deliverySha256']
+    notice('synthetic recovery', {k: data[k] for k in ['phases', 'restoredRevision', 'sourceSha256', 'deliverySha256', 'bytes']})
