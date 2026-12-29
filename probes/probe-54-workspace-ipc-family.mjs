@@ -116,9 +116,17 @@ mkdirSync(join(ROOT_A, 'docs'), { recursive: true });
 mkdirSync(join(ROOT_B, 'notes'), { recursive: true });
 writeFileSync(join(ROOT_A, 'readme.md'), '# 根A 说明\n', 'utf8');
 writeFileSync(join(ROOT_A, 'docs', 'plan.md'), '- 条目\n', 'utf8');
-writeFileSync(join(ROOT_A, 'data.bin'), Buffer.from([0, 1, 2, 3, 250]), 'utf8');
+writeFileSync(join(ROOT_A, 'data.bin'), Buffer.from([0, 1, 2, 3, 250]));
+writeFileSync(join(ROOT_A, 'sample.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]));
 writeFileSync(join(ROOT_B, 'note-b.md'), '# 根B 笔记\n', 'utf8');
 
+const { createRequire } = await import('node:module');
+const _mod = createRequire(import.meta.url)('node:module');
+const _origLoad = _mod._load;
+_mod._load = function (req, parent, isMain) {
+  if (req === 'electron') return { shell: { trashItem: async (p) => rmSync(p, { recursive: true, force: true }) } };
+  return _origLoad.call(this, req, parent, isMain);
+};
 const { WorkspaceFiles } = await import(pathToFileURL(join(SHELL_BUILD, 'main', 'files.js')).href);
 const { buildHandlers } = await import(pathToFileURL(join(SHELL_BUILD, 'main', 'ipc.js')).href);
 
@@ -219,12 +227,14 @@ check('P4f-delete-receipt', 'delete 回执 {ok,path,deletedAt} 且已删',
 
 // --- P5 binary read -----------------------------------------------------------
 console.log('== P5 binary ==');
-const binResult = await invoke('file:read-workspace-binary', { workspaceRoot: ROOT_A, path: 'data.bin' });
-check('P5-binary-receipt', 'binary 回执 {ok,path,dataBase64,mimeType,size} 且 base64 可还原',
-  binResult.ok === true && binResult.path === join(ROOT_A, 'data.bin')
-    && binResult.mimeType === 'application/octet-stream'
-    && Buffer.from(binResult.dataBase64, 'base64').length === binResult.size,
-  `keys=${Object.keys(binResult)} mime=${binResult.mimeType}`);
+const binResult = await invoke('file:read-workspace-binary', { workspaceRoot: ROOT_A, path: 'sample.png' });
+const binDenied = await invoke('file:read-workspace-binary', { workspaceRoot: ROOT_A, path: 'data.bin' });
+check('P5-binary-receipt', 'binary 回执 {ok,path,dataBase64,mimeType,size}（白名单 png 可还原；未列白名单 .bin 按 P13-W54 拒）',
+  binResult.ok === true && binResult.path === join(ROOT_A, 'sample.png')
+    && binResult.mimeType === 'image/png'
+    && Buffer.from(binResult.dataBase64, 'base64').length === binResult.size
+    && binDenied.ok === false && String(binDenied.message).includes('binary_preview_type_not_allowed'),
+  `keys=${Object.keys(binResult)} mime=${binResult.mimeType} denied=${String(binDenied.message ?? '').slice(0, 60)}`);
 
 // --- P6 watch 链（回执 envelope+事件 shaping+清理） ----------------------------
 console.log('== P6 watch ==');

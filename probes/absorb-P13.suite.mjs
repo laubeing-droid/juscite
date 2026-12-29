@@ -35826,7 +35826,7 @@ section('P13-W211', '#211 boot 放弃后后台再采纳链：挂载完成即采�
   const bootSource = readFileSync(join(shell, 'src/renderer/src/slots/plugin-client-boot.ts'), 'utf8');
 
   // S1 源面接线断言：两个放弃出口（face 不可达 / phase=mounting 超窗）都必须武装再采纳链，且放弃行文本在档（基线证据面不回归）。
-  const readoptCalls = (bootSource.match(/void readoptClientBundlesAfterBootBudget\(epoch\)/g) ?? []).length;
+  const readoptCalls = (bootSource.match(/void readoptClientBundlesAfterBootBudget\(epoch\b/g) ?? []).length;
   assert.ok(
     readoptCalls === 2 || (readoptCalls === 1 && /if \(lastError !== null \|\| mounting\)/.test(bootSource)),
     '两个放弃出口（face 不可达 / phase=mounting 超窗）都必须武装再采纳链'

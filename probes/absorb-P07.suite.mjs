@@ -7916,17 +7916,24 @@ section('P07-W201', 'document:material:extract 渲染端 fileName 合同对齐�
     BrowserWindow: { fromWebContents: () => win },
     ipcMain: { handle: (channel, fn) => entries.set(channel, fn), on() {}, removeAllListeners() {} },
   };
+  const compiledCache = new Map();
   const compile = (name, deps) => {
+    const norm = name.replace(/\\/g, '/');
+    if (compiledCache.has(norm)) return compiledCache.get(norm);
     const code = shell('esbuild').transformSync(readFileSync(join(repo, 'shell-source', 'src', name + '.ts'), 'utf8'), { format: 'cjs', loader: 'ts' }).code;
     const mod = { exports: {} };
+    compiledCache.set(norm, mod.exports);
     const dep = (key) => key === 'electron' ? electron
       : key.startsWith('node:') ? shell(key)
       : key.endsWith('channels.js') ? table
       : key.endsWith('model-providers.js') ? { BUILTIN_MODEL_PROVIDER_PRESETS: [] }
       : key.endsWith('ds-gui-api.js') ? { DESKTOP_COMMANDS: [] }
       : key.endsWith('remote-window.js') ? { createRemoteWindowCommand: () => () => {} }
+      : (key.startsWith('./ipc/') || key === './types.js' || key === './files-guard.js' || key === '../files-guard.js' || key === './main-utils.js' || key === '../main-utils.js' || key === './settings-secrets.js' || key === '../settings-secrets.js')
+        ? compile(join(dirname(name), key.replace(/\.js$/, '')), deps)
       : (deps?.(key) ?? {});
     new Function('module', 'exports', 'require', '__dirname', code)(mod, mod.exports, dep, join(repo, 'shell-source', 'out', dirname(name)));
+    compiledCache.set(norm, mod.exports);
     return mod.exports;
   };
   let table;
