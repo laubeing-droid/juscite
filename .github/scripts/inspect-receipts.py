@@ -56,3 +56,12 @@ for name in ['installed_lawyer_recovery', 'installed_business_UI_and_exported_fi
     if log.exists():
         msg=log.read_text(encoding='utf-8-sig',errors='replace')
         notice('UI '+name, [s.strip()[:250] for s in msg.splitlines() if re.search(r'intercepts pointer events|Timeout \d+ms|locator resolved to|element is (?:visible|not visible)|(?:PROBE-CANDIDATE-BUSINESS-UI: )\d+ FAILED|unexpected value|strict mode violation',s) and not re.search(r'(?i)(?:token|cookie|password|bearer|api.?key|auth|headers|https?://|secret)',s)][:8])
+for name in ['shell-source_vitest_run', 'probe-health', 'absorb_P13-W183', 'app-dir_business_UI', 'app-dir_14_to_9', 'app-dir_lawyer_workflow']:
+    file = out / (name + '.log')
+    if not file.is_file():
+        continue
+    text = re.sub(r'\x1b\[[0-9;]*m','',file.read_text(encoding='utf-8-sig', errors='replace'))
+    lines = [s.strip()[:270] for s in text.splitlines() if re.search(r'FAIL|^Error:|\.test\.ts[: ]|AssertionError|expected |Test Files|Tests  |PROBE-CANDIDATE-BUSINESS-UI:|waiting for (?:locator|getBy)|\.mjs:\d+:[0-9]+\)?$',s)
+             and not re.search(r'(?i)(?:token|cookie|password|bearer|api.?key|auth|headers|https?://|secret)',s)]
+    if lines:
+        notice(name,lines[-11:])
