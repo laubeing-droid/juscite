@@ -1,0 +1,11 @@
+{
+  "sha": "2883c6f51dc5b7c68e50c8e25c284735796f55cf",
+  "run": "52612841899",
+  "attempt": "1",
+  "version": "0.9.0",
+  "platform": "win32-x64",
+  "stack": "0b65fd69404dae1085998381cac49538b21b8aa8019a78c47b1f059c9bf669e9",
+  "job": "reference",
+  "count": 73440,
+  "inventory": "1d7774429ad2320c75c3f402a11c2be2b49847ce5f53cef30e5e077ebc78368d"
+}
