@@ -20,7 +20,7 @@
 #   zip      7z flat-pack app-dir -> dist\Juscite-0.9.0-win-x64.zip (playbook SS4.4)
 #   sha      SHA-256 of both distribution artifacts (fresh readings)
 #   reanchor re-set tools\verify.ps1 SS3 $expectedArtifacts to those fresh readings,
-#            then print the -RegenerateHashes / three-accounts checklist
+#            then print the independent verification checklist
 #   manifest node probes\gen-probe-manifest.mjs -> probes\manifest.json (five categories)
 #   contract node probes\probe-d1-contract-table.mjs (doc SS4.1 endpoints == runtime routes)
 #   stacklock node probes\probe-d1-stack-lock.mjs (#165 S6：执行器终锁/bs3 候选闭包/
@@ -401,8 +401,8 @@ function Step-Reanchor {
     Write-Pass 'verify.ps1 written (UTF-8 BOM preserved)'
   }
   Write-Output '[NEXT] three-accounts checklist (manual, by design):'
-  Write-Output '  1) powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1 -RegenerateHashes   # rebuild integrity baseline'
-  Write-Output '  2) powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1                      # full re-run -> ALL CHECKS PASSED'
+  Write-Output '  1) confirm tools/windows-baseline.json pins an independently reviewed Windows build of these inputs'
+  Write-Output '  2) powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1                      # verify all application files'
   Write-Output '  3) sync docs/internal/VERIFICATION.md (current-delivery table) + docs/internal/HANDOFF.md artifact hashes (three accounts: verify.ps1 SS3 / VERIFICATION / HANDOFF)'
 }
 

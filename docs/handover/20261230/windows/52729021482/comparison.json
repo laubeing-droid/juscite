@@ -1,0 +1,208 @@
+{
+  "original": "d89e2d09",
+  "whitelistUnchanged": true,
+  "officePython": {
+    "root": "packaging/assets-src/office-runtime/python/Lib/site-packages",
+    "exists": true,
+    "records": 26,
+    "before": [
+      {
+        "name": "cffi",
+        "issue": "license not in permissive whitelist: MIT-0"
+      },
+      {
+        "name": "docxtpl",
+        "issue": "license not in permissive whitelist: LGPL-2.1-only"
+      },
+      {
+        "name": "pytesseract",
+        "issue": "license not in permissive whitelist: Apache License 2.0"
+      }
+    ],
+    "after": [
+      {
+        "name": "cffi",
+        "issue": "license not in permissive whitelist: MIT-0"
+      },
+      {
+        "name": "docxtpl",
+        "issue": "license not in permissive whitelist: LGPL-2.1-only"
+      }
+    ],
+    "changed": [
+      "pytesseract"
+    ],
+    "evidence": [
+      {
+        "name": "cffi",
+        "version": "2.1.1",
+        "license": "MIT-0",
+        "classifiers": [],
+        "source": "field",
+        "ids": [
+          "MIT-0"
+        ],
+        "ok": false
+      },
+      {
+        "name": "docxtpl",
+        "version": "0.20.2",
+        "license": "LGPL-2.1-only",
+        "classifiers": [],
+        "source": "field",
+        "ids": [
+          "LGPL-2.1-only"
+        ],
+        "ok": false
+      },
+      {
+        "name": "pytesseract",
+        "version": "0.3.13",
+        "license": "Apache License 2.0",
+        "classifiers": [
+          "OSI Approved :: Apache Software License"
+        ],
+        "source": "field",
+        "ids": [
+          "Apache-2.0"
+        ],
+        "ok": true
+      }
+    ]
+  },
+  "runtime": {
+    "root": "runtime/node_modules",
+    "exists": true,
+    "records": 364,
+    "before": [
+      {
+        "name": "ical.js",
+        "issue": "license not in permissive whitelist: MPL-2.0"
+      }
+    ],
+    "after": [
+      {
+        "name": "ical.js",
+        "issue": "license not in permissive whitelist: MPL-2.0"
+      }
+    ],
+    "changed": []
+  },
+  "mcp": {
+    "root": "packaging/assets-src/mcp/flint-chart-mcp/node_modules",
+    "exists": true,
+    "records": 184,
+    "before": [
+      {
+        "name": "@resvg/resvg-js",
+        "issue": "license not in permissive whitelist: MPL-2.0"
+      },
+      {
+        "name": "@resvg/resvg-js-win32-x64-msvc",
+        "issue": "license not in permissive whitelist: MPL-2.0"
+      }
+    ],
+    "after": [
+      {
+        "name": "@resvg/resvg-js",
+        "issue": "license not in permissive whitelist: MPL-2.0"
+      },
+      {
+        "name": "@resvg/resvg-js-win32-x64-msvc",
+        "issue": "license not in permissive whitelist: MPL-2.0"
+      }
+    ],
+    "changed": []
+  },
+  "shims": {
+    "root": "runtime/dsh-shims",
+    "exists": true,
+    "records": 3,
+    "before": [
+      {
+        "name": "@deepseek-ai/dsh-tools",
+        "issue": "license missing; no license file"
+      },
+      {
+        "name": "@deepseek-ai/dsh-user-questions",
+        "issue": "license missing; no license file"
+      },
+      {
+        "name": "@deepseek-ai/schemastery",
+        "issue": "license missing; no license file"
+      }
+    ],
+    "after": [
+      {
+        "name": "@deepseek-ai/dsh-tools",
+        "issue": "license missing; no license file"
+      },
+      {
+        "name": "@deepseek-ai/dsh-user-questions",
+        "issue": "license missing; no license file"
+      },
+      {
+        "name": "@deepseek-ai/schemastery",
+        "issue": "license missing; no license file"
+      }
+    ],
+    "changed": []
+  },
+  "expressions": [
+    {
+      "expr": "Apache License 2.0",
+      "before": false,
+      "after": true
+    },
+    {
+      "expr": "Apache License 2.0 AND LGPL-2.1-only",
+      "before": false,
+      "after": false
+    },
+    {
+      "expr": "MIT AND Apache License 2.0",
+      "before": false,
+      "after": true
+    },
+    {
+      "expr": "MIT AND Apache License 2.0 AND MPL-2.0",
+      "before": false,
+      "after": false
+    },
+    {
+      "expr": "MIT OR",
+      "before": true,
+      "after": false
+    },
+    {
+      "expr": "MIT OR (",
+      "before": true,
+      "after": false
+    },
+    {
+      "expr": "MIT gpl",
+      "before": true,
+      "after": false
+    },
+    {
+      "expr": "MIT-0",
+      "before": false,
+      "after": false
+    },
+    {
+      "expr": "MPL-2.0",
+      "before": false,
+      "after": false
+    },
+    {
+      "expr": "LGPL-2.1-only",
+      "before": false,
+      "after": false
+    },
+    {
+      "expr": "(MIT OR MPL-2.0) AND (GPL-3.0-only OR Apache License 2.0)",
+      "before": false,
+      "after": true
+    }
+  ]
+}

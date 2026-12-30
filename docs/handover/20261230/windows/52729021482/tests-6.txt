@@ -1,0 +1,14 @@
+✔ Apache 2.0 is an exact name alias, not a new allowed license (3.482353ms)
+✔ aliases preserve AND, OR, precedence and complete operands (0.872228ms)
+✔ Python classifier fallback does not accept an unknown, conflicting or body-only declaration (22.654715ms)
+✔ private npm packages without a license stay flagged (4.436802ms)
+✔ real Office Python metadata keeps raw Apache name and flags MIT-0 and LGPL (22.860209ms)
+✔ ASAR scanner checks both shell and unpacked dependencies even at the archive root (3.444096ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 281.47902

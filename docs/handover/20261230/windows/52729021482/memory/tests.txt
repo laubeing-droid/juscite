@@ -1,0 +1,20 @@
+Linux x64 Node v26.13.1 npm 11.20.0
+isolated npm ci --ignore-scripts --no-bin-links --omit=dev
+all  added 62 packages in 27s
+reduced  added 13 packages in 6s
+reduced-linux  added 13 packages in 6s
+MemOS package-lock.json unchanged in all three ci runs
+Initial incomplete isolated fixture (Windows-only KS binaries, missing settings component)
+ABSORB P15 0/3
+Second incomplete fixture (cases & skills not yet copied)
+ABSORB P15 1/3
+Complete isolated fixture, original P15 suite
+PASS P15-W01
+PASS P15-W02
+PASS P15-W03
+ABSORB P15 3/3
+PASS compact host: 201 create, 200 resolve, persisted after remount, dense 503 count=4, core loads=1, HF/Windows sharp resolution attempts=0
+offline win32 repeat, same package-lock and installed tree as reduced test
+added 13 packages in 8s
+Repeat using projected package.json in compact mem/
+PASS compact host: 201 create, 200 resolve, persisted after remount, dense 503 count=4, core loads=1, HF/Windows sharp resolution attempts=0

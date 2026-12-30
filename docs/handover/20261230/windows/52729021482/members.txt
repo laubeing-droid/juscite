@@ -1,0 +1,2 @@
+d74ddf38032b1c719cb417698bc519b93261036f540bda86f098b826c733f802  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/package.json
+d7b18716322726e6001dec12776d5fb175980599a2afe3bf2d38698cb52c333c  resources/app.asar

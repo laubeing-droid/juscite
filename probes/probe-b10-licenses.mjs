@@ -10,7 +10,7 @@
  *      A2 runtime 自有树全量复扫：包数 ≥100 且白名单外/缺声明 = 0
  *      A3 关键依赖具名 license 不回退（Pi 单核三包=MIT、MCP sdk/better-sqlite3=MIT、typescript=Apache-2.0、
  *         zod=MIT、zod-to-json-schema=ISC；@opencode-ai/sdk 随 #165 S4R 清退=负向断言零在位）
- *      A4 分发树解包面（app.asar.unpacked/juscite/node_modules）problems=0 + pdfjs-dist/@officecli=Apache-2.0
+ *      A4 分发树解包面（app.asar.unpacked/juscite/node_modules）problems=0 + pdfjs-dist=Apache-2.0，核对 OfficeCLI 退役与历史声明
  *      A5 分发树 asar 内合并面 problems=0（壳 out/ 只读直读，零改动）
  *      A6 .tools 构建链 + site-packages（office-runtime Python）problems=0
  *      A7 白名单负例 sanity：GPL/AGPL/LGPL 单独出现必拒；jszip 双许可取 MIT 支必过（copyleft 混入即红）
@@ -49,6 +49,7 @@ const shippedRoot = resolve(repoRoot, 'packaging', 'out', 'app-dir', 'resources'
 const resourcesDir = resolve(repoRoot, 'packaging', 'out', 'app-dir', 'resources');
 const evidenceDir = resolve(repoRoot, 'probes', 'repromats', 'b10-licenses');
 
+const sha256 = p => createHash('sha256').update(readFileSync(p)).digest('hex');
 const results = [];
 function check(id, name, fn) {
   try {
@@ -105,12 +106,21 @@ check('A3', '关键依赖具名 license 不回退（#165 S4R：SDK 清退负向�
 check('A4', '分发树解包面复扫全绿 + 关键包', () => {
   const s = scanner.scanNodeModules(resolve(shippedRoot, 'juscite', 'node_modules'));
   assert(s.exists, 'app.asar.unpacked/juscite/node_modules 不存在');
-  assert(s.problems.length === 0, `白名单外/缺声明：${JSON.stringify(s.problems)}`);
+  // #165 S2 removed OfficeCLI injection. Do not require a retired executable
+  // to be reintroduced, or accept an untracked installation under this name.
   const byName = new Map(s.packages.map(p => [p.name, p]));
-  for (const [name, lic] of [['pdfjs-dist', 'Apache-2.0'], ['@officecli/officecli', 'Apache-2.0']]) {
-    const p = byName.get(name);
-    assert(p && p.license === lic, `${name} license 漂移：${p ? p.license : 'ABSENT'} != ${lic}`);
-  }
+  const lock = JSON.parse(readFileSync(resolve(repoRoot, 'runtime/package-lock.json'), 'utf8')).packages;
+  const office = '@officecli/officecli';
+  const old = JSON.parse(readFileSync(resolve(evidenceDir, 'shipped-snapshot-synthetic-lock.json'), 'utf8'));
+  const report = readFileSync(resolve(repoRoot, 'docs/license-audit-0.3.0.md'), 'utf8');
+  assert(old.packages['node_modules/' + office]?.version === '1.0.143' &&
+    report.includes('@officecli/officecli@1.0.143` license=**Apache-2.0**'), 'OfficeCLI 历史许可凭据缺失');
+  assert(!byName.has(office) && !existsSync(resolve(s.root, office)) &&
+    !Object.keys(lock).some(k => k.endsWith('node_modules/' + office)), 'OfficeCLI 已退役，发现回装或锁项');
+  const pdf = byName.get('pdfjs-dist');
+  assert(pdf && pdf.license === 'Apache-2.0' && pdf.version === lock['node_modules/pdfjs-dist']?.version,
+    'pdfjs-dist 缺失或版本、Apache-2.0 声明不符');
+  assert(s.problems.length === 0, `白名单外/缺声明：${JSON.stringify(s.problems)}`);
   return `${s.packages.length} packages, 0 problems`;
 });
 
@@ -119,6 +129,9 @@ check('A5', '分发树 asar 内合并面复扫全绿', () => {
   assert(existsSync(asar), 'app.asar 不存在（壳 out/ 缺位）');
   const s = scanner.scanAsar(asar);
   assert(s.exists, 'asar 扫描失败');
+  for (const name of ['zod', 'semver', 'node-pty', 'node-addon-api']) {
+    assert(s.packages.some(p => p.asarPath === 'node_modules/' + name + '/package.json' && p.ok), 'ASAR 壳依赖缺失或许可不符 ' + name);
+  }
   assert(s.packages.length >= 150, `asar 包数异常：${s.packages.length}`);
   assert(s.problems.length === 0, `白名单外/缺声明：${JSON.stringify(s.problems)}`);
   return `${s.packages.length} packages, 0 problems`;
@@ -130,6 +143,11 @@ check('A6', '.tools 构建链 + office-runtime site-packages 全绿', () => {
   assert(t.problems.length === 0, `.tools 白名单外/缺声明：${JSON.stringify(t.problems)}`);
   const site = scanner.scanSitePackages(resolve(resourcesDir, 'office-runtime', 'python', 'Lib', 'site-packages'));
   assert(site.exists, 'office-runtime site-packages 不存在');
+  const ocr = site.packages.find(p => p.name === 'pytesseract');
+  assert(ocr?.ok && ocr.ids.length === 1 && ocr.ids[0] === 'Apache-2.0', 'pytesseract 缺失或许可不符');
+  const licenseFile = resolve(site.root, 'pytesseract-' + ocr.version + '.dist-info', 'LICENSE');
+  assert(sha256(licenseFile) === 'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4',
+    'pytesseract 随包正文与已核实的 Apache 2.0 原件不一致');
   assert(site.problems.length === 0, `site-packages 白名单外/缺声明：${JSON.stringify(site.problems)}`);
   return `tools ${t.packages.length} + site ${site.packages.length} packages, 0 problems`;
 });
@@ -147,7 +165,6 @@ check('A7', '白名单负例/表达式 sanity', () => {
 
 // ---------- B 字体 OFL/vendor 声明在位 ----------
 
-const sha256 = p => createHash('sha256').update(readFileSync(p)).digest('hex');
 
 check('B1', 'office-fonts 四件在位', () => {
   const dir = resolve(resourcesDir, 'office-fonts');

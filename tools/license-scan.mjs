@@ -30,25 +30,17 @@ const ALLOWED = new Set([
   'Artistic-2.0', 'PostgreSQL', 'NCSA', 'PSF-2.0', 'PSF-1.0', 'NBPL-1.0',
 ]);
 
-// tokenize: 括号 / OR / AND / 逗号(=OR，pip License 字段列举惯例) / token
+// 把完整名称视为一个操作数。仅规范化已核对的写法，报告保留原始字段。
+// 逗号按已有 pip 列举规则等同 OR，WITH 及其例外名留在同一项内，不能只取前缀。
 function tokenize(expr) {
   const toks = [];
-  let i = 0;
-  while (i < expr.length) {
-    const c = expr[i];
-    if (/\s/.test(c)) { i++; continue; }
-    if (c === '(') { toks.push({ t: 'lp' }); i++; continue; }
-    if (c === ')') { toks.push({ t: 'rp' }); i++; continue; }
-    if (c === ',') { toks.push({ t: 'or' }); i++; continue; }
-    let j = i;
-    while (j < expr.length && !/[\s(),]/.test(expr[j])) j++;
-    const word = expr.slice(i, j);
-    const up = word.toUpperCase();
-    if (up === 'OR') toks.push({ t: 'or' });
-    else if (up === 'AND') toks.push({ t: 'and' });
-    else if (up === 'WITH') { toks[toks.length - 1] = { t: 'id', v: toks[toks.length - 1].v + ' WITH ' + expr.slice(j + 1).split(/\s|$/)[0] }; j = expr.length; }
+  for (const word of expr.match(/[(),]|[^\s(),]+/g) || []) {
+    if (word === '(') toks.push({ t: 'lp' });
+    else if (word === ')') toks.push({ t: 'rp' });
+    else if (word === ',' || word.toUpperCase() === 'OR') toks.push({ t: 'or' });
+    else if (word.toUpperCase() === 'AND') toks.push({ t: 'and' });
+    else if (toks.at(-1)?.t === 'id') toks.at(-1).v += ' ' + word;
     else toks.push({ t: 'id', v: word });
-    i = j;
   }
   return toks;
 }
@@ -57,6 +49,7 @@ function tokenize(expr) {
 function evalLicense(expr, acc) {
   const toks = tokenize(String(expr));
   let pos = 0;
+  let valid = true;
   function parseAnd() {
     const parts = [parseAtom()];
     while (toks[pos]?.t === 'and') { pos++; parts.push(parseAtom()); }
@@ -69,8 +62,18 @@ function evalLicense(expr, acc) {
   }
   function parseAtom() {
     const tk = toks[pos];
-    if (tk?.t === 'lp') { pos++; const inner = parseOr(); if (toks[pos]?.t === 'rp') pos++; return inner; }
-    if (tk?.t === 'id') { pos++; return tk.v; }
+    if (tk?.t === 'lp') {
+      pos++;
+      const inner = parseOr();
+      if (toks[pos]?.t === 'rp') pos++;
+      else valid = false;
+      return inner;
+    }
+    if (tk?.t === 'id') {
+      pos++;
+      return tk.v === 'Apache License 2.0' ? 'Apache-2.0' : tk.v;
+    }
+    valid = false;
     pos++;
     return '<parse-error>';
   }
@@ -85,7 +88,7 @@ function evalLicense(expr, acc) {
     return ALLOWED.has(n);
   }
   const ast = parseOr();
-  const ok = evalNode(ast);
+  const ok = evalNode(ast) && valid && pos === toks.length;
   if (acc) acc.ids = [...new Set(flat)];
   return ok;
 }
@@ -211,7 +214,7 @@ function scanAsar(asarPath) {
       for (const [name, child] of Object.entries(node.files || {})) {
         const p = prefix ? `${prefix}/${name}` : name;
         if (child.files) walk(child, p);
-        else if (/\/package\.json$/.test(p) && p.includes('/node_modules/') && !/\/node_modules\/[^/]+\/node_modules\//.test(p)) paths.push(p);
+        else if (/\/package\.json$/.test(p) && (p.startsWith('node_modules/') || p.includes('/node_modules/')) && !/\/node_modules\/[^/]+\/node_modules\//.test(p)) paths.push(p);
       }
     })(header, '');
   } finally { fs.closeSync(fd); }
@@ -219,7 +222,7 @@ function scanAsar(asarPath) {
   for (const p of paths) {
     // 只记顶层包清单：node_modules/<name>/package.json 或 node_modules/@scope/<name>/package.json；
     // 包内子路径 manifest（zod/v4/package.json、fast-uri/benchmark/package.json 等）归属宿主包，跳过
-    const rel = p.replace(/^.*?\/node_modules\//, '');
+    const rel = p.replace(/^(?:.*?\/)?node_modules\//, '');
     const parts = rel.split('/');
     const owner = parts[0].startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
     if (rel !== `${owner}/package.json`) continue;
@@ -245,6 +248,12 @@ function scanAsar(asarPath) {
 
 // ---------- Python site-packages METADATA ----------
 
+// 仅处理当前实物可明确对应既有许可的分类器。未知分类不能只凭存在即通过。
+const classifierIds = new Map([
+  ['OSI Approved :: BSD License', 'BSD'],
+  ['OSI Approved :: MIT License', 'MIT'],
+]);
+
 function scanSitePackages(siteDir) {
   const packages = [];
   const problems = [];
@@ -253,22 +262,31 @@ function scanSitePackages(siteDir) {
     if (!e.isDirectory() || !e.name.endsWith('.dist-info')) continue;
     const metaPath = path.join(siteDir, e.name, 'METADATA');
     if (!fs.existsSync(metaPath)) continue;
-    const text = fs.readFileSync(metaPath, 'utf8').split(/\r?\n/);
+    // Python METADATA 的续行仍属前一字段，正文中的示例不能作许可声明。
+    const header = fs.readFileSync(metaPath, 'utf8').split(/\r?\n\r?\n/, 1)[0].replace(/\r?\n[ \t]+/g, ' ');
     const hdr = {};
-    for (const line of text) {
-      if (line === '') break;
+    const classifiers = [];
+    for (const line of header.split(/\r?\n/)) {
       const m = line.match(/^([\w-]+):\s*(.*)$/);
-      if (m) hdr[m[1]] = m[2];
+      if (!m) continue;
+      hdr[m[1]] = m[2];
+      if (m[1] === 'Classifier' && m[2].startsWith('License ::')) {
+        classifiers.push(m[2].slice('License ::'.length).trim());
+      }
     }
-    const classifiers = text.filter(l => /^Classifier:\s*License ::/.test(l)).map(l => l.replace(/^Classifier:\s*License ::\s*/, ''));
     const expr = hdr['License-Expression'] || hdr.License || null;
     const rec = { name: hdr.Name || e.name.replace(/\.dist-info$/, ''), version: hdr.Version || null, license: expr, classifiers, source: expr ? 'field' : 'classifiers' };
-    const acc = {};
-    rec.ok = expr ? evalLicense(expr, acc) : classifiers.length > 0;
-    rec.ids = acc.ids || classifiers;
+    if (expr) {
+      // docs/dependency-audit-0.3.0.md §2.2 已核验此完整 BSD 文案及随附三条款正文。
+      const reviewedBSD = 'BSD license (see license.txt for details), Copyright (c) 2000-2025, ReportLab Inc.';
+      rec.ok = evalLicense(expr === reviewedBSD ? 'BSD-3-Clause' : expr, rec);
+    } else {
+      rec.ids = classifiers.map(c => classifierIds.get(c) ?? c);
+      rec.ok = classifiers.length > 0 && classifiers.every(c => ALLOWED.has(classifierIds.get(c)));
+    }
     packages.push(rec);
     if (!expr && classifiers.length === 0) problems.push({ name: rec.name, issue: 'no License field and no License classifier' });
-    else if (expr && !rec.ok) problems.push({ name: rec.name, issue: `license not in permissive whitelist: ${expr}` });
+    else if (!rec.ok) problems.push({ name: rec.name, issue: `license not in permissive whitelist: ${expr || classifiers.join(', ')}` });
   }
   packages.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   return { root: siteDir, kind: 'site-packages', exists: true, packages, problems };

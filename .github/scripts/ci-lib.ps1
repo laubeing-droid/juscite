@@ -71,7 +71,7 @@ function Invoke-Gate {
     $lines | Where-Object { $_ -match '^S165_SPLITTERS=\[[0-9,\[\]]{1,160}$' } | ForEach-Object { Write-Host "::notice::$_" }
   }
   $tail = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
-  if ($exit -ne 0 -and $Name -match '^app-dir |^installed |^gate.ps1|^verify.ps1|^ZIP |^full candidate') {
+  if ($exit -ne 0 -and $Name -match '^app-dir |^installed |^gate.ps1|^verify.ps1|^ZIP |^Windows baseline |^current and historical |^license scanner |^full candidate') {
     if ($Name -match '^app-dir |^installed ') {
       $trace = ($lines | Where-Object { $_ -match 'waiting for (locator|getBy)|intercepts pointer|probe-(candidate-business-ui|installed-lawyer|installed-legacy-profile)\.mjs:\d+' -and $_ -notmatch 'token|password|cookie|secret|https?://' } | Select-Object -First 4) -join ' '
       if ($trace) { Write-Host ("::notice::{0} {1}" -f $Name, ($trace.Substring(0,[Math]::Min(700,$trace.Length)) -replace '%','%25')) }
@@ -113,7 +113,7 @@ function Write-CiSummary([string]$Title) {
   $counts = $rows | Group-Object status | ForEach-Object { '{0}={1}' -f $_.Name, $_.Count }
   $md += ''; $md += ('**Totals:** ' + ($counts -join ', '))
   Write-Host ("::notice::{0} {1}" -f $Title, ($counts -join ', '))
-  $focus = @($rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213|^privacy P10|^probe-b10|^verify.ps1 independent|^ZIP ' })
+  $focus = @($rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213|^privacy P10|^probe-b10|^verify.ps1 |^current and historical |^Windows baseline |^license scanner |^ZIP ' })
   if ($focus.Count -gt 0) {
     $items = $focus | ForEach-Object { "{0} {1} {2}s" -f $_.gate, $_.status, $_.seconds }
     Write-Host ("::notice::" + ($items -join ', '))

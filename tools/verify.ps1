@@ -3,7 +3,8 @@
 #           3) distribution artifacts
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify.ps1
-#   powershell ... -File tools\verify.ps1 -RegenerateHashes   # after skill/resource edits
+#   powershell ... -File tools\verify.ps1 -Historical         # reproduce the 6f7aed19 failure
+#   powershell ... -File tools\verify.ps1 -RegenerateHashes   # diagnostic export only
 # NOTE: this file and integrity-hashes.txt MUST stay UTF-8 with BOM (PS 5.1).
 # 2026-12-03 业主裁：原「隔离启动」分支（-TestRun 开关）已整体删除——它会搬移真实
 # %APPDATA%\Juscite、按进程名强杀全部 Juscite 进程、删除数据根后还原，且无并发互斥。
@@ -11,6 +12,7 @@
 
 param(
   [switch]$RegenerateHashes,
+  [switch]$Historical,
   [string]$CandidateReference
 )
 
@@ -23,8 +25,15 @@ $distDir  = Join-Path $repoRoot 'packaging\out\dist'
 $hashFile = Join-Path $toolRoot 'integrity-hashes.txt'
 
 # An independent CI job captures the entire candidate tree before first launch.
-# Never allow regeneration into this read-only input. No switch = the original
-# frozen distribution check, including its original manifest and counters.
+# The default verifies a separate, archived build of the same product inputs.
+# Historical mode keeps the original partial scope. Neither input is writable.
+if ($Historical -and ($RegenerateHashes -or $PSBoundParameters.ContainsKey('CandidateReference'))) {
+  throw 'Historical verification cannot be combined with another mode'
+}
+$usePinned = -not ($Historical -or $RegenerateHashes -or $PSBoundParameters.ContainsKey('CandidateReference'))
+if ($RegenerateHashes) {
+  $hashFile = Join-Path $repoRoot 'packaging\out\integrity-hashes.diagnostic.txt'
+}
 if ($PSBoundParameters.ContainsKey('CandidateReference')) {
   if ($RegenerateHashes -or -not $CandidateReference -or $env:GITHUB_JOB -ne 'package') {
     throw 'A Windows candidate requires an independent reference and cannot regenerate it'
@@ -87,7 +96,7 @@ function Get-Manifest {
       $items.Add($rel)
     }
   }
-  if ($CandidateReference) {
+  if ($CandidateReference -or $usePinned) {
     # Retain fixed required files even if absent from BOTH builds.
     $full = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     foreach ($item in $items) { [void]$full.Add($item) }
@@ -124,10 +133,22 @@ if ($RegenerateHashes) {
   [System.IO.File]::WriteAllLines($hashFile, $lines, (New-Object System.Text.UTF8Encoding $true))
   Write-Pass ("regenerated " + $lines.Count + " hashes -> " + $hashFile)
 } else {
-  if (-not (Test-Path $hashFile)) { Write-Fail 'integrity-hashes.txt missing (run -RegenerateHashes once)' }
-  $rows = [System.IO.File]::ReadAllLines($hashFile)
+  if ($usePinned) {
+    $hashFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
+    try {
+      & python (Join-Path $toolRoot 'windows_baseline.py') manifest $hashFile
+      if ($LASTEXITCODE -ne 0) { throw 'Pinned Windows baseline validation failed' }
+      $rows = [System.IO.File]::ReadAllLines($hashFile)
+    } finally {
+      if (Test-Path -LiteralPath $hashFile) { Remove-Item -LiteralPath $hashFile -Force }
+    }
+  } else {
+    if (-not (Test-Path -LiteralPath $hashFile)) { Write-Fail 'Reference manifest missing' }
+    $rows = [System.IO.File]::ReadAllLines($hashFile)
+  }
   $bad = 0; $checked = 0; $missing = 0; $mismatched = 0; $total = 0
-  $expectedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+  $comparer = if ($Historical) { [System.StringComparer]::OrdinalIgnoreCase } else { [System.StringComparer]::Ordinal }
+  $expectedSet = New-Object 'System.Collections.Generic.HashSet[string]' ($comparer)
   foreach ($row in $rows) {
     if ([string]::IsNullOrWhiteSpace($row)) { continue }
     $total++
@@ -168,5 +189,9 @@ foreach ($a in $expectedArtifacts) {
   Write-Pass ($a.Path + " sha256 " + $h)
 }
 
-Write-Pass 'ALL CHECKS PASSED'
+if ($RegenerateHashes) {
+  Write-Output 'Diagnostic inventory only. No baseline was changed or verified.'
+} else {
+  Write-Pass 'ALL CHECKS PASSED'
+}
 exit 0

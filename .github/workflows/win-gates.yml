@@ -104,6 +104,8 @@ jobs:
           . .github/scripts/ci-lib.ps1
           Initialize-Ci
           Invoke-NodeGate 'shell-source vitest run' @('shell-source/node_modules/vitest/vitest.mjs', 'run', '--root', 'shell-source') 20
+          Invoke-NodeTestFiles 'license scanner controls' @('tools/license-scan.test.mjs') 5
+          Invoke-Gate -Name 'Windows baseline controls' -Exe 'python' -ArgList @('tools/test_windows_baseline.py','-v') -TimeoutMin 5 | Out-Null
           Invoke-NodeTestFiles 'runtime native tests' @('runtime/tests/*.test.*') 15
           Invoke-NodeTestFiles 'docs & legal plugin tests' @('plugins/dsh-engine/docs/test/*.test.js', 'plugins/dsh-engine/legal/test/*.test.js') 15
           $global:LASTEXITCODE = 0
@@ -322,24 +324,12 @@ jobs:
           $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')
           $ok = Invoke-Gate -Name 'gate.ps1 -Steps all' -Exe $ps -ArgList ($base + @('tools\gate.ps1', '-Steps', 'all', '-AssetsMode', 'repair')) -TimeoutMin 75
           if (-not $ok) {
-            foreach ($n in @('verify.ps1 baseline', 'verify.ps1 regenerated self-check')) { Skip-Gate $n 'prerequisite gate.ps1 failed' }
+            Skip-Gate 'verify.ps1 baseline' 'prerequisite gate.ps1 failed'
           } else {
-            # Baseline = committed integrity-hashes.txt (author build). A rebuilt tree is expected to drift; reported as-is.
-            Invoke-Gate -Name 'verify.ps1 baseline' -Exe $ps -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
-            $hashFile = 'tools/integrity-hashes.txt'
-            Invoke-Gate -Name 'verify.ps1 -RegenerateHashes' -Exe $ps -ArgList ($base + @('tools\verify.ps1', '-RegenerateHashes')) -TimeoutMin 20 | Out-Null
-            New-Item -ItemType Directory -Force -Path ci-logs/regenerated | Out-Null
-            Copy-Item -LiteralPath $hashFile -Destination ci-logs/regenerated/integrity-hashes.regenerated.txt -Force
-            Invoke-Gate -Name 'verify.ps1 regenerated self-check' -Exe $ps -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
-            # Restore the legacy manifest immediately. Hold the distribution hashes
-            # only until the independent candidate check finishes.
-            & git checkout -- tools/integrity-hashes.txt
-            if ($LASTEXITCODE -ne 0) { Write-Warning "git checkout restore exited $LASTEXITCODE" }
-            # Record every path and both hashes, independently of the legacy verdict above.
-            python -c "import sys;sys.path.insert(0,'tools');from delivery_audit import audit;print('::notice::Frozen paths',audit('tools/integrity-hashes.txt','ci-logs/regenerated/integrity-hashes.regenerated.txt','ci-logs/frozen.tsv'))"
-            if ($LASTEXITCODE -ne 0) { throw 'Failed to record frozen differences' }
-            $global:LASTEXITCODE = 0
+            # Read only the reviewed Windows reference pinned before this run.
+            Invoke-Gate -Name 'verify.ps1 baseline' -Exe 'pwsh' -ArgList ($base + @('tools\verify.ps1')) -TimeoutMin 20 | Out-Null
           }
+          $global:LASTEXITCODE = 0
 
       - name: Retrieve the independent Windows reference
         uses: actions/download-artifact@v4
@@ -356,8 +346,8 @@ jobs:
             Invoke-Gate -Name 'verify.ps1 independent Windows reference' -Exe 'pwsh' -ArgList @('-NoProfile','-File','tools/verify.ps1','-CandidateReference','reference') -TimeoutMin 25 | Out-Null
             Invoke-Gate -Name 'ZIP independent Windows reference' -Exe 'python' -ArgList @('tools/windows_payload.py','archive','reference','packaging/out/dist') -TimeoutMin 15 | Out-Null
           } finally {
-            & git checkout -- tools/integrity-hashes.txt tools/verify.ps1
-            if ($LASTEXITCODE -ne 0) { throw 'Unable to restore frozen distribution files' }
+            & git checkout -- tools/verify.ps1
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to restore distribution artifact anchors' }
           }
           $global:LASTEXITCODE = 0
 
@@ -367,6 +357,10 @@ jobs:
           . .github/scripts/ci-lib.ps1
           Initialize-Ci
           Invoke-Gate -Name 'full candidate inventory' -Exe 'python' -ArgList @('tools/windows_payload.py', 'capture', 'packaging/out/app-dir', 'candidate') -TimeoutMin 15 | Out-Null
+          Invoke-Gate -Name 'current and historical inventory audit' -Exe 'python' -ArgList @('tools/windows_baseline.py','review','candidate','ci-logs/baseline') -TimeoutMin 10 | Out-Null
+          if (Test-Path ci-logs/baseline/counts.json) {
+            Write-Host "::notice::Windows baseline counts $(Get-Content -Raw ci-logs/baseline/counts.json | ConvertFrom-Json | ConvertTo-Json -Compress)"
+          }
           $global:LASTEXITCODE = 0
       - uses: actions/upload-artifact@v4
         if: "!cancelled() && hashFiles('candidate/receipt.json') != ''"
@@ -424,6 +418,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $exe)) { Skip-Gate 'nsis installed cold-start' 'install produced no exe'; Skip-Gate 'nsis overwrite-upgrade + cold-start' 'install produced no exe'; Skip-Gate 'nsis silent uninstall' 'install produced no exe'; exit 0 }
           Invoke-Gate -Name 'installed full file comparison' -Exe 'python' -ArgList @('tools/windows_payload.py','installed',$dir,'candidate','ci-logs/installed') -TimeoutMin 15 | Out-Null
           $engine = Join-Path $dir 'resources/anonymizer-runtime'
+          Invoke-NodeGate 'installed memory persistence and degraded mode' @('.github/scripts/probe-installed-memory.mjs', $dir) 5
           Invoke-NodeGate 'installed privacy rules' @('probes/probe-175-privacy-rules.mjs', $engine) 5
           $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-1')
           Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
@@ -465,7 +460,17 @@ jobs:
           Initialize-Ci
           Invoke-NodeGate 'probe-b10-licenses' @('probes/probe-b10-licenses.mjs') 10
           Get-Content ci-logs/probe-b10-licenses.log | ForEach-Object {
-            if ($_ -match '^(PASS|FAIL) ([A-Z][0-9]+) ') { Write-Host "::notice::B10 $($Matches[2]) $($Matches[1])" }
+            if ($_ -match '^(PASS|FAIL) ([A-Z][0-9]+) ') {
+              Write-Host "::notice::B10 $($Matches[2]) $($Matches[1])"
+            }
+            if ($_ -match '^FAIL (A[2456]) .*?(\[\{.*\}\])$') {
+              $id = $Matches[1]
+              foreach ($finding in (ConvertFrom-Json -InputObject $Matches[2])) {
+                if ($finding.name -match '^[@a-zA-Z0-9._/-]+$' -and $finding.issue -match '^license [a-zA-Z0-9.():+ -]+$') {
+                  Write-Host "::notice::B10 $id $($finding.name) $($finding.issue)"
+                }
+              }
+            }
           }
           $global:LASTEXITCODE = 0
 
@@ -476,9 +481,9 @@ jobs:
           RECEIVER_SPKI: ${{ inputs.receiver_spki }}
         run: |
           $rows = Import-Csv ci-logs/results.tsv -Delimiter "`t"
-          foreach ($gate in @('gate.ps1 -Steps all','verify.ps1 independent Windows reference','ZIP independent Windows reference',
+          foreach ($gate in @('gate.ps1 -Steps all','verify.ps1 baseline','current and historical inventory audit','verify.ps1 independent Windows reference','ZIP independent Windows reference',
             'full candidate inventory','cold-start app-dir run 1','cold-start app-dir run 2','cold-start app-dir run 3',
-            'nsis silent install','installed full file comparison','installed privacy rules','nsis installed cold-start',
+            'nsis silent install','installed full file comparison','installed memory persistence and degraded mode','installed privacy rules','nsis installed cold-start',
             'installed lawyer recovery','installed 14 to 9 profile migration','installed business UI and exported files',
             'installed restart and consent','installed overwrite file comparison','nsis overwrite-upgrade + cold-start',
             'nsis no residual install files','nsis silent uninstall')) {
