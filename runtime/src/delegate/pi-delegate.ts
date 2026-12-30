@@ -202,9 +202,11 @@ export class PiDelegate implements TurnDelegate {
     }
     const images = (input.attachments?.imageAttachments ?? []).map((img) => ({ type: 'image' as const, mimeType: img.mimeType, data: img.dataBase64 }));
     const abortSettle = new Promise<void>((r) => { if (input.signal.aborted) r(); else input.signal.addEventListener('abort', () => r(), { once: true }); });
-    const airplaneAbortedAtStart = this.airplane?.signal?.()?.aborted === true;
+    // Reconnecting replaces the controller. Keep this turn bound to the original signal.
+    const network = this.airplane?.signal?.();
     try {
       if (input.signal.aborted) return;
+      if (network?.aborted) throw new RuntimeApiError('policy_blocked', 'policy_blocked: airplane mode blocked the model request', 403);
       this.stage(live, 'input_received', { stepIndex: live.stepNo });
       const att = input.attachments?.pipelineDetails ?? {};
       this.stage(live, 'pre_send', Object.keys(att).length ? att : undefined);
@@ -212,7 +214,7 @@ export class PiDelegate implements TurnDelegate {
       this.steerBuffer.delete(input.turnId);
       await Promise.race([agent.prompt(modelPrompt, images.length ? images : undefined).then(() => this.stage(live, 'post_send')), abortSettle]);
       if (live.finished || input.signal.aborted) return;
-      if (this.airplane?.signal?.()?.aborted && !airplaneAbortedAtStart && !input.signal.aborted) throw Object.assign(new Error('policy_blocked: airplane mode aborted the in-flight model request'), { code: 'policy_blocked' });
+      if (network?.aborted) throw new RuntimeApiError('policy_blocked', 'policy_blocked: airplane mode aborted the in-flight model request', 403);
       if (getGuardErr()) throw getGuardErr();
       const final = live.finalAssistant;
       if (input.responseSchema && final?.stopReason === 'stop' && !final.content.some((b) => b.type === 'text' && b.text.trim())) throw new Error('model_text_empty');

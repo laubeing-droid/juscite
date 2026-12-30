@@ -24,6 +24,7 @@ export class AirplaneGateStore {
     this.db = openModuleSqlite(dbPath, `CREATE TABLE IF NOT EXISTS airplane_state (
       id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0, reason TEXT, updated_at INTEGER NOT NULL);`);
     this.db.prepare('INSERT OR IGNORE INTO airplane_state (id, enabled, reason, updated_at) VALUES (1, 0, NULL, ?)').run(Date.now());
+    if (this.isOffline()) this.networkController.abort();
   }
 
   get(): AirplaneState {

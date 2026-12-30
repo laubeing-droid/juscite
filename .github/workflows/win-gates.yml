@@ -177,6 +177,23 @@ jobs:
             Invoke-NodeGate $p @("probes/$p.mjs") 15
           }
 
+      - name: Offline model refusal, backup privacy and transfers
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          # The standalone source probes import the workspace outside the plugin host.
+          # Supply the same real shim as the runtime, without a junction in the staged package.
+          $scope = 'plugins/dsh-engine/workspace/node_modules/@deepseek-ai'
+          New-Item -ItemType Directory -Force -Path $scope | Out-Null
+          if (-not (Test-Path "$scope/dsh-tools")) {
+            Copy-Item -Recurse -LiteralPath 'runtime/dsh-shims/@deepseek-ai/dsh-tools' -Destination "$scope/dsh-tools"
+          }
+          foreach ($probe in @('probe-privacy-compliance-pi','probe-97-airplane-switch','probe-c3-airplane','probe-148-backup-assets')) {
+            Invoke-NodeGate $probe @("probes/$probe.mjs") 10
+          }
+          Invoke-NodeGate 'absorb P13-W05' @('probes/absorb-run.mjs','P13','P13-W05') 15
+          $global:LASTEXITCODE = 0
+
       - name: Verdict
         if: always()
         run: |
