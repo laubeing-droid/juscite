@@ -1,0 +1,10 @@
+✔ the client uploading document text sees the rejection, even one byte over the intake cap (3094.048352ms)
+✔ oversized Content-Length is rejected without waiting for the upload (186.474718ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3581.830661
