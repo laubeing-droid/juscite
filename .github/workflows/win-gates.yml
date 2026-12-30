@@ -20,6 +20,7 @@ on:
           - probes
           - package
           - desktop
+          - focused
           - probe-receipt
           - second-receipt
       receiver_spki:
@@ -41,6 +42,67 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  focused:
+    if: github.event_name == 'workflow_dispatch' && inputs.tier == 'focused'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+      - name: Reproduce the previous path check on this runner and run the new confinement tests
+        shell: pwsh
+        run: |
+          git show bc641016:plugins/dsh-engine/workspace/infra/privacy/helpers.js | Set-Content -Encoding UTF8 previous-helpers.mjs
+          @'
+          import { mkdtempSync, realpathSync, mkdirSync } from 'node:fs'
+          import { join } from 'node:path'
+          import { tmpdir } from 'node:os'
+          import { assertInsideOwned } from './previous-helpers.mjs'
+          const root = mkdtempSync(join(tmpdir(),'audit-'))
+          const dir = join(root,'task')
+          mkdirSync(dir)
+          let refused = false
+          try { assertInsideOwned(root,dir,()=>{throw Error('refused')},'compliance_path_invalid',403,false) }
+          catch (e) { if (e.message !== 'refused') throw e; refused = true }
+          console.log('::notice::Previous privacy check', JSON.stringify({refused, alias: /~[0-9]+/.test(root), different: realpathSync.native(dir).toLowerCase() !== dir.toLowerCase()}))
+          '@ | node --input-type=module
+          if ($LASTEXITCODE) { throw 'Previous path comparison failed' }
+          node --test runtime/tests/privacy-owned-path.test.mjs
+      - name: Prepare locked inputs
+        run: |
+          npm.cmd --prefix runtime ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'runtime ci failed' }
+          npm.cmd --prefix shell-source ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'shell ci failed' }
+          npm.cmd --prefix runtime run build
+          if ($LASTEXITCODE) { throw 'runtime build failed' }
+          New-Item -ItemType Directory -Force 'probes/out' | Out-Null
+          New-Item -ItemType Directory -Force 'plugins/dsh-engine/workspace/node_modules/@deepseek-ai' | Out-Null
+          Copy-Item -Recurse 'runtime/dsh-shims/@deepseek-ai/dsh-tools' 'plugins/dsh-engine/workspace/node_modules/@deepseek-ai/dsh-tools'
+      - name: Read real DOCX and reject damaged input
+        run: node --test runtime/tests/workspace-docx-intake.test.mjs
+      - name: Original Python compliance and M21 probe
+        if: "!cancelled()"
+        run: |
+          node probes/probe-privacy-compliance-pi.mjs 2>&1 | Tee-Object -FilePath privacy.txt
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content privacy.txt | Where-Object { $_ -match '^(ComplianceError|AssertionError|Error|TypeError|ReferenceError|[ ]+code:)' -and $_ -notmatch 'cookie|token|secret|key|password' } | Select-Object -First 3 | ForEach-Object { Write-Host "::error::$_" }
+            throw 'compliance failed'
+          }
+      - name: Original P01-W60
+        if: "!cancelled()"
+        run: |
+          node probes/absorb-run.mjs P01 P01-W60 2>&1 | Tee-Object -FilePath intake.txt
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content intake.txt | Where-Object { $_ -match '^FAIL P01' } | ForEach-Object { Write-Host "::error::$_" }
+            throw 'P01-W60 failed'
+          }
+
   read-probe-receipt:
     if: github.event_name == 'workflow_dispatch' && (inputs.tier == 'probe-receipt' || inputs.tier == 'second-receipt') && github.ref == 'refs/heads/fix/windows-payload'
     runs-on: ubuntu-latest

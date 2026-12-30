@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { assertInsideOwned, assertOwnedExact } from '../../plugins/dsh-engine/workspace/infra/privacy/helpers.js';
+
+test('accept a local task in the Windows temporary directory and reject redirected task paths', t => {
+  const root = mkdtempSync(join(tmpdir(), 'juscite-owned-'));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const fail = code => { throw new Error(code); };
+  const tasks = join(root, 'tasks');
+  const user = join(root, 'elsewhere');
+  const task = join(tasks, 'job');
+  mkdirSync(task, { recursive: true });
+  mkdirSync(user);
+  writeFileSync(join(user, 'state'), 'test');
+  const file = join(task, 'state');
+  writeFileSync(file, 'test');
+  const check = value => assertInsideOwned(tasks, value, fail, 'outside');
+  console.log('directory spelling differs:', realpathSync.native(root).toLowerCase() !== resolve(root).toLowerCase());
+  assert.equal(check(file), file);
+  assertOwnedExact(file, fail);
+  assert.throws(() => check(join(user, 'state')), /outside/);
+  const link = join(tasks, 'link');
+  symlinkSync(user, link, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => check(join(link, 'state')), /outside/);
+  assert.throws(() => assertOwnedExact(join(link, 'state'), fail), /privacy_document_path_invalid/);
+  const nested = join(tasks, 'short~1');
+  symlinkSync(task, nested, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => check(join(nested, 'state')), /outside/);
+});

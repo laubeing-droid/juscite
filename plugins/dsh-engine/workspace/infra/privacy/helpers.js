@@ -1,7 +1,7 @@
 /** Shared low-level helpers for workspace privacy & compliance modules. */
 import { spawn } from 'node:child_process'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export const BASE_CHILD_ENV_KEYS = [
   'PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP',
@@ -36,8 +36,26 @@ export function decodeBase64Strict(encoded, maxBytes, {
 
 const normFs = value => (process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value))
 
+// Windows may give us an 8.3 spelling of TEMP. Only accept a differing spelling
+// when each component denotes the same file and none is a symlink or junction.
+function matchesNativePath(path) {
+  let actual = realpathSync.native(path), requested = resolve(path)
+  if (normFs(actual) === normFs(requested)) return true
+  if (process.platform !== 'win32') return false
+  while (normFs(actual) !== normFs(requested)) {
+    if (dirname(requested) === requested || dirname(actual) === actual) return false
+    if (basename(requested).toLowerCase() !== basename(actual).toLowerCase() &&
+        !/^[^\\/]{1,6}~[0-9]+(?:\.[^.]{1,3})?$/.test(basename(requested))) return false
+    const a = lstatSync(requested, { bigint: true }), b = lstatSync(actual, { bigint: true })
+    if (a.isSymbolicLink() || b.isSymbolicLink() || !a.ino || a.dev !== b.dev || a.ino !== b.ino) return false
+    requested = dirname(requested)
+    actual = dirname(actual)
+  }
+  return true
+}
+
 export function assertOwnedExact(targetPath, errFn, code = 'privacy_document_path_invalid', status = 503) {
-  if (normFs(realpathSync.native(targetPath)) !== normFs(targetPath) || lstatSync(targetPath).isSymbolicLink()) {
+  if (!matchesNativePath(targetPath) || lstatSync(targetPath).isSymbolicLink()) {
     errFn(code, status)
   }
 }
@@ -47,10 +65,10 @@ export function assertInsideOwned(root, targetPath, errFn, code, status = 403, m
   const rel = relative(root, abs)
   if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) errFn(code, status)
   if (mustExist || existsSync(abs)) {
-    for (let cur = abs; cur !== root; cur = dirname(cur)) {
+    for (let cur = abs; normFs(cur) !== normFs(root); cur = dirname(cur)) {
       if (lstatSync(cur).isSymbolicLink()) errFn(code, status)
     }
-    if (normFs(realpathSync.native(abs)) !== normFs(abs)) errFn(code, status)
+    if (!matchesNativePath(abs)) errFn(code, status)
   }
   return abs
 }
