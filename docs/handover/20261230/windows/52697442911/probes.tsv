@@ -1,0 +1,75 @@
+gate	status	seconds
+shell-source vitest run	PASS	21.3
+runtime native tests	PASS	11.8
+docs & legal plugin tests	PASS	15
+brand-scan .github	PASS	0.1
+brand-scan runtime/src	PASS	0.1
+brand-scan shell-source/src	PASS	0.5
+publish-guard selftest	PASS	10.7
+publish-guard tree HEAD	PASS	27.5
+com-office-fidelity selftest (#224)	PASS	0.6
+absorb PREP	PASS	2.1
+probe-health	PASS	3.1
+probe-regress-http-face	PASS	1.1
+privacy P10-W60	PASS	12.1
+privacy P10-W62	PASS	7.9
+privacy P10-W53	PASS	17.3
+probe-b10-security	PASS	6.5
+probe-d1-contract-table	PASS	0.5
+probe-host-route-table	PASS	4.6
+probe-56 NTFS realpath boundary	PASS	1.9
+absorb P13-W183	PASS	0.1
+absorb P13-W184	PASS	0.2
+absorb P13-W192	PASS	1.8
+absorb P13-W193	PASS	0.4
+absorb P13-W92	PASS	2.5
+absorb P07-W210	PASS	50.4
+absorb P11-W203	PASS	0.1
+absorb P08-W05	PASS	4.2
+probe-58-updater-stream-error	PASS	2.5
+probe-81-gui-update-contract	PASS	2.1
+probe-85-updater-backpressure	PASS	3.5
+gates-five (b9=skip)	PASS	11.8
+b9-consistency FULL (as-is)	ENV_LIMIT	0.1
+probe-b0r7-smoke (Electron shell smoke)	PASS	20.5
+probe-213-dev-plugin-pool (#213)	PASS	43
+probe-54-workspace-ipc-family (#205)	PASS	3.5
+absorb P01-W60 (#188)	PASS	13.2
+absorb P01-W207 (#207)	PASS	56.7
+absorb P03-W52 (#222)	PASS	2.4
+absorb P06-W09 (#187) iter 1/5	PASS	112.4
+absorb P06-W09 (#187) iter 2/5	PASS	107.3
+absorb P06-W09 (#187) iter 3/5	PASS	111
+absorb P06-W09 (#187) iter 4/5	PASS	108.7
+absorb P06-W09 (#187) iter 5/5	PASS	112.8
+absorb P06-W09 (#187) 5/5 consecutive	PASS	552.2
+absorb P07-W201	PASS	0.4
+absorb P07-W209	PASS	1.8
+absorb P07-W226	PASS	0.1
+absorb P10-W206	PASS	29.8
+absorb P11-W202	PASS	0.1
+absorb P11-W204	PASS	0.2
+absorb P11-W205	PASS	0.3
+absorb P11-W208	PASS	0.1
+absorb P13-W194	PASS	0.1
+absorb P13-W211	PASS	0.9
+absorb P13-W214	PASS	0.9
+absorb P13-W231	PASS	0.1
+probe-b6-g6-rich-copy	ENV_LIMIT	25.4
+probe-210-sidebar-squeeze	PASS	45.2
+probe-131-patent-ui	PASS	7.4
+probe-137-gateway-ui	PASS	225.4
+probe-136-access-ui	PASS	11.1
+probe-138-profile-ui	PASS	7.5
+probe-144-calculator-ui	PASS	5.9
+probe-144-finance-ui	PASS	6.4
+probe-167-case-ui	PASS	4.4
+probe-128-viz-ui	PASS	7.4
+probe-b4-ui-slots	PASS	7.6
+probe-b14-knowledge-client	PASS	58.6
+probe-b6-02-diagnostics	PASS	9.6
+probe-privacy-compliance-pi	PASS	6.2
+probe-97-airplane-switch	PASS	7
+probe-c3-airplane	PASS	4.6
+probe-148-backup-assets	PASS	25.8
+absorb P13-W05	PASS	1.8

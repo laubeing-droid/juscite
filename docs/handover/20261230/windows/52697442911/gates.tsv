@@ -1,0 +1,29 @@
+gate	status	seconds
+gate.ps1 -Steps all	PASS	1485.4
+verify.ps1 baseline	FAIL	25.9
+verify.ps1 -RegenerateHashes	PASS	26.1
+verify.ps1 regenerated self-check	PASS	25.9
+verify.ps1 independent Windows reference	PASS	41.4
+ZIP independent Windows reference	PASS	19.7
+full candidate inventory	PASS	12
+cold-start app-dir run 1	PASS	4.9
+cold-start app-dir run 2	PASS	4.7
+cold-start app-dir run 3	PASS	4.6
+P13-W183 warm packaging tree	PASS	1.1
+P13-W184 (#200 Content-Length) run 1	PASS	0.3
+P13-W184 (#200 Content-Length) run 2	PASS	0.2
+P13-W184 (#200 Content-Length) run 3	PASS	0.2
+nsis silent install	PASS	389.2
+installed full file comparison	PASS	16.1
+installed privacy rules	PASS	1.1
+nsis installed cold-start	PASS	0
+installed lawyer recovery	PASS	14.2
+installed 14 to 9 profile migration	PASS	5.3
+installed business UI and exported files	PASS	99.9
+installed restart and consent	PASS	14.7
+installed overwrite file comparison	PASS	16.5
+nsis overwrite-upgrade + cold-start	PASS	417.3
+nsis true N-1 to N upgrade	NOT_RUN	0
+nsis no residual install files	PASS	0
+nsis silent uninstall	PASS	0.2
+probe-b10-licenses	FAIL	0.8
