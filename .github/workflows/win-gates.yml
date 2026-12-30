@@ -20,6 +20,7 @@ on:
           - probes
           - package
           - desktop
+          - probe-receipt
       receiver_spki:
         description: Optional RSA public key (base64 DER SPKI) for an encrypted internal test installer
         required: false
@@ -39,6 +40,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  read-probe-receipt:
+    if: github.event_name == 'workflow_dispatch' && inputs.tier == 'probe-receipt' && github.ref == 'refs/heads/fix/windows-payload'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52692130312
+          name: win-gates-probes-logs-52692130312
+          path: receipts
+      - name: Read only failure details from the original synthetic probes
+        run: |
+          python3 - <<'PY'
+          import csv,json,re,pathlib
+          [table]=pathlib.Path('receipts').rglob('results.tsv')
+          for row in csv.DictReader(table.open(encoding='utf-8-sig'),delimiter='\t'):
+            label=row['gate']
+            if 'P10-W206' not in label: continue
+            file=table.parent/(re.sub('[^A-Za-z0-9._-]','_',label)+'.log')
+            print('::notice::Gate',label,row['status'],row['seconds'])
+            if not file.exists(): continue
+            lines=file.read_text(encoding='utf-8-sig',errors='replace').splitlines()
+            for i,line in enumerate(lines):
+              if re.search('^(FAIL |AssertionError|Error:|TypeError|ReferenceError|.*Error \\[)',line):
+                sample=[s[:220] for s in lines[i:i+10] if s.strip() and not re.search('(?i)token|cookie|password|bearer|api.?key|auth|headers|https?://|secret|userprofile|-----BEGIN',s)]
+                print('::notice::Details',json.dumps(sample,ensure_ascii=False).replace('%','%25')[:1600])
+                break
+          PY
+
   probes:
     name: Windows probes and UI
     if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'probes'
