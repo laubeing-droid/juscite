@@ -1,0 +1,7 @@
+frozen.tsv 10626 10946 6921 {'mismatched': 2586, 'unexpected': 4025, 'missing': 3705}
+from-2883c6f5.tsv 73440 73570 73439 {'mismatched': 433, 'unexpected': 131, 'missing': 1}
+original paths {'changed': 389, 'same observed bytes': 6145, 'retired': 11, 'same frozen bytes': 3387}
+materials-lib 43 retained; 43 byte-identical
+research 26 retained; 26 byte-identical
+video 6 retained; 6 byte-identical
+all locked assets 22971 deployed paths 22919

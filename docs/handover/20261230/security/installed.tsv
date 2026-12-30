@@ -1,0 +1,14 @@
+scope	name	severity	location	version	evidence	sha256
+runtime	@xenova/transformers	high	resources/app.asar.unpacked/juscite/node_modules/@xenova/transformers	2.17.2	identical-manifest	0d605ca8d31ccbcff74729534f6f5e2f722d047c534cef6f53fafd22ef0b4c3d
+runtime	adm-zip	high	resources/app.asar.unpacked/juscite/node_modules/adm-zip	0.5.18	identical-manifest	6fd3269ff43d7d95244725c6e80e00478a0022b87a2cf22a97441a3c8164af25
+runtime	onnx-proto	high	resources/app.asar.unpacked/juscite/node_modules/onnx-proto	4.0.4	identical-manifest	8cd708f578db632bc4dad53e5046df20e39de1e1ae72e756bf53605ec5592706
+runtime	onnxruntime-node	moderate	resources/app.asar.unpacked/juscite/node_modules/onnxruntime-node	1.24.3	identical-manifest	30510b52b3ba218598fd66d9e958ee1540a259ab474de5fc85365be25767094c
+runtime	onnxruntime-web	high	resources/app.asar.unpacked/juscite/node_modules/onnxruntime-web	1.14.0	identical-manifest	c238d02785f6449ccb642e883a4d6e5f60919154328092e1a3b67f7f10a6e597
+runtime	protobufjs	high	resources/app.asar.unpacked/juscite/node_modules/onnx-proto/node_modules/protobufjs	6.11.6	identical-manifest	8dd45ce37a858d238b55202f6a237f7f852d8118aa872da2dfdb6dbb4c691a2b
+runtime	sharp	high	resources/app.asar.unpacked/juscite/node_modules/sharp	0.32.6	identical-manifest	610d9cf008aa9d52925965ec2bf3fcf6870953062becea022212dbf3824eb59b
+memos	@huggingface/transformers	high	resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/node_modules/@huggingface/transformers	4.2.0	identical-manifest	9cf12901d934e5a0628c6f163484abade392ab2d3b369d458ed3dfdeaa7f9a39
+memos	adm-zip	high	resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/node_modules/adm-zip	0.5.18	identical-manifest	6fd3269ff43d7d95244725c6e80e00478a0022b87a2cf22a97441a3c8164af25
+memos	esbuild	low	resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/node_modules/esbuild	0.27.7	identical-manifest	9ce21c976ffbbb95001f460e9e8af7c6d719f748eb70441e617a14dd0b68a5b8
+memos	onnxruntime-node	moderate	resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/node_modules/onnxruntime-node	1.24.3	identical-manifest	30510b52b3ba218598fd66d9e958ee1540a259ab474de5fc85365be25767094c
+memos	sharp	high	resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/node_modules/sharp	0.34.5	identical-manifest	e6be69319929151be3aa240bf1485f25a3477cb6d2286f92510b9fceb3cbef26
+memos	uuid	moderate	resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/node_modules/uuid	10.0.0	identical-manifest	1c4ac7a2f43cbdae537c44c2b4e86e86ded3be75e4f6e545acc4341716050b6c

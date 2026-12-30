@@ -1,0 +1,7 @@
+2 gate(s) FAILED: verify.ps1 baseline, probe-b10-licenses
+verify.ps1 independent Windows reference PASS 68.4s, ZIP independent Windows reference PASS 33.1s, cold-start app-dir run 1 PASS 4.9s, cold-start app-dir run 2 PASS 4.7s, cold-start app-dir run 3 PASS 4.7s, nsis silent install PASS 524.3s, installed full file comparison PASS 29.3s, installed privacy rules PASS 1.7s, nsis installed cold-start PASS 0s, installed lawyer recovery PASS 21.3s, installed 14 to 9 profile migration PASS 8.3s, installed business UI and exported files PASS 149.2s, installed restart and consent PASS 23s, installed overwrite file comparison PASS 28.8s, nsis overwrite-upgrade + cold-start PASS 549.1s, nsis true N-1 to N upgrade NOT_RUN 0s, nsis no residual install files PASS 0s, nsis silent uninstall PASS 0.2s, probe-b10-licenses FAIL 1.2s
+Windows packaging, install and cold start FAIL=2, NOT_RUN=1, PASS=25
+verify.ps1 baseline [FAIL] unexpected resources\app.asar.unpacked\juscite\plugins\dsh-engine\workspace\video\main\services\video\videoDigestProjection.js [FAIL] 10316 hash failures (3705 missing, 2586 mismatched, 4025 unexpected) of 10626 baseline (6921 hashed)
+privacy P10-W60 PASS 11.3s, privacy P10-W62 PASS 6.7s, privacy P10-W53 PASS 12.9s, probe-b10-security PASS 5.3s, gates-five (b9=skip) PASS 11.2s, probe-213-dev-plugin-pool (#213) PASS 71.5s
+Windows probes and UI ENV_LIMIT=2, PASS=72
+Independent payload comparison {"baseline": 73570, "actual": 73570, "hashed": 73570, "missing": 0, "mismatched": 0, "unexpected": 0}
