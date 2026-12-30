@@ -1,0 +1,6 @@
+ARTIFACTS=./probes/out/p10-w62-y0XY80
+FAIL P10-W62: scrub: {"ok":false,"code":"anonymizer_operation_failed"}
+
+503 !== 200
+
+ABSORB P10 0/1

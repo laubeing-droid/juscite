@@ -1,0 +1,40 @@
+✔ resolveB1Format 支持四种格式与 .htm，大小写不敏感 (1.974801ms)
+✔ parseB1Buffer 按扩展名分派到 CSV (1.508912ms)
+✔ parseB1Buffer 不支持的类型抛 UNSUPPORTED_TYPE (0.634348ms)
+✔ parseB1ImportEnabled 默认关闭，仅 1/true 开启 (0.247807ms)
+✔ detectCsvDelimiter 在引号外统计并选择出现最多的分隔符 (1.712382ms)
+✔ parseCsvRecords 处理引号内逗号/换行与双引号转义 (1.020119ms)
+✔ looksLikeCsvHeader 排除全数字首行 (0.409756ms)
+✔ parseCsvBuffer 输出表头行与数据行锚点 (1.018366ms)
+✔ parseCsvBuffer 兼容 GBK 编码并给 ENCODING_FALLBACK 警告 (1.029383ms)
+✔ parseCsvBuffer 分号分隔与无表头 (0.42567ms)
+✔ parseCsvBuffer 空文件/只有表头时报错 (0.71662ms)
+✔ parseCsvBuffer 超限截断并追加 TRUNCATED (0.571856ms)
+✔ parseEpubBuffer 按 spine 顺序输出章节与锚点 (32.058673ms)
+✔ parseEpubBuffer 正文加密报 DRM_PROTECTED (5.252748ms)
+✔ parseEpubBuffer 缺 container.xml 报 MALFORMED_FILE (2.77881ms)
+✔ parseEpubBuffer 空章节报 EMPTY_CONTENT (8.248129ms)
+✔ resolveZipPath 拒绝越界与绝对路径 (0.52735ms)
+✔ decodeHtmlEntities 支持命名实体与数字码点 (1.617432ms)
+✔ extractHtmlText 剔除脚本样式并保留标题/heading/行号 (3.203318ms)
+✔ parseHtmlBuffer 输出 heading 块与 line 块 (1.44703ms)
+✔ parseHtmlBuffer 兼容 GBK meta 声明 (1.228627ms)
+✔ parseHtmlBuffer 标题缺失时退化文件名 (0.920381ms)
+✔ parseHtmlBuffer 超限截断并追加 TRUNCATED (1.330528ms)
+✔ parseHtmlBuffer 空正文报 EMPTY_CONTENT (3.892997ms)
+✔ extractPptxParagraphs 按段落聚合 run 并解码实体 (2.466197ms)
+✔ parsePptxBuffer 按页码数字排序并提取备注 (20.441282ms)
+✔ parsePptxBuffer 无文本时给 LOW_TEXT_CONTENT 而不是静默空文档 (1.407272ms)
+✔ parsePptxBuffer 缺少 slides 视为结构异常 (1.31175ms)
+✔ parsePptxBuffer 非 ZIP 内容报 CORRUPTED_FILE (0.497826ms)
+✔ assertArchiveBudget 正常包放行 (1.574158ms)
+✔ assertArchiveBudget 条目数超限拒绝 (6.6128ms)
+✔ assertArchiveBudget 解压体积超限拒绝 (0.24327ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 404.524079

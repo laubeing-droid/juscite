@@ -1,0 +1,31 @@
+ok   A1.1 ephemeral-token notice on stderr - [juscite runtime] JUSCITE_RUNTIME_TOKEN not set - an ephemeral per-boot Bearer token is enforced (pass --insecure explicitly to disable auth)
+ok   A1.2 /health 200 unauthenticated - status=200
+ok   A1.3 no-token boot still 401s /v1/threads without Bearer - status=401 msg=bearer token required
+ok   A1.4 /v1/runtime/info 401 without Bearer - status=401
+ok   A2.1 token mode: no Bearer -> 401 - status=401
+ok   A2.2 token mode: wrong Bearer -> 401 - status=401
+ok   A2.3 token mode: right Bearer -> 200 - status=200
+ok   B1 rebinding Host on /v1/threads -> 403 forbidden - status=403 host header not allowed (dns rebinding guard)
+ok   B2 rebinding Host on /health -> 403 - status=403
+ok   B3 rebinding Host on SSE endpoint -> 403 - status=403
+ok   B4 Host localhost:<port> allowed - status=200
+ok   B5 Host 127.0.0.1:<port> allowed - status=200
+ok   B6 missing Host header refused (parser 400 / guard 403) - status=400
+ok   A3.1 explicit --insecure allows unauthenticated requests - status=200
+ok   C1 knowledge face retired -> named 404（写/读两面均无路由，#120） - write=404 read=404
+ok   C8 attachment absolute-outside -> 400 attachment_validation_failed - status=400 sourcePath escapes the managed roots (store root, thread workspace, wo
+ok   C9 attachment ../ escape -> 400 - status=400
+ok   C10 attachment UNC -> 400 - status=400
+ok   C11 attachment NUL path -> 400 - status=400
+ok   C12 attachment workspace file passes -> 201 - status=201
+ok   C12b legacy core /data-compliance/tasks retired -> 404（#175） - status=404
+ok   C13 compliance filePath outside roots -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C14 compliance filePath drive-switch -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C15 compliance filePath UNC -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C16 compliance filePath NUL -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C17 compliance outputDir outside roots -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C18 compliance inline workspace payload passes path guard (200/201 or 503 env-unconfigured) - status=503 compliance_not_configured
+ok   C19 outside decoy file untouched by all traversal payloads - content=DECOY-UNTOUCHED
+ok   D1 insecure server: forged Host on info -> 403 - status=403
+ok   D2 insecure server: forged Host on threads -> 403 - status=403
+PASS: probe-b10-security (30 checks: 鉴权A/Host-B/穿越C/rebinding-D 全档绿)

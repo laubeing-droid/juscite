@@ -1,0 +1,7 @@
+SCOPE_ROOT /tmp/juscite-175-scopes-19HoKD
+PASS invalid expression denied with rules_bad_pattern, no DB insert
+PASS same input, separate cases, exact three candidates each, all pending redaction
+PASS review snapshot immutable, new review observes changes
+PASS foreign context cannot start job
+PASS four scoped test markers absent in plaintext from vault DB and WAL
+WORKER_EXIT {"pid":24443,"status":0,"signal":null,"error":null}

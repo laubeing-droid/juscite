@@ -1,0 +1,18 @@
+PASS actual-CLI-empty-store
+PASS same-explicit-public-owner-file
+PASS public-CLI-preserves-header-rows
+PASS two-P-writes-one-revision-one-winner
+PASS failed-revision-has-no-side-effect
+PASS real-owner-rejects-malformed-regex
+PASS error-never-echoes-rule-input
+PASS public-owner-detects-black-white-conflict
+PASS disable-is-owner-operation
+PASS enable-is-owner-operation
+PASS delete-is-owner-operation
+PASS reopen-keeps-real-owner-revision
+PASS no-guessing-default-file
+PASS DSH-rule-gap-is-explicit
+PASS owned-process-cancel-waits-close
+PASS closed-owner-refuses-new-process
+RESULT 16/16 PASS; 0 FAIL
+SCOPE real public rules owner only; human review/NER/document effect not asserted by this probe

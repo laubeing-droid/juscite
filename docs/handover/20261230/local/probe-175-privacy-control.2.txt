@@ -1,0 +1,11 @@
+FAIL normal-P-owner-mount
+FAIL actual-privacy-exact-route-denominator-47
+file://./probes/probe-175-privacy-control.mjs:45
+const call=async(action,input,extra={})=>{const path='/api/juscite-workspace/privacy/'+action,route=host.connectionFetchResolve(path.split('?')[0]),response=await route.fetch(new Request(origin+path,{method:input===undefined?'GET':'POST',headers:{cookie:'synthetic=owner',...extra},...(input===undefined?{}:{body:JSON.stringify(input)})}));return{status:response.status,...await response.json()}}
+                                                                                                                                                                         ^
+
+TypeError: Cannot read properties of undefined (reading 'fetch')
+    at call (file://./probes/probe-175-privacy-control.mjs:45:170)
+    at file://./probes/probe-175-privacy-control.mjs:58:49
+
+Node.js v26.13.1

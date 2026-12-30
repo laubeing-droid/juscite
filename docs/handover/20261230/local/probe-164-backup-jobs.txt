@@ -1,0 +1,64 @@
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    'cancel:POST',
+    'exit-config:GET,POST',
+    'exit:POST',
+    'export:POST',
++   'history:GET,HEAD',
+    'prepare:POST',
+    'rollback:GET,HEAD',
++   'schedule:GET,HEAD,POST',
++   'scoped-export:POST',
+    'status:GET,HEAD',
+    'sync/cancel:POST',
+    'sync/config:GET,POST',
+    'sync/download:POST',
+    'sync/list:POST',
+
+    at file://./probes/probe-164-backup-jobs.mjs:74:12
+    at check (file://./probes/probe-164-backup-jobs.mjs:49:39)
+    at file://./probes/probe-164-backup-jobs.mjs:70:3 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [
+    'cancel:POST',
+    'exit-config:GET,POST',
+    'exit:POST',
+    'export:POST',
+    'history:GET,HEAD',
+    'prepare:POST',
+    'rollback:GET,HEAD',
+    'schedule:GET,HEAD,POST',
+    'scoped-export:POST',
+    'status:GET,HEAD',
+    'sync/cancel:POST',
+    'sync/config:GET,POST',
+    'sync/download:POST',
+    'sync/list:POST',
+    'sync/upload:POST'
+  ],
+  expected: [
+    'cancel:POST',
+    'exit-config:GET,POST',
+    'exit:POST',
+    'export:POST',
+    'prepare:POST',
+    'rollback:GET,HEAD',
+    'status:GET,HEAD',
+    'sync/cancel:POST',
+    'sync/config:GET,POST',
+    'sync/download:POST',
+    'sync/list:POST',
+    'sync/upload:POST'
+  ],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v26.13.1

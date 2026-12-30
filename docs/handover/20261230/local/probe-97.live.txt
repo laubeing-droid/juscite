@@ -1,0 +1,32 @@
+== 1) fresh tsc build of HEAD source (shell node-side + runtime) ==
+PASS [build/fresh] HEAD 两端临时 tsc 构建成功（shell node 面 + runtime 面，exit 0） :: ./runtime/node_modules/typescript/bin/tsc | ./shell-source/node_modules/typescript/bin/tsc
+== 2) W static wiring ==
+PASS [W1-channel-whitelist] airplane:get/set 在 INVOKE_CHANNELS 白名单（源+产物） :: src=true out=true
+PASS [W1b-channel-count] 编译产物 INVOKE_CHANNELS.length == 125（全量白名单对齐现行通道数） :: len=125
+PASS [W2-preload-methods] preload getAirplaneState/setAirplaneState 两方法 invoke 两通道（源+产物）
+PASS [W3-main-handlers] main put(airplane:get/set) 两 handler 指向既有 M21 state 路由（源+产物；零新路由）
+PASS [W4-renderer-first-screen] 设置首屏专门开关：AirplaneModeCard 在 general 段第一卡（位于 GeneralPreferencesCard/sectionGeneral 卡之前=首屏可见，DoD②）+探针锚 data-97-airplane-toggle+读写走 getAirplaneState/setAirplaneState+SettingsView 缺省段=general :: cardAt=15588 generalCardAt=15622
+PASS [W5-i18n-a26-copy] i18n zh/en 跑路版 A26 文案锚（zh「开启离线模式，禁止 Juscite 联网」逐字）+状态/失败具名键
+PASS [W6-no-localstorage] 非 localStorage 负向钉：general 段零 localStorage 成员访问（状态经 IPC，持久真源=runtime 模块库）
+PASS [W7-i1-zero-new-routes] I-1 不动：runtime airplane-gate.ts 路由注册仍恰 3 条（GET/POST state + outbound-check，零增长） :: routes=3
+== 3) shell compiled handlers (buildHandlers) ==
+PASS [P1-handlers-restored] 壳 handler 面恰有两通道实现（airplane:get/set 均 R 态，非响亮桩）
+PASS [P2-set-guard] airplane:set 非 boolean enabled → 具名 throw（壳外边界防御，先于 runtime 校验） :: airplane:set requires boolean enabled
+== 4) full chain: shell handler -> runtime M21 gate ==
+PASS [P3-runtime-ready] HEAD runtime 起服就绪（JUSCITE_READY，stub delegate） :: xplicit probe seam)
+[juscite runtime] delegation ready (delegate_task; maxParallel=2, maxChildRuns=8)
+[juscite runtime] [dsh-host-phase] stage-before plugin=@juscite/dsh-workspace at_ms=1798602998743
+
+PASS [P4-get-initial] airplane:get 初始 {enabled:false}（默认在线；RuntimeRequestResult 裸面 body 原文） :: 200 {"enabled":false,"reason":null,"updatedAt":1798602998696}
+PASS [P5-set-on] airplane:set {enabled:true} → 200 {enabled:true, reason 透传}（经真 HTTP 落模块库） :: 200 {"enabled":true,"reason":"probe-97 离线演练","updatedAt":1798602998913}
+PASS [P6-deny-while-on] DoD① 闸 on→出站具名拒绝：runtime outbound-check 403 policy_blocked（message 具名到域；穷举矩阵=probe-m21-outbound-gate） :: 403 {"code":"policy_blocked","message":"airplane mode: outbound blocked (mcp.example)"}
+PASS [R1-restart-ready] on 态重启：runtime 同 dataDir 重 spawn 就绪 :: legation ready (delegate_task; maxParallel=2, maxChildRuns=8)
+[juscite runtime] [dsh-host-phase] stage-before plugin=@juscite/dsh-workspace at_ms=1798603000720
+
+PASS [R2-state-persisted] DoD② 重启后保持：airplane:get 回读仍 on（真源=模块库单行，非壳侧第二份持久化） :: 200 {"enabled":true,"reason":"probe-97 离线演练","updatedAt":1798602998913}
+PASS [R3-deny-persisted] 重启后 deny 面同持久：outbound-check 仍 403 policy_blocked（不静默降级为缓存假成功） :: 403 {"code":"policy_blocked","message":"airplane mode: outbound blocked (laws.example)"}
+PASS [R4-db-landing] 持久真源落位：<dataDir>/modules/juscite.airplane.gate.db（Host 偏好面=runtime 模块库，壳零双写） :: /tmp/juscite-97-rt-FxfyWr/modules/juscite.airplane.gate.db
+PASS [P7-set-off] airplane:set {enabled:false} → 200 {enabled:false}（DoD① off→全恢复前半） :: 200 {"enabled":false,"reason":null,"updatedAt":1798603000922}
+PASS [P8-restore-allow] DoD① off→全恢复：同域 outbound-check 放行 {allowed:true}（开关可逆，§5.3 M21 不静默降级） :: 200 {"allowed":true}
+
+probe-97-airplane-switch: ALL PASS (21 checks)

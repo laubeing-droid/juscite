@@ -1,0 +1,57 @@
+{
+  "revision": "cf1970d101f7243cc371bf088a987fe296978f24",
+  "payload_sha256": "1d7774429ad2320c75c3f402a11c2be2b49847ce5f53cef30e5e077ebc78368d",
+  "payload_entries": 73440,
+  "installed_notice": "807068b93b7f7ce7ffd1287a772d24faa52f4de246ea5db33b5d09040009b1d1",
+  "reference_notice": "807068b93b7f7ce7ffd1287a772d24faa52f4de246ea5db33b5d09040009b1d1",
+  "candidate_notice": "357b731b3a9eb1a06cf8f1bc9ad3a4533363a08f6cec3984b90942ef317cf0a8",
+  "reference_rows": 61,
+  "candidate_rows": 142,
+  "wheel_files": 142,
+  "interview": 73,
+  "unique_wheel_bytes": 133,
+  "distinct_distributions": 127,
+  "wheel_bytes_mismatched_or_missing": 0,
+  "unexpected_wheels": [],
+  "other_wheel_locations": [
+    "resources/app.asar.unpacked/juscite/plugins/dsh-engine/legal/upstream/legal-sidecar/wheel/defusedxml-0.7.1-py2.py3-none-any.whl",
+    "resources/interview-runtime/site/scipy-1.18.1-cp312-cp312-win_amd64.whl",
+    "resources/office-runtime/addons/legal-reasoning/wheels/annotated_types-0.8.0-py3-none-any.whl",
+    "resources/office-runtime/addons/legal-reasoning/wheels/pydantic-2.10.4-py3-none-any.whl",
+    "resources/office-runtime/addons/legal-reasoning/wheels/pydantic_core-2.27.2-cp311-cp311-win_amd64.whl",
+    "resources/office-runtime/addons/legal-reasoning/wheels/typing_extensions-4.16.0-py3-none-any.whl",
+    "resources/office-runtime/python/Lib/ensurepip/_bundled/pip-24.0-py3-none-any.whl",
+    "resources/office-runtime/python/Lib/ensurepip/_bundled/setuptools-79.0.1-py3-none-any.whl"
+  ],
+  "reference_unmatched_by_name_version_license": 69,
+  "candidate_unmatched_by_path_name_version_license": 0,
+  "candidate_extra_rows": 0,
+  "wheels_no_named_notice_files": 8,
+  "npm_by_root": {
+    "resources/app.asar.unpacked/juscite": 392,
+    "resources/app.asar.unpacked/juscite/node_modules/onnx-proto/node_modules/protobufjs/cli": 55,
+    "resources/app.asar.unpacked/juscite/plugins/dsh-engine/docs/upstream/doc-formatter/vendor/docxtemplater": 1,
+    "resources/app.asar.unpacked/juscite/plugins/dsh-engine/docs/upstream/doc-formatter/vendor/pizzip": 1,
+    "resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/ks": 103,
+    "resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem": 62,
+    "resources/app.asar.unpacked/juscite/plugins/dsh-engine": 3,
+    "resources/app.asar.unpacked/juscite/plugins/dsh-engine/schedule-links/vendor/@deepseek-ai/dsh-util-time": 4,
+    "resources/app.asar.unpacked": 1,
+    "resources/mcp/flint-chart-mcp": 196
+  },
+  "npm_evidence": {
+    "identical-manifest": 817,
+    "lock-path": 1
+  },
+  "npm_no_root_notice": 41,
+  "flint_top": 184,
+  "officecli_in_runtime_lock": false,
+  "officecli_paths": [],
+  "dist_info_records": 136,
+  "dist_info_metadata_matched": 136,
+  "artifact_evidence": {
+    "path-only": 9,
+    "identical": 34
+  },
+  "demo_installed": 6
+}

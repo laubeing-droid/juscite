@@ -1,0 +1,5 @@
+FAIL P13-W05: The input did not match the regular expression /无法读取|保留原文件/. Input:
+
+'系统安全密钥不可用，下载记录仅在内存保留，未写入明文'
+
+ABSORB P13 0/1

@@ -1,0 +1,137 @@
+PASS independent/double-full-partial
+PASS independent/noncompete-floor
+PASS independent/fractional-overtime
+PASS independent/piece-rate
+PASS independent/comprehensive
+PASS independent/leave-new
+PASS independent/leave-exit-unit-tenure
+PASS independent/leave-paid
+PASS independent/injury-grade8-corrected
+PASS independent/injury-wage-floor-minimum
+PASS independent/injury-local-explicit
+PASS independent/nursing
+PASS independent/suspension
+PASS independent/death-three-parts
+PASS independent/personal-age61
+PASS independent/personal-age75-death
+PASS independent/dependency-year-cap-after-coefficient
+PASS independent/traffic-at-fault
+PASS independent/traffic-no-fault
+PASS independent/tax-progressive
+PASS independent/tax-highest
+PASS independent/mortgage-principal
+PASS independent/mortgage-zero
+PASS independent/deposit
+PASS independent/lawyer-parameterized
+PASS independent/sentence-caller-basis
+PASS independent/date-leap
+PASS independent/execution-progressive
+PASS independent/execution-flat
+PASS independent/public-notice
+PASS pure-deterministic
+PASS source-failclosed
+PASS double-wage-eleven-month-ceiling
+PASS all-ten-injury-grades-official-months
+PASS old-traffic-failclosed
+PASS special-no-guessed-multiplier
+PASS table-intake-63
+PASS pending-benchmark-not-promoted
+PASS future-no-extrapolation
+PASS lpr-two-tenors
+PASS issuer-88-rows-verified
+PASS correct-February-publication
+PASS benchmark-five-to-three-tenors
+PASS reference-100-days-independent
+PASS actual-source-same-rate-nodes-merge-before-rounding
+PASS four-times-independent
+PASS annuity-independent-Decimal-360-periods
+PASS DSH-real-mount
+PASS seven-tools-exact-default-policy
+FAIL original-23-actual-runner: Error: ENOENT: no such file or directory, open './docs/absorption/104-calc-domain/对拍基准-v1.json'
+    at readFileSync (node:fs:624:20)
+    at readBaseline (file://./probes/probe-126-calculators.mjs:98:41)
+    at file://./probes/probe-126-calculators.mjs:99:75
+    at check (file://./probes/probe-126-calculators.mjs:20:62)
+    at file://./probes/probe-126-calculators.mjs:99:9
+PASS extended-30-actual-runner
+FAIL all-44-catalog-methods-crosscheck-75-independent-cases: Error: ENOENT: no such file or directory, open './docs/absorption/104-calc-domain/对拍基准-v1.json'
+    at readFileSync (node:fs:624:20)
+    at readBaseline (file://./probes/probe-126-calculators.mjs:98:41)
+    at file://./probes/probe-126-calculators.mjs:102:26
+    at check (file://./probes/probe-126-calculators.mjs:20:62)
+    at file://./probes/probe-126-calculators.mjs:101:9
+PASS public-fixtures-every-registered-method
+PASS crosscheck-adapters-never-save-worksheets
+PASS empty-expected-cannot-pass
+PASS 14-groups-complete-method-fields
+PASS all-API-form-examples-execute
+PASS actual-Q03-courtfee-adapter
+PASS labor/N-minimum-floor
+PASS labor/2N-minimum-floor
+PASS labor/N-plus-one-separate-previous-month
+PASS labor/high-wage-12year-cap-independent-notice
+PASS labor/exact-three-times-not-high-wage-cap
+PASS labor/missing-floor-source
+PASS labor/missing-average-source
+PASS labor/missing-notice-wage
+PASS labor/missing-notice-source
+PASS labor/history-input-sources-and-primary-N-xlsx
+PASS payment-order-reuses-Q03
+PASS fee-share-conserves-small-amounts
+PASS period-adapter-next-same
+PASS history-exact-case-filter
+PASS xlsx-real-zip-xml
+PASS long-xlsx-cell-limit
+PASS invalid-JSON-five-field-error
+PASS cancel-does-not-save
+PASS stored-fee-opinion-links-survive-both-renames
+CALCULATOR_XLSX interest.execution 904.73 调用方提供的数值和计息约定
+CALCULATOR_XLSX interest.day_count 1050.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX court_fee.court_fee 2300.00 《诉讼费用交纳办法》（国务院令第481号）第十三条(一)
+CALCULATOR_XLSX court_fee.preservation 1020.00 《诉讼费用交纳办法》（国务院令第481号）第十四条(二)
+CALCULATOR_XLSX court_fee.share 3320.00 诉讼费用交纳办法
+CALCULATOR_XLSX court_fee.execution 1400.00 诉讼费用交纳办法
+CALCULATOR_XLSX court_fee.payment_order 766.67 诉讼费用交纳办法
+CALCULATOR_XLSX court_fee.public_notice 100.00 诉讼费用交纳办法
+CALCULATOR_XLSX court_fee.divorce 700.00 诉讼费用交纳办法
+CALCULATOR_XLSX interest.segmented 3000.00 裸分段单利计息：利息=本金×年利率×天数/365（数学仓附录J J.6.5 口径：单复利/日数约定须具名政策，本件默认单利+365 并明示）
+CALCULATOR_XLSX interest.simple 3850.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX interest.reference 1054.79 调用方提供的数值和计息约定
+CALCULATOR_XLSX loan.lpr_four_times 115400.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX personal_injury.compensation 108000.00 人身损害赔偿司法解释（2022修正）
+CALCULATOR_XLSX traffic.allocate 217000.00 调整交强险责任限额公告
+CALCULATOR_XLSX civil.penalty 300.00 违约金=基数×约定比率×期间（算术暂算）；《民法典》第585条过高酌减系法院酌定，无固定比例线，本件不代判
+CALCULATOR_XLSX interest.delay 1750.00 《最高人民法院关于执行程序中计算迟延履行期间的债务利息适用法律若干问题的解释》（法释〔2014〕8号）第一条
+CALCULATOR_XLSX lawyer.contingency_fee 180000.00 风险代理费上限：五档 18%/15%/12%/9%/6%（司发通〔2021〕规范意见，经青岛律协 2023 手册附件二收录=books 区 mtd-lvxie-2-445 body 全文）；30% 总上限口径=mtd-lvxie-2-854（苏13民终7076号案）
+CALCULATOR_XLSX lawyer.quote 12000.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX lawyer.quote_scenarios 13200.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX work_injury.disability 88000.00 工伤保险条例（2010修订）
+CALCULATOR_XLSX work_injury.death 1036000.00 工伤保险条例（2010修订）
+CALCULATOR_XLSX work_injury.nursing 21600.00 工伤保险条例（2010修订）
+CALCULATOR_XLSX work_injury.suspension 28000.00 工伤保险条例（2010修订）
+CALCULATOR_XLSX labor.severance 40000.00 中华人民共和国劳动合同法及实施条例
+CALCULATOR_XLSX labor.wage_arrears 3000.00 欠薪差额=应付-已付（算术暂算）
+CALCULATOR_XLSX labor.double_wage 26000.00 劳动争议司法解释（二）
+CALCULATOR_XLSX labor.non_compete 30000.00 企业实施竞业限制合规指引
+CALCULATOR_XLSX labor.overtime_parameters 387.50 调用方提供的数值和计息约定
+CALCULATOR_XLSX labor.special_overtime 1500.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX labor.piece_rate 300.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX annual_leave 4 职工带薪年休假条例
+CALCULATOR_XLSX regular_rate_overtime 110.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX period.generic 2026-03-17 中华人民共和国民事诉讼法
+CALCULATOR_XLSX period.add_days 2026-12-05 调用方提供的数值和计息约定
+CALCULATOR_XLSX period.add_months 2024-02-29 调用方提供的数值和计息约定
+CALCULATOR_XLSX tax.annual 7480.00 中华人民共和国个人所得税法
+CALCULATOR_XLSX loan.repayment 1224.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX deposit.simple 10100.00 调用方提供的数值和计息约定
+CALCULATOR_XLSX sentence.term 2026-12-21 调用方提供的数值和计息约定
+CALCULATOR_XLSX date.interval -2 调用方提供的数值和计息约定
+CALCULATOR_XLSX amount.reading 负三百二十 调用方提供的数值和计息约定
+CALCULATOR_XLSX date.difference 2 调用方提供的数值和计息约定
+CALCULATOR_XLSX amount.words 零元整 F108 金额大写（JC amount_words.py 机制等量自写）
+PASS catalog-actual-input-result-citations-and-xlsx
+PASS rate-refresh-fixed-URL-no-case-data
+PASS rate-refresh-failure-retains-snapshot
+PASS pending-source-refused-by-HTTP-calculation
+PASS candidate-rate-HTTP-explicit
+probe-126-calculators: 80/82 PASS; root=./probes/out/p126-vEMOml

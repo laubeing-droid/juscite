@@ -1,0 +1,11 @@
+SCOPE_ROOT /tmp/juscite-175-scopes-TQWNH0
+PLAN original scoped regression = 31; terminal runner failure does not execute remaining planned checks
+PASS contexts-use-existing-owner-table-and-case-reference
+PASS context-and-source-rules-have-authoritative-revisions
+FAIL invalid-pattern-rejected-by-public-owner-before-write
+PASS review-pins-global-context-source-revisions
+FAIL completed-without-unexpected-error
+error_code=Cannot read properties of undefined (reading 'filter')
+NOT_RUN human signing, distributable NER, native candidate; actual public CLI rules and unsigned review only, no decision/confirm/apply/sign
+RESULT 3/5 PASS; 2 FAIL
+WORKER_EXIT {"pid":10331,"status":1,"signal":null,"error":null}

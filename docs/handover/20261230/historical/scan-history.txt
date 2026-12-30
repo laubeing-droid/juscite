@@ -1,0 +1,7 @@
+tips 8 commits 1168
+blobs 42632 bytes 4516479628 largest 63201294
+Juscite-Setup-0.9.0-x64.exe 14b854c9da2dd7a8aa750a6e93b0a6416ed3ee93b74b0262fa434e8345433f9e blob_matches 0 lfs_oid_matches 0
+Juscite-0.9.0-win-x64.zip d014c5be0d04d21789d58eb71f3be2ab78b49fe83ed4412d3b55faffd78c0f01 blob_matches 0 lfs_oid_matches 0
+resources/app.asar 2454e1cc10f5c8e5f06b1806ccb747e3cb32002bb2ce894be0c52fa96eee22ba blob_matches 0 lfs_oid_matches 0
+resources/app.asar.unpacked/juscite/plugins/dsh-engine/workspace/video/main/services/vision/frameScenePrompt.shared.js 5905d1e5a5b567d4e71311ae44f2b73ebd1df668f3265eb6d751a0fff01a5fe2 blob_matches 0 lfs_oid_matches 0
+resources/app.asar.unpacked/juscite/plugins/dsh-engine/legal/reference-materials.js d1ec27fa47e4a010dc56719a919765274436de57dcb96f79f0c0fe030e468d5d blob_matches 0 lfs_oid_matches 0

@@ -1,0 +1,5 @@
+FAIL P10-W60: doctor 退出 0
+
+1 !== 0
+
+ABSORB P10 0/1

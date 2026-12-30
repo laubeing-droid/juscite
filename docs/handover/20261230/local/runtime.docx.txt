@@ -1,0 +1,25 @@
+✔ offline survives reopening and reconnect never revives an earlier request (47.008342ms)
+✔ #227: 10/10 rapid save-case -> immediate GET /workbench/cases readback meets p95 < 2s with zero timeouts (1740.721576ms)
+✔ shutdown during enumeration prevents new plugin files from being staged (43.823949ms)
+✔ #217: interruptTurn aborts upstream AbortController synchronously before DB update or SSE emit (61.58597ms)
+✔ #217: 10/10 streaming turns interrupt mid-stream with p95 < 1s and upstream client-aborted (1729.83208ms)
+✔ resolveToolExposureScenario maps mode, hasCaseId, and isPlanMode deterministically (5.096777ms)
+✔ selectDefaultProgressiveTools strictly enforces policy === auto and scenario allowlist (1.012135ms)
+✔ scenario profile hierarchy stays strictly nested and excludes mutating tools (4.852206ms)
+✔ formatLoadToolsDescription reports loaded, partial, full, and untouched owner counts (0.56908ms)
+✔ measureToolExposure computes exact UTF-8 schema bytes and estimated tokens (0.57535ms)
+✔ #218: 10/10 boundary-window queue:true turns reach turn_started within <= 3s with zero stalls (127.022723ms)
+✔ #218: queued turns still dispatch if expireTurn throws or head queued turn is interrupted (20.832626ms)
+✔ #218: HTTP boundary queue:true with clientRequestId dedup dispatches cleanly (136.409827ms)
+✔ #219: blackhole upstream emits progress hint quickly and converges cleanly on silence guardrail (995.083854ms)
+✔ #219: blackhole upstream can be interrupted cleanly after progress hint, while RST fails immediately (3965.0192ms)
+✔ material worker reads the contract paragraph and table through the bundled DOCX parser (584.962601ms)
+✔ damaged DOCX cannot produce a successful intake receipt (358.455221ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7200.175039

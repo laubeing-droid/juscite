@@ -1,0 +1,18 @@
+test_clean (__main__.PayloadTest.test_clean) ... ok
+test_duplicate_path (__main__.PayloadTest.test_duplicate_path) ... ok
+test_extra (__main__.PayloadTest.test_extra) ... ok
+test_installed (__main__.PayloadTest.test_installed) ... ok
+test_missing (__main__.PayloadTest.test_missing) ... ok
+test_moved (__main__.PayloadTest.test_moved) ... ok
+test_reference_identity (__main__.PayloadTest.test_reference_identity) ... ok
+test_same_size_corruption (__main__.PayloadTest.test_same_size_corruption) ... ok
+test_zip (__main__.PayloadTest.test_zip) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.029s
+
+OK
+NSIS uninstaller SHA-256 9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c
+Installed payload verified: 2 files
+NSIS uninstaller SHA-256 9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c
+ZIP verified against Windows reference: 2 files

@@ -1,0 +1,27 @@
+163008046757 Windows probes and UI failure
+failure Verdict
+1 gate(s) FAILED: absorb P01-W60 (#188)
+privacy P10-W60 PASS 13.7s, privacy P10-W62 PASS 8.3s, privacy P10-W53 PASS 17.3s, probe-b10-security PASS 6.6s, gates-five (b9=skip) PASS 15.8s, probe-213-dev-plugin-pool (#213) PASS 45s
+Windows probes and UI ENV_LIMIT=2, FAIL=1, PASS=66
+163008047057 Windows packaging, install and cold start failure
+failure Seal the tested installer for its designated recipient
+failure Verdict
+5 gate(s) FAILED: verify.ps1 baseline, verify.ps1 -RegenerateHashes, verify.ps1 regenerated self-check, verify.ps1 independent Windows reference, probe-b10-licenses
+verify.ps1 independent Windows reference FAIL 30.2s, ZIP independent Windows reference PASS 28s, cold-start app-dir run 1 PASS 4.9s, cold-start app-dir run 2 PASS 4.7s, cold-start app-dir run 3 PASS 4.7s, nsis silent install PASS 438.6s, installed full file comparison PASS 20.7s, installed privacy rules PASS 1.5s, nsis installed cold-start PASS 0s, installed lawyer recovery PASS 18.9s, installed 14 to 9 profile migration PASS 7.4s, installed business UI and exported files PASS 125.1s, installed restart and consent PASS 17.6s, installed overwrite file comparison PASS 21.6s, nsis overwrite-upgrade + cold-start PASS 451.3s, nsis true N-1 to N upgrade NOT_RUN 0s, nsis no residual install files PASS 0s, nsis silent uninstall PASS 0.2s, probe-b10-licenses FAIL 1s
+Windows packaging, install and cold start FAIL=5, NOT_RUN=1, PASS=22
+B10 B3 PASS
+B10 B2 PASS
+B10 B1 PASS
+B10 A7 PASS
+B10 A6 FAIL
+B10 A5 FAIL
+B10 A4 FAIL
+B10 A3 PASS
+B10 A2 FAIL
+B10 A1 PASS
+verify.ps1 independent Windows reference [FAIL] identity scan reported violations (see output above)
+verify.ps1 regenerated self-check [FAIL] identity scan reported violations (see output above)
+verify.ps1 -RegenerateHashes [FAIL] identity scan reported violations (see output above)
+verify.ps1 baseline [FAIL] identity scan reported violations (see output above)
+163008047122 Clean Windows reference payload success
+163034688556 Independent Windows payload comparison success

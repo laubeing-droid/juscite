@@ -1,0 +1,25 @@
+SYNTHETIC_WORKER_PROOF={"status":"completed","keys_absent":true,"cookie":true,"loopback":true,"no_secret_argv":true}
+PASS worker-provider-keys-removed
+PASS worker-only-local-request-identity
+PASS model-capability-live-no-keys
+PASS Python-actual-Pi-SSE
+PASS Python-no-tools-or-provider-cookie
+PASS Python-account-required
+M21 observed 1 1 [ 'RuntimeError: Juscite Pi returned no final text.' ]
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Python-live-M21-refusal
+    at check (file://./probes/diag.h9WMGUwp.mjs:27:48)
+    at file://./probes/diag.h9WMGUwp.mjs:80:172
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v26.13.1

@@ -1,0 +1,5 @@
+163032557711 read-probe-receipt success
+Python diagnostic ["const fail = (code, status) => { throw new ComplianceError(code, status) }", "ComplianceError: compliance_path_invalid", "at fail (file:///plugins/dsh-engine/workspace/compliance.js:21:40)", "at assertInsideOwned (file:///plugins/dsh-engine/workspace/infra/privacy/helpers.js:53:59)", "at inside (file:///plugins/dsh-engine/workspace/compliance.js:27:32)", "at createTaskOp (file:///plugins/dsh-engine/workspace/compliance.js:139:61)", "at Object.create (file:///plugins/dsh-engine/workspace/compliance.js:196:33)", "at file:///probes/probe-privacy-compliance-pi.mjs:38:38 {", "code: 'compliance_path_invalid',", "status: 403", "Node.js v26.13.1"]
+Gate probe-privacy-compliance-pi FAIL 0.3
+Details ["FAIL P01-W60: Expected values to be strictly equal:", "'unread' !== 'read'", "ABSORB P01 0/1"]
+Gate absorb P01-W60 (#188) FAIL 5.3

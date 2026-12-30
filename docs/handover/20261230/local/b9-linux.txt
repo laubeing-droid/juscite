@@ -1,0 +1,90 @@
+I1) feature-checklist ✔ 行 → 探针证据
+  PASS I1/A3: ✔ 行具名探针可解析
+  PASS I1/A4: ✔ 行具名探针可解析
+  PASS I1/A6: ✔ 行具名探针可解析
+  PASS I1/A7: ✔ 行具名探针可解析
+  PASS I1/A8: ✔ 行具名探针可解析
+  PASS I1/A9: ✔ 行具名探针可解析
+  PASS I1/B1: ✔ 行具名探针可解析
+  PASS I1/B3: ✔ 行具名探针可解析
+  PASS I1/B4: ✔ 行具名探针可解析
+  PASS I1/B5: ✔ 行具名探针可解析
+  PASS I1/B6: ✔ 行具名探针可解析
+  PASS I1/C1: ✔ 行具名探针可解析
+  PASS I1/C4: ✔ 行具名探针可解析
+  PASS I1/D1: ✔ 行具名探针可解析
+  PASS I1/D2: ✔ 行具名探针可解析
+  PASS I1/D3: ✔ 行具名探针可解析
+  PASS I1/G1: ✔ 行具名探针可解析
+  FAIL I1/G2: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  FAIL I1/G3: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  PASS I1/G5: ✔ 行具名探针可解析
+  PASS I1/G6: ✔ 行具名探针可解析
+  FAIL I1/G7: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  FAIL I1/H1: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  FAIL I1/H2: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  FAIL I1/H4: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  FAIL I1/I2: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  FAIL I1/J2: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  PASS I1/K1: ✔ 行具名探针可解析
+  FAIL I1/L1: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  PASS I1/L2: ✔ 行具名探针可解析
+  FAIL I1/L3: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  FAIL I1/L4: ✔ 行走 [壳] 侧证据锚（VERIFICATION §2/§7）
+  PASS I1/L5: ✔ 行具名探针可解析
+  PASS I1/∑: ✔ 行证据链覆盖（探针具名 22 + 壳侧锚 0）
+I2) defect-probe-map 覆盖 probe-b{2..9}-*.mjs 全量
+  PASS I2/n: B2-B9 批次探针文件在位（21 个）
+  PASS I2/probe-b2-a4-threadops.mjs: defect-probe-map 含 probe-b2-a4-threadops
+  PASS I2/probe-b2-dsh-plugin-host.mjs: defect-probe-map 含 probe-b2-dsh-plugin-host
+  PASS I2/probe-b3-tools-skills.mjs: defect-probe-map 含 probe-b3-tools-skills
+  PASS I2/probe-b4-cases-deep.mjs: defect-probe-map 含 probe-b4-cases-deep
+  PASS I2/probe-b4-d2-skills.mjs: defect-probe-map 含 probe-b4-d2-skills
+  PASS I2/probe-b4-d3-inject.mjs: defect-probe-map 含 probe-b4-d3-inject
+  PASS I2/probe-b4-ui-slots.mjs: defect-probe-map 含 probe-b4-ui-slots
+  PASS I2/probe-b6-02-diagnostics.mjs: defect-probe-map 含 probe-b6-02-diagnostics
+  PASS I2/probe-b6-g6-rich-copy.mjs: defect-probe-map 含 probe-b6-g6-rich-copy
+  PASS I2/probe-b7-01-engine-mount.mjs: defect-probe-map 含 probe-b7-01-engine-mount
+  PASS I2/probe-b7-02-docs-mount.mjs: defect-probe-map 含 probe-b7-02-docs-mount
+  PASS I2/probe-b7-04-quote-anchor.mjs: defect-probe-map 含 probe-b7-04-quote-anchor
+  PASS I2/probe-b7-05-export-guard.mjs: defect-probe-map 含 probe-b7-05-export-guard
+  PASS I2/probe-b7-06-conflict-kernel.mjs: defect-probe-map 含 probe-b7-06-conflict-kernel
+  PASS I2/probe-b7-07-citation-f70.mjs: defect-probe-map 含 probe-b7-07-citation-f70
+  PASS I2/probe-b7-08-schedule-links.mjs: defect-probe-map 含 probe-b7-08-schedule-links
+  PASS I2/probe-b7-09-case-risk.mjs: defect-probe-map 含 probe-b7-09-case-risk
+  PASS I2/probe-b7-10-mcp-lazy.mjs: defect-probe-map 含 probe-b7-10-mcp-lazy
+  PASS I2/probe-b7-12-skills-salvage.mjs: defect-probe-map 含 probe-b7-12-skills-salvage
+  PASS I2/probe-b7-catalog.mjs: defect-probe-map 含 probe-b7-catalog
+  PASS I2/probe-b9-consistency.mjs: defect-probe-map 含 probe-b9-consistency
+I3) SPEC 勘误台账在档
+  PASS I3/勘误条数: SPEC dated 勘误 ≥3 处（现 7）
+  PASS I3/SE-01: SE-01（delta=增量勘误，FIX-02 依据）在档
+  PASS I3/B9: B9 账实互查注记在档（child/EXACT-NAME/审批落位/P2 stub/限流接线）
+I4) feature-checklist 统计行 == 机检重算
+  PASS I4/统计行在位: 统计行存在且含三元组
+  PASS I4/✔: 统计 ✔=33 == 重算 33
+  PASS I4/◆: 统计 ◆=6 == 重算 6
+  PASS I4/◉: 统计 ◉=4 == 重算 4
+  PASS I4/🗑: 统计 🗑=15 == 重算 15（批6-04 退役行计数）
+  PASS I4/总行: 统计总行 62 == 重算 62（A-L 58 + M 4）
+I5) HANDOFF/VERIFICATION/verify.ps1 交付数字互核
+  FAIL I5/dist: packaging/out/dist/Juscite-Setup-0.9.0-x64.exe 在位
+  FAIL I5/dist: packaging/out/dist/Juscite-0.9.0-win-x64.zip 在位
+node:fs:624
+    return binding.readFileUtf8(path, stringToFlags(options.flag));
+                   ^
+
+Error: ENOENT: no such file or directory, open './docs/internal/HANDOFF.md'
+    at readFileSync (node:fs:624:20)
+    at read (file://./probes/probe-b9-consistency.mjs:63:21)
+    at file://./probes/probe-b9-consistency.mjs:202:45
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+    at async node:internal/modules/esm/loader:650:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: './docs/internal/HANDOFF.md'
+}
+
+Node.js v26.13.1

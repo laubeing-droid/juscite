@@ -1,0 +1,24 @@
+SYNTHETIC_WORKER_PROOF={"status":"completed","keys_absent":true,"cookie":true,"loopback":true,"no_secret_argv":true}
+PASS worker-provider-keys-removed
+PASS worker-only-local-request-identity
+PASS model-capability-live-no-keys
+PASS Python-actual-Pi-SSE
+PASS Python-no-tools-or-provider-cookie
+PASS Python-account-required
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Python-live-M21-refusal
+    at check (file://./probes/probe-privacy-compliance-pi.mjs:27:48)
+    at file://./probes/probe-privacy-compliance-pi.mjs:80:30
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v26.13.1

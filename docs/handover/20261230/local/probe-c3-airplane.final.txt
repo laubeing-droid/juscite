@@ -1,0 +1,35 @@
+== 1) fresh tsc build of HEAD source ==
+PASS [build/fresh] HEAD 源码临时 tsc 构建成功（exit 0） :: ./runtime/node_modules/typescript/bin/tsc
+== 2) mount: append-only + I-1 snapshot ==
+PASS [mount/count] 路由表 == 74（core 65 + C2 2 + audit 4【含批5-02 export】+ airplane 3；T08 退役 −3，#103） :: len=74
+PASS [mount/first99-sha] 前 92 条 sha == 基线（I-1 逐位不变） :: actual=edf487eb4feab1155221046c608e4e9379f23864fe6f750fd053ec03dc25e173
+PASS [mount/tail-pos] audit 4 条在 [67..70]（含批5-02 export），airplane 3 条逐位追加：[71]=GET state、[72]=POST state、[73]=POST outbound-check（T08 退役 core 65 起各段 −3，#103） :: []
+PASS [mount/prefix] airplane 路由均带 /v1/juscite.airplane.gate/ 前缀（module_route_prefix 校验面） :: []
+PASS [mount/capability] capability 簿记 1 条（juscite.airplane.gate.mode，executor=runtime） :: [{"id":"juscite.airplane.gate.mode","title":"Airplane mode (runtime-side outbound gate)","executor":"runtime","scope":"ui","policy":"auto","state":{"status":"available","enabled":true}}]
+== 3) state read + toggle ==
+PASS [state/initial] GET state 初始 {enabled:false}（默认在线） :: {"enabled":false,"reason":null,"updatedAt":1798602929629}
+PASS [state/toggle-on] POST state {enabled:true} → 回执 {enabled:true, reason 透传} :: {"enabled":true,"reason":"probe 离线演练","updatedAt":1798602929633}
+PASS [state/reread] GET state 回读 true（持久进模块库，非内存态） :: {"enabled":true,"reason":"probe 离线演练","updatedAt":1798602929633}
+PASS [state/bad-body] 缺 enabled → validation_error(400)（外边界防御） :: {"code":"validation_error","status":400}
+== 4) outbound gate ==
+PASS [outbound/online-allow] 在线 outbound-check → {allowed:true} :: {"allowed":true}
+PASS [outbound/offline-deny] 离线 outbound-check → policy_blocked 具名拒绝（message 具名到域，不静默降级） :: {"code":"policy_blocked","status":400,"msg":"airplane mode: outbound blocked (mcp.example)"}
+PASS [outbound/restore-allow] 恢复在线后同域放行（开关可逆） :: {"allowed":true}
+PASS [outbound/bad-body] 缺 domain → validation_error(400) :: {"code":"validation_error","status":400}
+== 5) audit linkage ==
+PASS [audit/chain-ok] 审计链完好 verify {ok:true, count>=2} :: {"ok":true,"count":6}
+PASS [audit/kind-hit] 状态变更落链 kind=airplane.state.changed（offline/online subject 各一条） :: [{"kind":"airplane.state.changed","subject":"online"},{"kind":"airplane.state.changed","subject":"offline"},{"kind":"airplane.state.changed","subject":"online"},{"kind":"airplane.state.changed","subject":"offline"},{"kind":"airplane.state.changed","subject":"online"},{"kind":"airplane.state.changed","subject":"offline"}]
+== 6) dispose ==
+PASS [dispose/restore] disposeModule(airplane) 后路由表还原 71（audit 4 段保留，只移除自己不重排） :: len=71 at69=GET /v1/juscite.audit.ledger/verify
+PASS [dispose/status] 模块状态 = disposed（可观测）
+== 7) spawn: HTTP full chain (HEAD build serve-entry) ==
+PASS [spawn/ready] stub runtime 起服就绪（JUSCITE_READY，全 13 模块装配态） :: xplicit probe seam)
+[juscite runtime] delegation ready (delegate_task; maxParallel=2, maxChildRuns=8)
+[juscite runtime] [dsh-host-phase] stage-before plugin=@juscite/dsh-workspace at_ms=1798602930200
+
+PASS [spawn/toggle-200] HTTP POST state → 200 {enabled:true} :: 200 {"enabled":true,"reason":"spawn-probe","updatedAt":1798602930331}
+PASS [spawn/read] HTTP GET state 回读 true :: 200 {"enabled":true,"reason":"spawn-probe","updatedAt":1798602930331}
+PASS [spawn/offline-403] 离线态 HTTP outbound-check → 403 policy_blocked（STATUS_OF_CODE 既有契约面语义） :: 403 {"code":"policy_blocked","message":"airplane mode: outbound blocked (laws.example)"}
+PASS [spawn/db-landing] 真实装配态模块 DB 落 <dataDir>/modules/juscite.airplane.gate.db（§5.4.2 第三层） :: /tmp/juscite-c3-head-rt-MqafxH/modules/juscite.airplane.gate.db
+
+probe-c3-airplane: ALL PASS (23 checks)

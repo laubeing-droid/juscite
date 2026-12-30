@@ -1,0 +1,24 @@
+[juscite-knowledge-phase] apply-enter at=1798602630889 pid=15608
+[juscite-knowledge-phase] start-before at=1798602630890 pid=15608
+[juscite-knowledge-phase] spawn-before at=1798602630891 pid=15608
+[juscite-knowledge-phase] spawn-returned at=1798602630907 pid=15608 childPid=15707
+[juscite-knowledge-phase] child-import-before at=1798602631073 pid=15608 childPid=15707
+[juscite-knowledge-phase] child-import-after at=1798602631674 pid=15608 childPid=15707
+[juscite-knowledge-phase] child-create-app-after at=1798602631760 pid=15608 childPid=15707
+[juscite-knowledge-phase] child-telemetry-after at=1798602631760 pid=15608 childPid=15707
+[juscite-knowledge-phase] child-listen at=1798602631768 pid=15608 childPid=15707
+[juscite-knowledge-phase] ready-file-first-seen at=1798602631914 pid=15608
+[juscite-knowledge-phase] health-passed at=1798602631973 pid=15608
+PASS real skills and knowledge owners mount
+PASS skills scope consumes actual row config and existing env roots
+PASS KS scope reports explicit active dataDir and dbPath
+PASS owner projections contain no LLM keys or model settings
+PASS asset map uses owner paths instead of guessed defaults
+PASS privacy asset map consumes the actual owner scope and excludes the nested independent vault
+PASS plugin and shell snapshots exclude credential fields and URL secrets
+PASS real owned assets include custom skill and both configuration snapshots
+PASS no synthetic configuration credential appears in any archived plaintext member
+PASS actual ZIP includes owned privacy state, source files, compliance tasks and only the explicit global rule file
+PASS restored public configuration is sanitized again before owner setters
+PASS non-secret mode fields survive sanitization
+probe-148-backup-assets PASS 12/12

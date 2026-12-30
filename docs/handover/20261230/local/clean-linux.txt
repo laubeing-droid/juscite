@@ -1,0 +1,84 @@
+npm warn deprecated prebuild-install@7.1.3: No longer maintained. Please contact the author of the relevant native addon; alternatives are available.
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+npm warn deprecated boolean@3.2.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+
+added 393 packages in 26s
+npm notice
+npm notice New major version of npm available! 11.20.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+
+added 589 packages in 19s
+
+> juscite-runtime@0.9.0 build
+> node scripts/apply-pi-sdk-patches.mjs --package-root . && tsc -p tsconfig.json && node -e "require('node:fs').copyFileSync('src/tools/sandbox_executor.py','dist/tools/sandbox_executor.py')"
+
+pi_sdk_patch_ok: 6 changed, @earendil-works/pi-ai@1.7.0
+✔ offline survives reopening and reconnect never revives an earlier request (42.3998ms)
+✔ #227: 10/10 rapid save-case -> immediate GET /workbench/cases readback meets p95 < 2s with zero timeouts (1348.162236ms)
+✔ shutdown during enumeration prevents new plugin files from being staged (11.25887ms)
+✔ #217: interruptTurn aborts upstream AbortController synchronously before DB update or SSE emit (348.441773ms)
+✔ #217: 10/10 streaming turns interrupt mid-stream with p95 < 1s and upstream client-aborted (1074.755906ms)
+directory spelling differs: false
+✔ accept a local task in the Windows temporary directory and reject redirected task paths (9.946459ms)
+✔ resolveToolExposureScenario maps mode, hasCaseId, and isPlanMode deterministically (1.046634ms)
+✔ selectDefaultProgressiveTools strictly enforces policy === auto and scenario allowlist (0.836815ms)
+✔ scenario profile hierarchy stays strictly nested and excludes mutating tools (2.364669ms)
+✔ formatLoadToolsDescription reports loaded, partial, full, and untouched owner counts (0.400912ms)
+✔ measureToolExposure computes exact UTF-8 schema bytes and estimated tokens (0.31901ms)
+✔ #218: 10/10 boundary-window queue:true turns reach turn_started within <= 3s with zero stalls (79.116864ms)
+✔ #218: queued turns still dispatch if expireTurn throws or head queued turn is interrupted (17.659436ms)
+✔ #218: HTTP boundary queue:true with clientRequestId dedup dispatches cleanly (112.58995ms)
+✔ #219: blackhole upstream emits progress hint quickly and converges cleanly on silence guardrail (796.142849ms)
+✔ #219: blackhole upstream can be interrupted cleanly after progress hint, while RST fails immediately (3379.555714ms)
+✔ material worker reads the contract paragraph and table through the bundled DOCX parser (177.562517ms)
+✔ damaged DOCX cannot produce a successful intake receipt (120.147507ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5704.142715
+ok   A1.1 ephemeral-token notice on stderr - [juscite runtime] JUSCITE_RUNTIME_TOKEN not set - an ephemeral per-boot Bearer token is enforced (pass --insecure explicitly to disable auth)
+ok   A1.2 /health 200 unauthenticated - status=200
+ok   A1.3 no-token boot still 401s /v1/threads without Bearer - status=401 msg=bearer token required
+ok   A1.4 /v1/runtime/info 401 without Bearer - status=401
+ok   A2.1 token mode: no Bearer -> 401 - status=401
+ok   A2.2 token mode: wrong Bearer -> 401 - status=401
+ok   A2.3 token mode: right Bearer -> 200 - status=200
+ok   B1 rebinding Host on /v1/threads -> 403 forbidden - status=403 host header not allowed (dns rebinding guard)
+ok   B2 rebinding Host on /health -> 403 - status=403
+ok   B3 rebinding Host on SSE endpoint -> 403 - status=403
+ok   B4 Host localhost:<port> allowed - status=200
+ok   B5 Host 127.0.0.1:<port> allowed - status=200
+ok   B6 missing Host header refused (parser 400 / guard 403) - status=400
+ok   A3.1 explicit --insecure allows unauthenticated requests - status=200
+ok   C1 knowledge face retired -> named 404（写/读两面均无路由，#120） - write=404 read=404
+ok   C8 attachment absolute-outside -> 400 attachment_validation_failed - status=400 sourcePath escapes the managed roots (store root, thread workspace, wo
+ok   C9 attachment ../ escape -> 400 - status=400
+ok   C10 attachment UNC -> 400 - status=400
+ok   C11 attachment NUL path -> 400 - status=400
+ok   C12 attachment workspace file passes -> 201 - status=201
+ok   C12b legacy core /data-compliance/tasks retired -> 404（#175） - status=404
+ok   C13 compliance filePath outside roots -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C14 compliance filePath drive-switch -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C15 compliance filePath UNC -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C16 compliance filePath NUL -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C17 compliance outputDir outside roots -> 400 external_path_not_allowed - status=400 compliance_external_path_not_allowed
+ok   C18 compliance inline workspace payload passes path guard (200/201 or 503 env-unconfigured) - status=503 compliance_not_configured
+ok   C19 outside decoy file untouched by all traversal payloads - content=DECOY-UNTOUCHED
+ok   D1 insecure server: forged Host on info -> 403 - status=403
+ok   D2 insecure server: forged Host on threads -> 403 - status=403
+PASS: probe-b10-security (30 checks: 鉴权A/Host-B/穿越C/rebinding-D 全档绿)
+.........
+----------------------------------------------------------------------
+Ran 9 tests in 0.033s
+
+OK
+NSIS uninstaller SHA-256 9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c
+Installed payload verified: 2 files
+NSIS uninstaller SHA-256 9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c
+ZIP verified against Windows reference: 2 files

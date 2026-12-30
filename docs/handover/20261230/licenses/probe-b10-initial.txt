@@ -1,0 +1,25 @@
+PASS A1 tools/license-scan.mjs 在位可加载  — exports OK
+FAIL A2 runtime 自有树全量复扫全绿  — runtime/node_modules 不存在
+FAIL A3 关键依赖具名 license 不回退（#165 S4R：SDK 清退负向断言+Pi 单核在位）  — @earendil-works/pi-agent-core 不在 runtime 树
+FAIL A4 分发树解包面复扫全绿 + 关键包  — app.asar.unpacked/juscite/node_modules 不存在
+FAIL A5 分发树 asar 内合并面复扫全绿  — app.asar 不存在（壳 out/ 缺位）
+FAIL A6 .tools 构建链 + office-runtime site-packages 全绿  — .tools/node_modules 不存在（工作区固定工具区缺位）
+PASS A7 白名单负例/表达式 sanity  — 负例全拒/表达式求值正确
+FAIL B1 office-fonts 四件在位  — 缺 NotoSerifSC-Regular.ttf
+FAIL B2 fonts.json 声明哈希 == 盘上实算  — ENOENT: no such file or directory, open './packaging/out/app-dir/resources/office-fonts/fonts.json'
+FAIL B3 OFL.txt 为 SIL OFL 1.1 全文  — ENOENT: no such file or directory, open './packaging/out/app-dir/resources/office-fonts/OFL.txt'
+FAIL B4 pdfjs-dist LICENSE（Apache-2.0）在位  — pdfjs-dist/LICENSE 缺位
+FAIL B5 Electron/Chromium vendor 声明双件在位  — 缺 LICENSE.electron.txt
+FAIL B6 嵌入式 Python（PSF）+ Tcl/Tk 声明在位  — ENOENT: no such file or directory, open './packaging/out/app-dir/resources/office-runtime/python/LICENSE.txt'
+PASS B7 旧 EXE 退役断言（#165 S4R；历史分发记录就地保全）  — 交付树无 opencode.exe（旧内核二进制清退达成；历史记录 SHA-256 d7b473388cb6… 保全）
+PASS C1 两份审计报告存在  — 2 docs OK
+PASS C2 dependency-audit 具名标记在档  — 9 markers OK
+PASS C3 license-audit 具名标记在档  — markers OK
+PASS C4 repromats/b10-licenses 证据七件在位  — 7 files OK
+PASS C5 runtime audit 快照 total=0  — total 0
+PASS C6 repack audit 快照 total=0 且零依赖  — total 0 / deps 0
+PASS C7 .tools audit 快照 6 moderate（0 high/critical）且含 minimatch  — 6 moderate / 0 high / 0 critical, minimatch in place
+PASS C8 分发树快照 audit 数值（1 critical / 11 high / 3 moderate）  — 15 = 1c + 11h + 3m, proxy-addr critical in place
+PASS C9 license-inventory 七面 problemCount 全 0  — 7 surfaces clean
+
+probe-b10-licenses: 12/23 checks PASS

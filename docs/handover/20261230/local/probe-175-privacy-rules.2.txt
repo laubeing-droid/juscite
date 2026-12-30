@@ -1,0 +1,5 @@
+PASS actual-CLI-empty-store
+FAIL completed-without-unexpected-error
+rules_bad_rule
+RESULT 1/2 PASS; 1 FAIL
+SCOPE real public rules owner only; human review/NER/document effect not asserted by this probe

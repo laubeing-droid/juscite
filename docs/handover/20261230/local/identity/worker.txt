@@ -1,0 +1,1 @@
+scanned files=1210 asar-archives=0 skipped-large=0

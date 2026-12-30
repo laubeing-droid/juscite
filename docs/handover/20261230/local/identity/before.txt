@@ -1,0 +1,4 @@
+scanned files=34 asar-archives=0 skipped-large=0
+violations by kind: {"AUTHOR":2}
+[VIOLATION][AUTHOR] plugins/dsh-engine/workspace/vendor/doc-worker-deps/adm-zip/package.json :: author="Nasca Iacob <adm-zip@pm.me> (https://github.com/cthackers)" :: ttps://github.com/cthackers/adm-zip", "author": "Nasca Iacob <adm-zip@pm.me> (https://github.com/cthackers)", "bugs"
+[VIOLATION][AUTHOR] plugins/dsh-engine/workspace/vendor/doc-worker-deps/mammoth/package.json :: author="Michael Williamson <mike@zwobble.org>" :: e": "mammoth", "version": "1.12.3", "author": "Michael Williamson <mike@zwobble.org>", "description": "Convert Wor

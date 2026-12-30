@@ -1,0 +1,29 @@
+PASS [P-projected-fields] restoration returns local URL and counts, never raw restored text or maps
+PASS [P-restore-consistent-partial] partial owner receipt preserves exit 6 and unmatched count
+PASS [P-restore-done-exit6] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-partial-exit0] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-negative-chars] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-negative-leftover] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-unsafe-chars] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-unsafe-leftover] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-string-leftover] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-credential-URL] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-query-URL] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-restore-suffix-host] inconsistent or unsafe owner restore metadata is rejected
+PASS [P-map-shape-../escape.map.json] invalid opaque map shape never reaches the owner
+PASS [P-map-shape-C:/evil.map.json] invalid opaque map shape never reaches the owner
+PASS [P-map-shape-job_x%2f.map.json] invalid opaque map shape never reaches the owner
+PASS [P-map-shape-job_x.map.json?x] invalid opaque map shape never reaches the owner
+PASS [P-map-shape-job_x.map.json#x] invalid opaque map shape never reaches the owner
+PASS [P-map-shape-notjob.map.json] invalid opaque map shape never reaches the owner
+PASS [P-concurrent-request-identity] parallel responses keep each caller cookie in its own owner request
+PASS [P-owner-header-whitelist] only the original cookie and local transport identity reach the owner
+PASS [P-no-bearer-account-bypass] local transport bearer does not bypass owner account refusal
+PASS [P-malformed-gate-before-original] unknown gate schema blocks before restore input is sent
+PASS [P-unknown-state-not-false] unknown privacy state is exposed as null rather than an allowed-online state
+PASS [P-fixed-error-no-original] unknown owner errors are sanitized without echoing original content
+PASS [P-remote-owner-before-request] unconfigured remote owner URL is rejected before any original is sent
+PASS [P-raw-map-list-retired] retired raw map browsing is not recreated
+SCOPE current P protocol boundary and synthetic adversarial owner responses; no NER, actual signed delivery, raw-map roundtrip or legal correctness claim.
+
+PROBE-C3-CURRENT-P-PRIVACY: ALL PASS (26 checks)

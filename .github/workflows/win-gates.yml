@@ -20,6 +20,7 @@ on:
           - probes
           - package
           - desktop
+          - preserve
       receiver_spki:
         description: Optional RSA public key (base64 DER SPKI) for an encrypted internal test installer
         required: false
@@ -39,6 +40,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  preserve-payload:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/windows-payload' && inputs.tier == 'preserve'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+            docs/handover/20261230/windows
+            packaging/assets-src/document
+            packaging/assets-src/anonymizer-runtime/packages/engine/lib
+            packaging/assets-src/anonymizer-runtime/dsh-bundle/vendor/packages/engine/lib
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52681491674
+          artifact-ids: 18216321450,18215589605,18213694929,18212573391,18211139620
+          path: ${{ runner.temp }}/evidence
+      - name: Validate two builds, two installed trees, fixture digests and encrypted artifact
+        run: |
+          set -euo pipefail
+          python3 -c 'import runpy, sys, traceback; sys.excepthook=lambda typ, val, tb: print("::error::Receipt verification", typ.__name__, [(f.name, f.lineno) for f in traceback.extract_tb(tb)]); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name="__main__")' docs/handover/20261230/windows/collect.py "$RUNNER_TEMP/evidence" docs/handover/20261230/windows/52681491674 52681491674 382b06e3fb7f3d07132a160c9f7c0bb078be3d65 6c143c9e4cca36dfa263f15654f746ad2b29f357aef5571c7e819fb11787196c
+      - name: Commit only verified, allowlisted receipts on this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --sparse -- docs/handover/20261230/windows/52681491674/
+          git commit -m 'audit: retain Windows 52681491674 independent inventories and installation receipts for 382b06e3fb7f3d07132a160c9f7c0bb078be3d65'
+          gh auth setup-git
+          git push origin HEAD:refs/heads/fix/windows-payload
+
   probes:
     name: Windows probes and UI
     if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'probes'

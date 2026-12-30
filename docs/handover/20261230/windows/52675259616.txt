@@ -1,0 +1,28 @@
+163015945046 Windows probes and UI failure
+failure Verdict
+2 gate(s) FAILED: absorb P01-W60 (#188), probe-privacy-compliance-pi
+privacy P10-W60 PASS 15.8s, privacy P10-W62 PASS 9.6s, privacy P10-W53 PASS 20s, probe-b10-security PASS 8.5s, gates-five (b9=skip) PASS 16.3s, probe-213-dev-plugin-pool (#213) PASS 50.5s
+Windows probes and UI ENV_LIMIT=2, FAIL=2, PASS=70
+163015945364 Clean Windows reference payload success
+163015945502 Windows packaging, install and cold start failure
+failure Seal the tested installer for its designated recipient
+failure Verdict
+5 gate(s) FAILED: verify.ps1 baseline, verify.ps1 -RegenerateHashes, verify.ps1 regenerated self-check, verify.ps1 independent Windows reference, probe-b10-licenses
+verify.ps1 independent Windows reference FAIL 19.2s, ZIP independent Windows reference PASS 20.3s, cold-start app-dir run 1 PASS 4.8s, cold-start app-dir run 2 PASS 4.7s, cold-start app-dir run 3 PASS 4.6s, nsis silent install PASS 370.7s, installed full file comparison PASS 16.2s, installed privacy rules PASS 1.1s, nsis installed cold-start PASS 0s, installed lawyer recovery PASS 13.9s, installed 14 to 9 profile migration PASS 5s, installed business UI and exported files PASS 98.9s, installed restart and consent PASS 14.3s, installed overwrite file comparison PASS 15.8s, nsis overwrite-upgrade + cold-start PASS 381.3s, nsis true N-1 to N upgrade NOT_RUN 0s, nsis no residual install files PASS 0s, nsis silent uninstall PASS 0.2s, probe-b10-licenses FAIL 0.8s
+Windows packaging, install and cold start FAIL=5, NOT_RUN=1, PASS=22
+B10 B3 PASS
+B10 B2 PASS
+B10 B1 PASS
+B10 A7 PASS
+B10 A6 FAIL
+B10 A5 FAIL
+B10 A4 FAIL
+B10 A3 PASS
+B10 A2 FAIL
+B10 A1 PASS
+verify.ps1 independent Windows reference [FAIL] identity scan reported violations (see output above)
+verify.ps1 regenerated self-check [FAIL] identity scan reported violations (see output above)
+verify.ps1 -RegenerateHashes [FAIL] identity scan reported violations (see output above)
+verify.ps1 baseline [FAIL] identity scan reported violations (see output above)
+163037400440 Independent Windows payload comparison success
+Independent payload comparison {"baseline": 73569, "actual": 73569, "hashed": 73569, "missing": 0, "mismatched": 0, "unexpected": 0}

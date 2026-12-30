@@ -1,0 +1,13 @@
+163034750079 focused success
+success Set up job
+success Run actions/checkout@v4
+success Run actions/setup-node@v4
+success Reproduce the previous path check on this runner and run the new confinement tests
+success Prepare locked inputs
+success Read real DOCX and reject damaged input
+success Original Python compliance and M21 probe
+success Original P01-W60
+success Post Run actions/setup-node@v4
+success Post Run actions/checkout@v4
+success Complete job
+Previous privacy check {"refused":true,"alias":true,"different":true}

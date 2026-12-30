@@ -1,0 +1,35 @@
+ARTIFACTS=./probes/out/abs-cwJ7WY
+FAIL P10-W53: node:internal/child_process:315
+      const err = new ErrnoException(exitCode, syscall);
+                  ^
+
+Error: spawn ./packaging/assets-src/office-runtime/python/python.exe EACCES
+    at ChildProcess._handle.onexit (node:internal/child_process:315:19)
+    at onErrorNT (node:internal/child_process:553:16)
+    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+  errno: -13,
+  code: 'EACCES',
+  syscall: 'spawn ./packaging/assets-src/office-runtime/python/python.exe',
+  path: './packaging/assets-src/office-runtime/python/python.exe',
+  spawnargs: [
+    '-X',
+    'utf8',
+    './packaging/assets-src/anonymizer-runtime/python/lcc_bridge.py',
+    'doc-restore',
+    '--in',
+    './probes/out/abs-cwJ7WY/target.docx',
+    '--out',
+    './probes/out/abs-cwJ7WY/restored0.docx',
+    '--mapping',
+    './probes/out/abs-cwJ7WY/mapping.json',
+    '--source',
+    './probes/out/abs-cwJ7WY/source.docx'
+  ]
+}
+
+Node.js v26.13.1
+
+
+1 !== 0
+
+ABSORB P10 0/1

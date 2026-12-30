@@ -1,0 +1,2 @@
+Details ["FAIL P01-W60: Expected values to be strictly equal:", "'unread' !== 'read'", "ABSORB P01 0/1"]
+Gate absorb P01-W60 (#188) FAIL 5
