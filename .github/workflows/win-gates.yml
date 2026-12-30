@@ -20,7 +20,6 @@ on:
           - probes
           - package
           - desktop
-          - preserve
       receiver_spki:
         description: Optional RSA public key (base64 DER SPKI) for an encrypted internal test installer
         required: false
@@ -40,45 +39,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  preserve-payload:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/windows-payload' && inputs.tier == 'preserve'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            tools
-            docs/handover/20261230/windows
-            packaging/assets-src/document
-            packaging/assets-src/anonymizer-runtime/packages/engine/lib
-            packaging/assets-src/anonymizer-runtime/dsh-bundle/vendor/packages/engine/lib
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52697442911
-          artifact-ids: 18222100244,18220415975,18220204465,18219963907,18219600188
-          path: ${{ runner.temp }}/evidence
-      - name: Validate two builds, two installed trees, fixture digests and encrypted artifact
-        run: |
-          set -euo pipefail
-          python3 docs/handover/20261230/windows/collect.py "$RUNNER_TEMP/evidence" docs/handover/20261230/windows/52697442911 52697442911 13ebeb39f18c65838a8833eba987055438dca99b b36570a6c74c2b5d64686a04e4743514a2a2702d28799bf829fffa682edbd837
-      - name: Commit only verified, allowlisted receipts on this branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add --sparse -- docs/handover/20261230/windows/52697442911/
-          git commit -m 'audit: retain Windows 52697442911 independent inventories and installation receipts for 13ebeb39f18c65838a8833eba987055438dca99b'
-          gh auth setup-git
-          git push origin HEAD:refs/heads/fix/windows-payload
-
   probes:
     name: Windows probes and UI
     if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'probes'
@@ -501,7 +461,7 @@ jobs:
 
       # Internal access only. This does not change the verdict of any gate.
       - name: Seal the tested installer for its designated recipient
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/windows-payload' && inputs.tier == 'all' && inputs.receiver_spki != ''
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && inputs.tier == 'all' && inputs.receiver_spki != ''
         env:
           RECEIVER_SPKI: ${{ inputs.receiver_spki }}
         run: |
@@ -521,7 +481,7 @@ jobs:
           node .github/scripts/seal-candidate.mjs $setup
 
       - name: Retain encrypted installer only
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/windows-payload' && inputs.tier == 'all' && inputs.receiver_spki != ''
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && inputs.tier == 'all' && inputs.receiver_spki != ''
         uses: actions/upload-artifact@v4
         with:
           name: Juscite-internal-test-${{ github.run_id }}

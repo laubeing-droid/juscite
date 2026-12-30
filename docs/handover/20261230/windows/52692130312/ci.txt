@@ -1,0 +1,14 @@
+1 gate(s) FAILED: absorb P10-W206
+privacy P10-W60 PASS 13s, privacy P10-W62 PASS 7.7s, privacy P10-W53 PASS 14s, probe-b10-security PASS 6.3s, gates-five (b9=skip) PASS 13.7s, probe-213-dev-plugin-pool (#213) PASS 42.5s
+Windows probes and UI ENV_LIMIT=2, FAIL=1, PASS=71
+2 gate(s) FAILED: verify.ps1 baseline, probe-b10-licenses
+verify.ps1 independent Windows reference PASS 51.8s, ZIP independent Windows reference PASS 23s, cold-start app-dir run 1 PASS 5s, cold-start app-dir run 2 PASS 4.6s, cold-start app-dir run 3 PASS 4.6s, nsis silent install PASS 442.2s, installed full file comparison PASS 23.6s, installed privacy rules PASS 1.2s, nsis installed cold-start PASS 0s, installed lawyer recovery PASS 16.8s, installed 14 to 9 profile migration PASS 6.7s, installed business UI and exported files PASS 131.5s, installed restart and consent PASS 17.5s, installed overwrite file comparison PASS 24.9s, nsis overwrite-upgrade + cold-start PASS 462.7s, nsis true N-1 to N upgrade NOT_RUN 0s, nsis no residual install files PASS 0s, nsis silent uninstall PASS 0.3s, probe-b10-licenses FAIL 1s
+Windows packaging, install and cold start FAIL=2, NOT_RUN=1, PASS=25
+B10 A6 FAIL
+B10 A5 FAIL
+B10 A4 FAIL
+B10 A2 FAIL
+NSIS for installation SHA-256 994b726f1c9aebec6fd2959074e6cd1eb1de84987fe7ba2ab50f0953ce40afcf
+verify.ps1 baseline [FAIL] unexpected resources\app.asar.unpacked\juscite\plugins\dsh-engine\workspace\video\main\services\video\videoDigestProjection.js [FAIL] 10316 hash failures (3705 missing, 2586 mismatched, 4025 unexpected) of 10626 baseline (6921 hashed)
+Verified inventory SHA-256 49c7f598535429966f77ff3832dea4b0fb4f1859b7ee71fb09b520b3524f7c5d
+Independent payload comparison {"baseline": 73570, "actual": 73570, "hashed": 73570, "missing": 0, "mismatched": 0, "unexpected": 0}

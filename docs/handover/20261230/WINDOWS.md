@@ -1,5 +1,7 @@
 # Windows 安装回执与主线核对方法
 
+本页为首轮归档。后续主线验出上传超限时偶发断连，请使用[最新修复版及验收记录](MAIN.md)。
+
 送验源码为 [382b06e3fb7f3d07132a160c9f7c0bb078be3d65](https://github.com/laubeing-droid/juscite/commit/382b06e3fb7f3d07132a160c9f7c0bb078be3d65)，[作业 52681491674](https://github.com/laubeing-droid/juscite/actions/runs/52681491674) 整体失败。后续收集回执只改交接材料和工作流。默认分支的推送会在最终提交再次运行完整流程，结果须按该提交另行查询。
 
 | 实测 | 结论 |

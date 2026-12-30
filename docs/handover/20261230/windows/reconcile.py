@@ -42,7 +42,11 @@ with TemporaryDirectory() as td:
     meta=json.loads((receipts/'reference.json').read_text())
     candidate=json.loads((receipts/'candidate.json').read_text())
     assert candidate==dict(meta,job='package') and meta['job']=='reference'
-    assert meta['sha']=='382b06e3fb7f3d07132a160c9f7c0bb078be3d65' and meta['run']=='52681491674'
+    if meta['run']=='52697442911':
+        assert meta['sha']=='13ebeb39f18c65838a8833eba987055438dca99b'
+        assert meta['inventory']=='dd7098db678f4921668890213db28eeb95c1e82736279e0ee0719c8de57f8089'
+    else:
+        assert meta['sha']=='382b06e3fb7f3d07132a160c9f7c0bb078be3d65' and meta['run']=='52681491674'
     assert meta['inventory']==sha(f.read_bytes()) and meta['count']==len(full)
     assert sha(git(meta['sha']+':tools/stack-lock.json'))==meta['stack']
     assert sha(git(meta['sha']+':tools/integrity-hashes.txt'))=='16de1967a78fac3290bf14b01369264ae5caa0c57f95ac11f513f33dac3c649f'
