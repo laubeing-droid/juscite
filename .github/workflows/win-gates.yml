@@ -20,6 +20,7 @@ on:
           - probes
           - package
           - desktop
+          - reference
       receiver_spki:
         description: Optional RSA public key (base64 DER SPKI) for an encrypted internal test installer
         required: false
@@ -211,7 +212,7 @@ jobs:
 
   reference:
     name: Clean Windows reference payload
-    if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'package' || inputs.tier == 'desktop'
+    if: github.event_name == 'push' || inputs.tier == 'all' || inputs.tier == 'package' || inputs.tier == 'desktop' || inputs.tier == 'reference'
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
@@ -234,6 +235,15 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Steps 'mirror,deps,elayer,node,shellbuild,renderer,shellmain,repack,wheels,assets' -AssetsMode repair
           if ($LASTEXITCODE -ne 0) { throw 'Reference assembly failed' }
           python tools/windows_payload.py capture packaging/out/app-dir reference
+          if ($LASTEXITCODE -ne 0) { throw 'Windows reference capture failed' }
+
+      - name: Identify the independent baseline proposal
+        if: inputs.tier == 'reference'
+        run: |
+          Write-Host "::notice::Reference receipt $(Get-Content -Raw reference/receipt.json | ConvertFrom-Json | ConvertTo-Json -Compress)"
+          Get-Content -Encoding UTF8 reference/payload.txt | Where-Object {
+            $_ -match '  resources/(app[.]asar|app[.]asar[.]unpacked/juscite/plugins/dsh-engine/knowledge/mem/package[.]json)$'
+          } | ForEach-Object { Write-Host "::notice::Reference member $_" }
       - uses: actions/upload-artifact@v4
         with:
           name: reference

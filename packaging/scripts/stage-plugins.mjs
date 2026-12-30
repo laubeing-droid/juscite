@@ -105,7 +105,18 @@ function memory(src,dst,scratch){
   offline(root,scratch,'ci','--include=dev')
   run(root,['node_modules/typescript/bin/tsc','-p','tsconfig.build.json','--sourceMap','false','--declarationMap','false','--declaration','false'])
   run(root,['scripts/copy-runtime-assets.cjs'])
+  // The Juscite host always supplies its own dense provider (knowledge/memory/index.js).
+  // Upstream's standalone MiniLM provider is needed for compilation only. Change
+  // the scratch install plan after tsc, keeping the vendored source and lock intact.
+  const plan=join(root,'package.json'), pkg=read(plan), standalone='@huggingface/transformers'
+  if(pkg.dependencies[standalone]!=='4.2.0'||standalone in pkg.devDependencies)fail('memory_dependency',standalone)
+  pkg.devDependencies[standalone]=pkg.dependencies[standalone]
+  delete pkg.dependencies[standalone]
+  write(plan,pkg)
   offline(root,scratch,'ci','--omit=dev','--no-bin-links')
+  for(const name of [standalone,'sharp','@img/sharp-win32-x64']){
+    if(existsSync(join(root,'node_modules',name)))fail('memory_unexpected_dependency',name)
+  }
   for(const rel of ['package.json','package-lock.json'])copy(join(root,rel),join(dst,rel))
   for(const name of ['dist','node_modules']){
     walk(join(root,name),rel=>copy(join(root,name,rel),join(dst,name,rel)),'',
