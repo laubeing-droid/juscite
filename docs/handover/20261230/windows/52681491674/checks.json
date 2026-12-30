@@ -1,0 +1,415 @@
+{
+  "installed_uninstaller_sha256": "656df93ac102afae8e4621328bfc5a89a7fb92e4fc7caca76da14b81351eb115",
+  "installed": {
+    "missing": [],
+    "unexpected": [],
+    "mismatched": []
+  },
+  "overwrite_uninstaller_sha256": "656df93ac102afae8e4621328bfc5a89a7fb92e4fc7caca76da14b81351eb115",
+  "overwrite": {
+    "missing": [],
+    "unexpected": [],
+    "mismatched": []
+  },
+  "baseline": [
+    "10316 hash failures (3705 missing, 2586 mismatched, 4025 unexpected) of 10626 baseline (6921 hashed)"
+  ],
+  "failures": [
+    "verify.ps1 baseline",
+    "probe-b10-licenses"
+  ],
+  "lifecycle": {
+    "cold-start app-dir run 1": [
+      "alive=True",
+      "owner=True",
+      "appdataLeak=0"
+    ],
+    "cold-start app-dir run 2": [
+      "alive=True",
+      "owner=True",
+      "appdataLeak=0"
+    ],
+    "cold-start app-dir run 3": [
+      "alive=True",
+      "owner=True",
+      "appdataLeak=0"
+    ],
+    "nsis silent install": [
+      "exit=0",
+      "timeout=False"
+    ],
+    "nsis installed cold-start": [
+      "alive=True",
+      "owner=True",
+      "appdataLeak=0"
+    ],
+    "nsis overwrite-upgrade + cold-start": [
+      "install_exit=0",
+      "alive=True",
+      "owner=True",
+      "appdataLeak=0"
+    ],
+    "nsis true N-1 to N upgrade": [],
+    "nsis no residual install files": [
+      "remaining=0"
+    ],
+    "nsis silent uninstall": [
+      "exit=0",
+      "timeout=False",
+      "exeLeft=False"
+    ]
+  },
+  "B10": [
+    [
+      "PASS",
+      "A1"
+    ],
+    [
+      "FAIL",
+      "A2"
+    ],
+    [
+      "PASS",
+      "A3"
+    ],
+    [
+      "FAIL",
+      "A4"
+    ],
+    [
+      "FAIL",
+      "A5"
+    ],
+    [
+      "FAIL",
+      "A6"
+    ],
+    [
+      "PASS",
+      "A7"
+    ],
+    [
+      "PASS",
+      "B1"
+    ],
+    [
+      "PASS",
+      "B2"
+    ],
+    [
+      "PASS",
+      "B3"
+    ],
+    [
+      "PASS",
+      "B4"
+    ],
+    [
+      "PASS",
+      "B5"
+    ],
+    [
+      "PASS",
+      "B6"
+    ],
+    [
+      "PASS",
+      "B7"
+    ],
+    [
+      "PASS",
+      "C1"
+    ],
+    [
+      "PASS",
+      "C2"
+    ],
+    [
+      "PASS",
+      "C3"
+    ],
+    [
+      "PASS",
+      "C4"
+    ],
+    [
+      "PASS",
+      "C5"
+    ],
+    [
+      "PASS",
+      "C6"
+    ],
+    [
+      "PASS",
+      "C7"
+    ],
+    [
+      "PASS",
+      "C8"
+    ],
+    [
+      "PASS",
+      "C9"
+    ]
+  ],
+  "license_issues": {
+    "A2": [
+      [
+        "ical.js",
+        "license not in permissive whitelist: MPL-2.0"
+      ]
+    ],
+    "A4": [
+      [
+        "ical.js",
+        "license not in permissive whitelist: MPL-2.0"
+      ]
+    ],
+    "A5": [
+      [
+        "ical.js",
+        "license not in permissive whitelist: MPL-2.0"
+      ],
+      [
+        "@img/sharp-win32-x64",
+        "license not in permissive whitelist: Apache-2.0 AND LGPL-3.0-or-later"
+      ],
+      [
+        "@deepseek-ai/dsh-tools",
+        "license missing"
+      ],
+      [
+        "@deepseek-ai/dsh-user-questions",
+        "license missing"
+      ],
+      [
+        "@deepseek-ai/schemastery",
+        "license missing"
+      ]
+    ],
+    "A6": [
+      [
+        "cffi",
+        "license not in permissive whitelist: MIT-0"
+      ],
+      [
+        "docxtpl",
+        "license not in permissive whitelist: LGPL-2.1-only"
+      ],
+      [
+        "pytesseract",
+        "license not in permissive whitelist: Apache License 2.0"
+      ]
+    ]
+  },
+  "installed_privacy": [
+    "RESULT 16/16 PASS; 0 FAIL"
+  ],
+  "ui": {
+    "probe-regress-http-face": [
+      "probe-regress-http-face: ALL PASS (4 checks)"
+    ],
+    "privacy P10-W60": [
+      "ABSORB P10 1/1"
+    ],
+    "privacy P10-W62": [
+      "ABSORB P10 1/1"
+    ],
+    "privacy P10-W53": [
+      "ABSORB P10 1/1"
+    ],
+    "probe-d1-contract-table": [
+      "probe-d1-contract-table: ALL PASS (4 checks)"
+    ],
+    "probe-host-route-table": [
+      "probe-host-route-table: ALL PASS (28 checks)"
+    ],
+    "probe-56 NTFS realpath boundary": [
+      "probe-56-resolve-inside-realpath: ALL PASS (23 checks)"
+    ],
+    "absorb P13-W183": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P13-W184": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P13-W192": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P13-W193": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P13-W92": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P07-W210": [
+      "ABSORB P07 1/1"
+    ],
+    "absorb P11-W203": [
+      "ABSORB P11 1/1"
+    ],
+    "absorb P08-W05": [
+      "ABSORB P08 1/1"
+    ],
+    "probe-58-updater-stream-error": [
+      "probe-58-updater-stream-error: ALL PASS (28 checks)"
+    ],
+    "probe-81-gui-update-contract": [
+      "probe-81-gui-update-contract: ALL PASS (32 checks)"
+    ],
+    "probe-85-updater-backpressure": [
+      "probe-85-updater-backpressure: ALL PASS (17 checks)"
+    ],
+    "gates-five (b9=skip)": [
+      "[PASS] b2-a4-threadops (4s)"
+    ],
+    "probe-213-dev-plugin-pool (#213)": [
+      "started=9 failed=0 skipped=0 elapsed=35864ms",
+      "probe-213-dev-plugin-pool: ALL PASS (8 checks)"
+    ],
+    "probe-54-workspace-ipc-family (#205)": [
+      "probe-54-workspace-ipc-family: ALL PASS (28 checks)"
+    ],
+    "absorb P01-W60 (#188)": [
+      "ABSORB P01 1/1"
+    ],
+    "absorb P01-W207 (#207)": [
+      "ABSORB P01 1/1"
+    ],
+    "absorb P03-W52 (#222)": [
+      "ABSORB P03 1/1"
+    ],
+    "absorb P06-W09 (#187) iter 1/5": [
+      "ABSORB P06 1/1"
+    ],
+    "absorb P06-W09 (#187) iter 2/5": [
+      "ABSORB P06 1/1"
+    ],
+    "absorb P06-W09 (#187) iter 3/5": [
+      "ABSORB P06 1/1"
+    ],
+    "absorb P06-W09 (#187) iter 4/5": [
+      "ABSORB P06 1/1"
+    ],
+    "absorb P06-W09 (#187) iter 5/5": [
+      "ABSORB P06 1/1"
+    ],
+    "absorb P07-W201": [
+      "ABSORB P07 1/1"
+    ],
+    "absorb P07-W209": [
+      "ABSORB P07 1/1"
+    ],
+    "absorb P07-W226": [
+      "ABSORB P07 1/1"
+    ],
+    "absorb P10-W206": [
+      "ABSORB P10 1/1"
+    ],
+    "absorb P11-W202": [
+      "ABSORB P11 1/1"
+    ],
+    "absorb P11-W204": [
+      "ABSORB P11 1/1"
+    ],
+    "absorb P11-W205": [
+      "ABSORB P11 1/1"
+    ],
+    "absorb P11-W208": [
+      "ABSORB P11 1/1"
+    ],
+    "absorb P13-W194": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P13-W211": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P13-W214": [
+      "ABSORB P13 1/1"
+    ],
+    "absorb P13-W231": [
+      "ABSORB P13 1/1"
+    ],
+    "probe-b6-g6-rich-copy": [
+      "S7-wps-paste",
+      "REGDB_E_CLASSNOTREG",
+      "S7-word-paste",
+      "REGDB_E_CLASSNOTREG",
+      "S7p-wps-paste",
+      "REGDB_E_CLASSNOTREG",
+      "S7p-word-paste",
+      "REGDB_E_CLASSNOTREG",
+      "b6-g6-rich-copy checks=38 pass=34 fail=4"
+    ],
+    "probe-210-sidebar-squeeze": [
+      "probe-210-sidebar-squeeze: ALL PASS (11 checks)"
+    ],
+    "probe-131-patent-ui": [
+      "PROBE-131-UI: ALL PASS (28 checks)"
+    ],
+    "probe-137-gateway-ui": [
+      "PROBE-137-GATEWAY: ALL PASS (32 checks)"
+    ],
+    "probe-136-access-ui": [
+      "PROBE-136-UI: ALL PASS (15 checks)"
+    ],
+    "probe-138-profile-ui": [
+      "PROBE-138-UI: ALL PASS (9 checks)"
+    ],
+    "probe-144-calculator-ui": [
+      "PROBE-144-CALCULATOR-UI: ALL PASS (26 checks)"
+    ],
+    "probe-144-finance-ui": [
+      "PROBE-144-FINANCE-UI: ALL PASS (27 checks)"
+    ],
+    "probe-167-case-ui": [
+      "PROBE-167-UI: ALL PASS (15 checks)"
+    ],
+    "probe-128-viz-ui": [
+      "PROBE-128-VIZ-UI: ALL PASS (21 checks)"
+    ],
+    "probe-b4-ui-slots": [
+      "probe-b4-ui-slots: ALL PASS (19 checks)"
+    ],
+    "probe-b14-knowledge-client": [
+      "probe-b14-knowledge-client: ALL PASS (39 checks)"
+    ],
+    "probe-privacy-compliance-pi": [
+      "COMPLIANCE-PYTHON-PI: ALL PASS (8 checks)"
+    ],
+    "probe-97-airplane-switch": [
+      "probe-97-airplane-switch: ALL PASS (21 checks)"
+    ],
+    "probe-c3-airplane": [
+      "probe-c3-airplane: ALL PASS (23 checks)"
+    ],
+    "probe-148-backup-assets": [
+      "probe-148-backup-assets PASS 12/12"
+    ],
+    "absorb P13-W05": [
+      "ABSORB P13 1/1"
+    ]
+  },
+  "lawyer": {
+    "sourceSha256": "62765e7b21a2efb02ad436540cf8936f513080df292417f63840688370687d04",
+    "deliverySha256": "77849fadbc573de1388139a8644589e4dd5f9852aaa169fa86dba89da21a0bf4",
+    "bytes": 1831,
+    "restoredRevision": 4,
+    "phases": [
+      {
+        "plugins": 10,
+        "pid": 5036,
+        "exitCode": 0,
+        "elapsedMs": 4306
+      },
+      {
+        "plugins": 10,
+        "pid": 2532,
+        "exitCode": 0,
+        "elapsedMs": 3405
+      }
+    ]
+  },
+  "encrypted_sha256": "6c143c9e4cca36dfa263f15654f746ad2b29f357aef5571c7e819fb11787196c"
+}
