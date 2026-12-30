@@ -66,6 +66,9 @@ jobs:
             print('::notice::Gate',label,row['status'],row['seconds'])
             if not file.exists(): continue
             lines=file.read_text(encoding='utf-8-sig',errors='replace').splitlines()
+            if label=='probe-privacy-compliance-pi':
+              safe=[s.strip()[:240] for s in lines if s.strip() and re.match(r'^(?:\s*at |[A-Za-z].*(?:Error|failed|unsupported|Warning)|[A-Za-z]*Error|PASS |FAIL |\s*(?:code|errno|status|actual|expected|cause)[ :]|Node\.js|node:|[+-] )',s) and not re.search(r'(?i)token|cookie|password|bearer|api.?key|auth|headers|https?://|secret|userprofile|-----BEGIN',s)]
+              print('::notice::Python diagnostic',json.dumps(safe[:22],ensure_ascii=False).replace('%','%25')[:3000])
             for i,line in enumerate(lines):
               if re.search('^(FAIL |AssertionError|Error:|TypeError|ReferenceError|.*Error \\[)',line):
                 sample=[s[:220] for s in lines[i:i+10] if s.strip() and not re.search('(?i)token|cookie|password|bearer|api.?key|auth|headers|https?://|secret|userprofile|-----BEGIN',s)]
