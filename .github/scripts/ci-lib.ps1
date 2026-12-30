@@ -113,7 +113,7 @@ function Write-CiSummary([string]$Title) {
   $counts = $rows | Group-Object status | ForEach-Object { '{0}={1}' -f $_.Name, $_.Count }
   $md += ''; $md += ('**Totals:** ' + ($counts -join ', '))
   Write-Host ("::notice::{0} {1}" -f $Title, ($counts -join ', '))
-  $focus = @($rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213|^verify.ps1 independent|^ZIP ' })
+  $focus = @($rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213|^privacy P10|^probe-b10|^verify.ps1 independent|^ZIP ' })
   if ($focus.Count -gt 0) {
     $items = $focus | ForEach-Object { "{0} {1} {2}s" -f $_.gate, $_.status, $_.seconds }
     Write-Host ("::notice::" + ($items -join ', '))

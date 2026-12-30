@@ -3,7 +3,7 @@
  * gen-notices.mjs — #6 批1-01 随包第三方声明清单（issue #6 施工序 5 / docs/license-audit-0.3.0.md L-2 处置）。
  *
  * 产出口径：
- *   1. packaging/pip-wheels/*.whl 全量（R6 离线 wheel 集，以实数为准）——用工作区
+ *   1. packaging/pip-wheels 及其子目录的 .whl 全量（R6 离线 wheel 集，以实数为准）——用工作区
  *      .tools/node_modules/unzipper@0.12.5 读各 wheel *.dist-info/METADATA，提取
  *      Name/Version/License-Expression/License/Classifier: License ::/Project-URL/Home-page，
  *      生成 packaging/THIRD-PARTY-NOTICES.md（元数据级声明表）。
@@ -12,12 +12,12 @@
  *      （原 L-2 缺口处置=从 raw.githubusercontent.com 拉 MIT 全文快照，历史见 git）。
  *      packaging/vendor-licenses/opencode-LICENSE.txt 与 packaging/hashes/opencode.exe.sha256
  *      作为**历史分发许可与来源记录**就地保全（独立位置、具名保留，§6.1 行5 口径）。
- *   3. @officecli/officecli（Apache-2.0，package.json license 字段，含 vendor 二进制面）：NOTICES 单列条目。
+ *   3. 内置脱敏组件来自随仓库版本锁，旧 @officecli/officecli 记录保留在历史说明中。
  *
  * 口径：hermes node22 直跑；输出 LF/UTF-8（原 opencode 快照拉取的 HTTPS_PROXY 需求随退役移除）。
  */
-import { createReadStream, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createReadStream, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
@@ -48,7 +48,7 @@ async function readWheelMetadata(whl) {
 
 function parseMetadata(text) {
   // 头部字段到首个空行止（RFC822 头）；body 为长描述
-  const head = text.split(/\r?\n\r?\n/)[0];
+  const head = text.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ');
   const get = (name) => {
     const m = head.match(new RegExp(`^${name}:\\s*(.*)$`, 'im'));
     return m ? m[1].trim() : '';
@@ -90,12 +90,16 @@ function projectUrlOf(m) {
 
 // ---------------------------------------------------------------- 主流程
 
-const whlFiles = readdirSync(WHEELS).filter((f) => f.toLowerCase().endsWith('.whl')).sort();
+// gate.ps1 mirrors the entire directory, including the separate interview set.
+const whlFiles = readdirSync(WHEELS, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.whl'))
+  .map((entry) => relative(WHEELS, join(entry.parentPath, entry.name)).split(sep).join('/'))
+  .sort();
 if (whlFiles.length === 0) die('packaging/pip-wheels 无 wheel');
 
 const rows = [];
 for (const f of whlFiles) {
-  const stem = f.replace(/\.whl$/i, '');
+  const stem = f.split('/').pop().replace(/\.whl$/i, '');
   const seg = stem.split('-');
   const fileVer = { name: seg[0].replace(/_/g, '-'), version: seg[1] };
   const md = parseMetadata(await readWheelMetadata(join(WHEELS, f)));
@@ -106,19 +110,24 @@ for (const f of whlFiles) {
 }
 const unknown = rows.filter((r) => r.license.startsWith('UNKNOWN'));
 
+const { source, publicBundle, engine, packages } = JSON.parse(readFileSync(p('packaging', 'anonymizer-runtime-lock.json'), 'utf8'));
+if (source !== 'builtin:packaging/assets-src/anonymizer-runtime' || packages.length !== 0) {
+  die('脱敏组件来源或依赖已变，请复核随包声明');
+}
+
 const md = [];
 md.push('# THIRD-PARTY-NOTICES');
 md.push('');
-md.push(`生成：${new Date().toISOString()}　生成器：packaging/scripts/gen-notices.mjs（issue #6 批1-01）`);
+md.push('由 `packaging/scripts/gen-notices.mjs` 根据随包组件资料生成。');
 md.push('');
 md.push(`## 1. 随包离线 wheel 集（packaging/pip-wheels/，R6 离线回退；实数 ${rows.length} 个）`);
 md.push('');
 md.push('声明为 wheel 自带 METADATA 的转录（Name/Version/License/Home-page/Project-URL）；');
 md.push('各组件的完整许可文本以发行原件为准。');
 md.push('');
-md.push('| # | 包 | 版本 | 许可 | 项目 URL |');
-md.push('|---|---|---|---|---|');
-rows.forEach((r, i) => md.push(`| ${i + 1} | ${r.name} | ${r.version} | ${r.license} | ${r.url || '—'} |`));
+md.push('| # | wheel 文件（相对 pip-wheels） | 包 | 版本 | 许可 | 项目 URL |');
+md.push('|---|---|---|---|---|---|');
+rows.forEach((r, i) => md.push(`| ${i + 1} | ${r.file} | ${r.name} | ${r.version} | ${r.license} | ${r.url || '—'} |`));
 md.push('');
 if (unknown.length > 0) {
   md.push(`### UNKNOWN 许可具名（${unknown.length} 个，待补）`);
@@ -126,14 +135,9 @@ if (unknown.length > 0) {
   for (const r of unknown) md.push(`- ${r.name} ${r.version}（${r.file}）`);
   md.push('');
 }
-md.push('## 2. @officecli/officecli');
+md.push('## 2. @officecli/officecli（历史记录）');
 md.push('');
-md.push('- 许可：**Apache-2.0**（package.json license 字段，license-audit-0.3.0.md 在案）');
-md.push('- 版本：**1.0.143**（asar-src/juscite/node_modules/@officecli/officecli/package.json）');
-md.push('- 分发面：juscite face npm 依赖（含 vendor/officecli.exe 二进制面）');
-md.push('- 上游仓库：https://github.com/iOfficeAI/OfficeCLI（package.json repository 字段）');
-md.push('');
-md.push('Apache-2.0 全文见 npm 包内 LICENSE/Apache-2.0 标准文本（http://www.apache.org/licenses/LICENSE-2.0）。');
+md.push('- 0.3.0 许可审计记载 `@officecli/officecli` 1.0.143（Apache-2.0，https://github.com/iOfficeAI/OfficeCLI）。当前 runtime 依赖锁未列出此包。');
 md.push('');
 md.push('## 3. vendored unpdf（批7-01，主仓 issue #19；plugins/dsh-engine/workspace/vendor/unpdf/）');
 md.push('');
@@ -168,13 +172,11 @@ md.push('- `ical.js` **2.2.1**, **MPL-2.0**, unmodified independent dependency. 
 md.push('- `lunar-javascript` **1.7.8**, **MIT**; source: https://github.com/6tail/lunar-javascript. Its dates and traditional almanac fields are calendar/folk data, not legal deadline or professional advice.');
 md.push('- `tsdav` **2.5.2**, **MIT**; source: https://github.com/natelindev/tsdav. Its original license remains in the distributed npm closure.');
 md.push('');
-md.push('## 8. Public local anonymizer interface');
+md.push('## 8. 内置脱敏组件');
 md.push('');
-md.push('- Independent public package `@legal-cn-anonymizer/dsh-bundle` 0.2.0 and engine 0.0.0 (private packages, not claimed published to npm), Apache-2.0. Source: https://github.com/laubeing-droid/legal-cn-anonymizer. Juscite uses their public interface without modifying the independent source.');
-md.push('- `resources/anonymizer-runtime` retains the complete root LICENSE/NOTICE/THIRD_PARTY_NOTICES.md, engine notices/licenses, and the original locked runtime packages. The Windows closure and original declared license expressions are recorded in `packaging/anonymizer-runtime-lock.json`; LGPL and other component terms remain applicable.');
-md.push('- `buffers` 0.1.1: original author James Halliday declared MIT/X11 in upstream commit 1b745ee35d33eb166e15ef1866073a07c6d7de87; index.js byte identity was independently checked. The full attribution and license are retained in the engine notices.');
-md.push('- The original ner-cn-v3 model is a private third-party asset with pending redistribution authorization. It is excluded, together with its private OCR/detector model weights. No NER availability, automatic recognition accuracy, or signed delivery readiness is certified by this software staging. The separately declared unmodified Noto font retains its OFL notices.');
-md.push('- The upstream native-runtime notice set records unverified exact-build completeness for ONNX Runtime npm binaries. Staging is not legal or production release certification.');
+md.push(`- \`${publicBundle.name}\` ${publicBundle.version}（插件清单声明 ${publicBundle.license}）与 \`${engine.name}\` ${engine.version} 由本仓库提供，见 \`packaging/anonymizer-runtime-lock.json\`。`);
+md.push('- LegalTech CC（来源快照 `juscite-LegalTechCC-261206-v1.4.1`）的 Python 代码及在本产品中的适配见 `resources/anonymizer-runtime/python/lcc/SOURCE.md`。Copyright (c) 2026 whatcccup，MIT 全文见同目录 `LICENSE.txt` 和插件内 `dsh-bundle/vendor/python/lcc/LICENSE.txt`。');
+md.push('- 第 1 节列出的 Python 离线 wheel 与此处的内置插件分别声明。');
 md.push('');
 md.push('## 9. Directed graph layout');
 md.push('');
@@ -196,7 +198,7 @@ md.push('- Dataset license: **CC BY 4.0**. The complete unmodified upstream lice
 md.push('');
 md.push('## 12. Bundled Flint Chart MCP 1.2.0 (local optional chart renderer)');
 md.push('');
-md.push('- Microsoft Corporation · MIT. The unmodified npm package `flint-chart-mcp` **1.2.0** and its 196-package dependency closure ship at `resources/mcp/flint-chart-mcp/` (entry `dist/cli.js --transport stdio --disable-file-reference`). See that directory\'s `LICENSE`, `LICENSE.txt` and `SOURCE.md`; each dependency retains its own upstream license files under `node_modules/`.');
+md.push('- Microsoft Corporation · MIT. The unmodified npm package `flint-chart-mcp` **1.2.0** and its 196 dependencies (including nested packages) ship at `resources/mcp/flint-chart-mcp/` (entry `dist/cli.js --transport stdio --disable-file-reference`). See that directory\'s `LICENSE`, `LICENSE.txt` and `SOURCE.md`; dependency declarations and available upstream license files are under `node_modules/`.');
 md.push('- `@resvg/resvg-js-win32-x64-msvc` **2.6.2** declares **MPL-2.0** and `@napi-rs/canvas-win32-x64-msvc` **1.2.1** declares **MIT**; native binaries are unchanged. Chart rendering is local/in-process and collected data is never uploaded; no runtime npm/npx download is used.');
 md.push('');
 md.push('## 13. Shell main-process production dependencies (asar top-level node_modules, #191)');
@@ -206,6 +208,10 @@ md.push('- `zod` **4.6.7** · MIT (runtime schema validation in `out/shared/cont
 md.push('- `semver` **7.8.6** · ISC (version comparison in the shell updater).');
 md.push('- `node-pty` **1.1.0** · MIT, with transitive `node-addon-api` **7.1.1** · MIT (terminal PTY; N-API prebuild for win32-x64 ships unpacked at `app.asar.unpacked/node_modules/node-pty/`, debug `.pdb` symbols and non-win32-x64 prebuilds are excluded at packaging).');
 md.push('');
+md.push('## 14. FFmpeg 视频解码工具');
+md.push('');
+md.push('- 视频插件通过独立进程调用 FFmpeg。随附 `SOURCE.txt` 标注使用 BtbN 的 `ffmpeg-n9.0.2-57-gd838f9f9ae-win64-lgpl-9.0.zip`（LGPL-3.0-or-later），构建记录见 https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-11-13-12-43 。');
+md.push('- 随包许可文本和来源说明见 `resources/app.asar.unpacked/juscite/plugins/dsh-engine/workspace/video/vendor/ffmpeg/win32-x64/` 下的 `LICENSE.txt` 和 `SOURCE.txt`。其中 9.0 源码链接仅指向发行版，尚未核实此构建的完整对应源码。');
 writeFileSync(NOTICES, md.join('\n') + '\n', 'utf8');
 // The same generated declaration is the settings reader's shipped source.
 const documentAssets = p('packaging', 'assets-src', 'document');

@@ -22,7 +22,15 @@ export function applyRulesChange(store, change) {
     if (typeof value !== 'string' || !value) fail('rules_bad_rule')
     const set = new Set(next[key]); if (side === 'add') set.add(value); else set.delete(value); next[key] = [...set]
   }
-  if (change.spreadsheetHeaderSearchRows !== undefined) { if (!Number.isSafeInteger(change.spreadsheetHeaderSearchRows)) fail('rules_bad_rule'); next.spreadsheetHeaderSearchRows = change.spreadsheetHeaderSearchRows }
+  // Check the final state so a single edit can legitimately move a value between lists.
+  const blocked = new Set(next.blacklist)
+  if (next.whitelist.some(value => blocked.has(value))) fail('rules_list_conflict')
+  const rows = change.spreadsheetHeaderSearchRows
+  if (rows !== undefined) {
+    // Older stores use a single count. The rule editor can also send explicit row numbers.
+    if (!Number.isSafeInteger(rows) && !(Array.isArray(rows) && rows.length && rows.every(n => Number.isSafeInteger(n) && n > 0))) fail('rules_bad_rule')
+    next.spreadsheetHeaderSearchRows = rows
+  }
   next.revision = store.revision + 1
   return { store: next }
 }

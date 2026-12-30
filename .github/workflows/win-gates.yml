@@ -20,6 +20,10 @@ on:
           - probes
           - package
           - desktop
+      receiver_spki:
+        description: Optional RSA public key (base64 DER SPKI) for an encrypted internal test installer
+        required: false
+        type: string
   push:
     branches: [main]
     paths-ignore:
@@ -116,6 +120,9 @@ jobs:
           Invoke-NodeGate 'absorb PREP' @('probes/absorb-run.mjs', 'PREP') 15
           Invoke-NodeGate 'probe-health' @('probes/probe-health.mjs') 10
           Invoke-NodeGate 'probe-regress-http-face' @('probes/probe-regress-http-face.mjs') 10
+          foreach ($id in @('P10-W60','P10-W62','P10-W53')) {
+            Invoke-NodeGate "privacy $id" @('probes/absorb-run.mjs','P10',$id) 15
+          }
           Invoke-NodeGate 'probe-b10-security' @('probes/probe-b10-security.mjs') 15
           Invoke-NodeGate 'probe-d1-contract-table' @('probes/probe-d1-contract-table.mjs') 10
           Invoke-NodeGate 'probe-host-route-table' @('probes/probe-host-route-table.mjs') 15
@@ -300,6 +307,9 @@ jobs:
             # only until the independent candidate check finishes.
             & git checkout -- tools/integrity-hashes.txt
             if ($LASTEXITCODE -ne 0) { Write-Warning "git checkout restore exited $LASTEXITCODE" }
+            # Record every path and both hashes, independently of the legacy verdict above.
+            python -c "import sys;sys.path.insert(0,'tools');from delivery_audit import audit;print('::notice::Frozen paths',audit('tools/integrity-hashes.txt','ci-logs/regenerated/integrity-hashes.regenerated.txt','ci-logs/frozen.tsv'))"
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to record frozen differences' }
             $global:LASTEXITCODE = 0
           }
 
@@ -371,6 +381,8 @@ jobs:
             exit 0
           }
           $setup = (Resolve-Path $setup).Path
+          $testedHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          "TESTED_SHA256=$testedHash" >> $env:GITHUB_ENV
           $setupBytes = (Get-Item -LiteralPath $setup).Length
           Write-Host ("NSIS installer: {0} ({1:N0} B / {2:N1} MiB)" -f $setup, $setupBytes, ($setupBytes / 1MB))
           $dir = Join-Path $env:RUNNER_TEMP 'juscite-installed'
@@ -382,6 +394,8 @@ jobs:
           Add-CiResult 'nsis silent install' $(if (-not $i1.TimedOut -and $i1.ExitCode -eq 0 -and $missing.Count -eq 0) { 'PASS' } else { 'FAIL' }) $i1.Seconds "exit=$($i1.ExitCode) timeout=$($i1.TimedOut) missing=$($missing -join ',') active=$($i1.Active)"
           if (-not (Test-Path -LiteralPath $exe)) { Skip-Gate 'nsis installed cold-start' 'install produced no exe'; Skip-Gate 'nsis overwrite-upgrade + cold-start' 'install produced no exe'; Skip-Gate 'nsis silent uninstall' 'install produced no exe'; exit 0 }
           Invoke-Gate -Name 'installed full file comparison' -Exe 'python' -ArgList @('tools/windows_payload.py','installed',$dir,'candidate','ci-logs/installed') -TimeoutMin 15 | Out-Null
+          $engine = Join-Path $dir 'resources/anonymizer-runtime'
+          Invoke-NodeGate 'installed privacy rules' @('probes/probe-175-privacy-rules.mjs', $engine) 5
           $r = Test-ColdStart $exe (Join-Path $env:RUNNER_TEMP 'nsis-cold-1')
           Add-CiResult 'nsis installed cold-start' $(if ($r.Ok) { 'PASS' } else { 'FAIL' }) 0 "alive=$($r.Alive) owner=$($r.Owner) appdataLeak=$($r.AppdataLeak.Count)"
           Invoke-NodeGate 'installed lawyer recovery' @('.github/scripts/probe-installed-lawyer.mjs', $dir, 'ci-logs/lawyer') 12
@@ -414,6 +428,48 @@ jobs:
           $left | ForEach-Object { $_.FullName } | Set-Content -LiteralPath 'ci-logs/uninstall-leftovers.log'
           Add-CiResult 'nsis no residual install files' $(if ($left.Count -eq 0) { 'PASS' } else { 'FAIL' }) 0 "remaining=$($left.Count)"
           Add-CiResult 'nsis silent uninstall' $(if (-not $u.TimedOut -and $u.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) $u.Seconds "exit=$($u.ExitCode) timeout=$($u.TimedOut) exeLeft=$(Test-Path -LiteralPath $exe) active=$($u.Active)"
+
+      - name: Audit license evidence on the packaged tree
+        if: "!cancelled()"
+        run: |
+          . .github/scripts/ci-lib.ps1
+          Initialize-Ci
+          Invoke-NodeGate 'probe-b10-licenses' @('probes/probe-b10-licenses.mjs') 10
+          Get-Content ci-logs/probe-b10-licenses.log | ForEach-Object {
+            if ($_ -match '^(PASS|FAIL) ([A-Z][0-9]+) ') { Write-Host "::notice::B10 $($Matches[2]) $($Matches[1])" }
+          }
+          $global:LASTEXITCODE = 0
+
+      # Internal access only. This does not change the verdict of any gate.
+      - name: Seal the tested installer for its designated recipient
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/windows-payload' && inputs.tier == 'all' && inputs.receiver_spki != ''
+        env:
+          RECEIVER_SPKI: ${{ inputs.receiver_spki }}
+        run: |
+          $rows = Import-Csv ci-logs/results.tsv -Delimiter "`t"
+          foreach ($gate in @('gate.ps1 -Steps all','verify.ps1 independent Windows reference','ZIP independent Windows reference',
+            'full candidate inventory','cold-start app-dir run 1','cold-start app-dir run 2','cold-start app-dir run 3',
+            'nsis silent install','installed full file comparison','installed privacy rules','nsis installed cold-start',
+            'installed lawyer recovery','installed 14 to 9 profile migration','installed business UI and exported files',
+            'installed restart and consent','installed overwrite file comparison','nsis overwrite-upgrade + cold-start',
+            'nsis no residual install files','nsis silent uninstall')) {
+            $matchesForGate = @($rows | Where-Object gate -eq $gate)
+            if ($matchesForGate.Count -ne 1 -or $matchesForGate[0].status -ne 'PASS') { throw "Missing or failed $gate" }
+          }
+          $ver = (Get-Content -Raw tools/stack-lock.json | ConvertFrom-Json).product.deliveredPackage
+          $setup = "packaging/out/dist/Juscite-Setup-$ver-x64.exe"
+          $env:SETUP_SIGNATURE = (Get-AuthenticodeSignature -LiteralPath $setup).Status.ToString()
+          node .github/scripts/seal-candidate.mjs $setup
+
+      - name: Retain encrypted installer only
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/windows-payload' && inputs.tier == 'all' && inputs.receiver_spki != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Juscite-internal-test-${{ github.run_id }}
+          path: sealed/Juscite-test.7z
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Verdict
         if: always()
