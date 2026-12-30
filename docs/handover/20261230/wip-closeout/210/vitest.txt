@@ -1,0 +1,23 @@
+
+ RUN  v4.1.12 shell-source
+
+ ✓ src/renderer/src/components/chat/SidebarProjectsSection.test.ts > SidebarProjectsSection groups > keeps remembered code workspaces visible even when the runtime lists only one workspace 38ms
+ ✓ src/renderer/src/components/chat/SidebarProjectsSection.test.ts > SidebarProjectsSection groups > does not show registry-only empty workspaces while searching or viewing archives 1ms
+ ✓ src/renderer/src/components/chat/SidebarProjectsSection.test.ts > SidebarProjectsSection groups > shows the default workspace while filtering write workspaces from code project groups 1ms
+ ✓ src/renderer/src/components/chat/SidebarProjectsSection.test.ts > SidebarProjectsSection groups > merges default workspace aliases into one sidebar group 2ms
+ ✓ src/renderer/src/components/chat/SidebarProjectsSection.test.ts > ThreadRenameDialog > renders an in-app rename form with the current thread title prefilled 43ms
+(node:48143) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/renderer/src/components/chat/Sidebar.plugin-label-guard.test.ts > Sidebar plugin label fence (#59 RV-12) > defect shape: the unguarded label expression throws in isolation 9ms
+ ✓ src/renderer/src/components/chat/Sidebar.plugin-label-guard.test.ts > Sidebar plugin label fence (#59 RV-12) > a throwing plugin label degrades to the stable fallback and the rest of the sidebar keeps rendering 110ms
+ ✓ src/renderer/src/components/chat/Sidebar.plugin-label-guard.test.ts > Sidebar plugin label fence (#59 RV-12) > a plugin entry without label keeps falling back to decl.id (unchanged behavior) 47ms
+ ✓ src/renderer/src/components/chat/Sidebar.runtime-hints.test.ts > Sidebar runtime connection hints (#195) > idle (no-key, no probe scheduled) speaks the needs-setup hint instead of the fake starting hint 140ms
+ ✓ src/renderer/src/components/chat/Sidebar.runtime-hints.test.ts > Sidebar runtime connection hints (#195) > checking keeps the starting hint and never shows the needs-setup hint 18ms
+ ✓ src/renderer/src/components/chat/Sidebar.runtime-hints.test.ts > Sidebar runtime connection hints (#195) > offline keeps the background-retry hint (unchanged) 49ms
+ ✓ src/renderer/src/components/chat/Sidebar.squeeze-guard.test.ts > Sidebar squeeze guard (#210) > 顶块带 min-h-0+overflow-y-auto 让位且文书写作根保底 min-h-[220px]（插件页行挂载时防 0 高挤压） 718ms
+ ✓ src/renderer/src/components/chat/Sidebar.squeeze-guard.test.ts > Sidebar squeeze guard (#210) > chat 视图下保持原有项目列表结构且顶块延续滚动让位（无回归） 88ms
+
+ Test Files  4 passed (4)
+      Tests  13 passed (13)
+   Start at  09:35:25
+   Duration  11.57s (transform 12.26s, setup 0ms, import 20.39s, tests 1.30s, environment 2.56s)

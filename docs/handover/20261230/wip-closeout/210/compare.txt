@@ -1,0 +1,22 @@
+merge-base b71696eb35a243934b15b51430256532e33521d1
+unique WIP commits 7a72899bef2489b6631c230c794ba045b85de7e7
+WIP lines added and deleted, by file
+43	0	probes/absorb-P07.suite.mjs
+14	3	probes/manifest.json
+389	0	probes/probe-210-sidebar-squeeze.mjs
+4	1	shell-source/src/renderer/src/components/chat/Sidebar.tsx
+3	1	shell-source/src/renderer/src/components/document-writing/DocumentWritingSidebarContent.tsx
+File equality to WIP (Git bytes)
+probes/absorb-P07.suite.mjs 06a370f6 False 3729575b False
+probes/manifest.json 06a370f6 True 3729575b False
+probes/probe-210-sidebar-squeeze.mjs 06a370f6 False 3729575b False
+shell-source/src/renderer/src/components/chat/Sidebar.tsx 06a370f6 True 3729575b False
+shell-source/src/renderer/src/components/document-writing/DocumentWritingSidebarContent.tsx 06a370f6 True 3729575b False
+7a72899b 11 checks boot/slots-settled, s3/view-stable, s4/natural-precondition, s4/card-operable-natural, squeeze/engaged, squeeze/precondition, squeeze/card-fully-visible, squeeze/card-center-hittable, s6/card-click, s6/template-selected, s7/restore-normal
+3729575b 11 checks boot/slots-settled, s3/view-stable, s4/natural-precondition, s4/card-operable-natural, squeeze/engaged, squeeze/precondition, squeeze/card-fully-visible, squeeze/card-center-hittable, s6/card-click, s6/template-selected, s7/restore-normal
+probe tail identical from slots wait through end True
+manifest row identical True
+component test expect counts [26, 7]
+shell-source and probes changes after Windows run 52697442911 []
+absorb P07-W210	PASS	50.4 ['ABSORB P07 1/1']
+probe-210-sidebar-squeeze	PASS	45.2 ['probe-210-sidebar-squeeze: ALL PASS (11 checks)']

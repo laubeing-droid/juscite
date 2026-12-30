@@ -1,0 +1,19 @@
+Linux Chromium 156.0.8078.79 real components, built-in templates, synthetic sidebar slots, no Electron or external network
+start=800 rows=24 width=256 height=800 {'open': True, 'topArea': 405, 'topScroll': 1035, 'grid': 2134.28125, 'scrollBox': 102, 'card': 101.78125, 'cardTop': 581, 'cardBottom': 682.78125, 'center': True}
+pointer click, heading and field panel verified
+start=800 rows=24 width=256 height=640 {'open': True, 'topArea': 245, 'topScroll': 1035, 'grid': 2134.28125, 'scrollBox': 102, 'card': 101.78125, 'cardTop': 421, 'cardBottom': 522.78125, 'center': True}
+pointer click, heading and field panel verified
+start=800 rows=24 width=256 height=400 {'open': True, 'topArea': 5, 'topScroll': 1035, 'grid': 2134.28125, 'scrollBox': 102, 'card': 101.78125, 'cardTop': 181, 'cardBottom': 282.78125, 'center': True}
+pointer click, heading and field panel verified
+start=800 rows=24 width=224 height=400 {'open': True, 'topArea': 5, 'topScroll': 1035, 'grid': 2187.625, 'scrollBox': 102, 'card': 101.78125, 'cardTop': 181, 'cardBottom': 282.78125, 'center': True}
+pointer click, heading and field panel verified
+start=800 rows=24 width=384 height=400 {'open': True, 'topArea': 5, 'topScroll': 1035, 'grid': 1832, 'scrollBox': 102, 'card': 84, 'cardTop': 181, 'cardBottom': 265, 'center': True}
+pointer click, heading and field panel verified
+start=800 rows=6 width=256 height=400 {'open': True, 'topArea': 5, 'topScroll': 423, 'grid': 2134.28125, 'scrollBox': 102, 'card': 101.78125, 'cardTop': 181, 'cardBottom': 282.78125, 'center': True}
+pointer click, heading and field panel verified
+start=640 rows=24 width=224 height=640 {'open': True, 'topArea': 245, 'topScroll': 1035, 'grid': 2187.625, 'scrollBox': 102, 'card': 101.78125, 'cardTop': 421, 'cardBottom': 522.78125, 'center': True}
+pointer click, heading and field panel verified
+start=640 rows=24 width=256 height=640 {'open': True, 'topArea': 245, 'topScroll': 1035, 'grid': 2134.28125, 'scrollBox': 102, 'card': 101.78125, 'cardTop': 421, 'cardBottom': 522.78125, 'center': True}
+pointer click, heading and field panel verified
+start=640 rows=24 width=384 height=640 {'open': True, 'topArea': 245, 'topScroll': 1035, 'grid': 1832, 'scrollBox': 102, 'card': 84, 'cardTop': 421, 'cardBottom': 505, 'center': True}
+pointer click, heading and field panel verified
