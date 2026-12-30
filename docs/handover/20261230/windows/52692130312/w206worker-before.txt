@@ -1,0 +1,23 @@
+✖ the client uploading document text sees the rejection, even one byte over the intake cap (1283.581737ms)
+✔ oversized Content-Length is rejected without waiting for the upload (109.929827ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1587.023606
+
+✖ failing tests:
+
+test at runtime/tests/http-body-limit.test.mjs:16:1
+✖ the client uploading document text sees the rejection, even one byte over the intake cap (1283.581737ms)
+  [TypeError [Error]: fetch failed] {
+    [cause]: Error: write EPIPE
+        at WriteWrap.onWriteComplete [as oncomplete] (node:internal/stream_base_commons:51:19) {
+      errno: -32,
+      code: 'EPIPE',
+      syscall: 'write'
+    }
+  }

@@ -24,6 +24,26 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
     if (res.getHeader(key) === undefined) headers[key] = value;
   }
   res.writeHead(projected.status, headers);
+  const req = res.req;
+  if (status === 413 && res.getHeader('connection') === 'close' &&
+      req?.headers['content-length'] && !req.complete && !req.destroyed) {
+    // A large POST may still be in flight. Ending the socket immediately can
+    // turn the rejection into EPIPE before the client receives the 413.
+    // Send the complete, length-delimited error now. Discard unread bytes
+    // without buffering, with a hard deadline even for a stalled sender.
+    const finish = () => {
+      clearTimeout(deadline);
+      req.off('end', finish);
+      req.off('close', finish);
+      if (!res.destroyed) res.end();
+    };
+    const deadline = setTimeout(finish, 1000).unref();
+    req.once('end', finish);
+    req.once('close', finish);
+    res.write(buf);
+    req.resume();
+    return;
+  }
   res.end(buf);
 }
 

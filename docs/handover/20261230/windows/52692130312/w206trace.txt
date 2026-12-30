@@ -1,0 +1,11 @@
+create /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 9437233 undefined undefined undefined undefined
+bodySent /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 9437233 undefined undefined undefined undefined
+headers /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 9437233 200 undefined undefined undefined
+create /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966124 undefined undefined undefined undefined
+bodySent /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966124 undefined undefined undefined undefined
+headers /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966124 200 undefined undefined undefined
+create /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966125 undefined undefined undefined undefined
+error /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966125 undefined Error EPIPE write EPIPE
+bodySent /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966125 undefined undefined undefined undefined
+FAIL P10-W206: fetch failed
+ABSORB P10 0/1

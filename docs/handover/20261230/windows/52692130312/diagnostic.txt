@@ -1,0 +1,5 @@
+Details ["FAIL P10-W206: fetch failed", "ABSORB P10 0/1"]
+Gate absorb P10-W206 FAIL 31.4
+1 gate(s) FAILED: absorb P10-W206
+privacy P10-W60 PASS 13s, privacy P10-W62 PASS 7.7s, privacy P10-W53 PASS 14s, probe-b10-security PASS 6.3s, gates-five (b9=skip) PASS 13.7s, probe-213-dev-plugin-pool (#213) PASS 42.5s
+Windows probes and UI ENV_LIMIT=2, FAIL=1, PASS=71

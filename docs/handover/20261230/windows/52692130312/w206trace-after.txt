@@ -1,0 +1,11 @@
+create /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 9437233 undefined undefined undefined undefined
+bodySent /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 9437233 undefined undefined undefined undefined
+headers /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 9437233 200 undefined undefined undefined
+create /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966124 undefined undefined undefined undefined
+bodySent /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966124 undefined undefined undefined undefined
+headers /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966124 200 undefined undefined undefined
+create /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966125 undefined undefined undefined undefined
+headers /v1/dsh/plugin-api/api/juscite-workspace/intake/document-text 27966125 413 undefined undefined undefined
+P10-W206 ALL PASS: lane=27966124B R1=200/failed R2=200 R3=413
+PASS P10-W206
+ABSORB P10 1/1

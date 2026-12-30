@@ -1,0 +1,29 @@
+✔ offline survives reopening and reconnect never revives an earlier request (39.310585ms)
+✔ #227: 10/10 rapid save-case -> immediate GET /workbench/cases readback meets p95 < 2s with zero timeouts (3109.734902ms)
+✔ shutdown during enumeration prevents new plugin files from being staged (9.408858ms)
+✔ the client uploading document text sees the rejection, even one byte over the intake cap (696.051576ms)
+✔ oversized Content-Length is rejected without waiting for the upload (127.077819ms)
+✔ #217: interruptTurn aborts upstream AbortController synchronously before DB update or SSE emit (111.574688ms)
+✔ #217: 10/10 streaming turns interrupt mid-stream with p95 < 1s and upstream client-aborted (2475.752489ms)
+directory spelling differs: false
+✔ accept a local task in the Windows temporary directory and reject redirected task paths (17.00577ms)
+✔ resolveToolExposureScenario maps mode, hasCaseId, and isPlanMode deterministically (2.401476ms)
+✔ selectDefaultProgressiveTools strictly enforces policy === auto and scenario allowlist (2.190644ms)
+✔ scenario profile hierarchy stays strictly nested and excludes mutating tools (3.465827ms)
+✔ formatLoadToolsDescription reports loaded, partial, full, and untouched owner counts (1.818475ms)
+✔ measureToolExposure computes exact UTF-8 schema bytes and estimated tokens (0.259844ms)
+✔ #218: 10/10 boundary-window queue:true turns reach turn_started within <= 3s with zero stalls (162.410359ms)
+✔ #218: queued turns still dispatch if expireTurn throws or head queued turn is interrupted (62.983214ms)
+✔ #218: HTTP boundary queue:true with clientRequestId dedup dispatches cleanly (200.627781ms)
+✔ #219: blackhole upstream emits progress hint quickly and converges cleanly on silence guardrail (1474.610501ms)
+✔ #219: blackhole upstream can be interrupted cleanly after progress hint, while RST fails immediately (4092.854818ms)
+✔ material worker reads the contract paragraph and table through the bundled DOCX parser (339.316037ms)
+✔ damaged DOCX cannot produce a successful intake receipt (211.110384ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8960.330505
