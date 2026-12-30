@@ -1,0 +1,129 @@
+{
+  "base": "b71696eb35a243934b15b51430256532e33521d1",
+  "node": "v24.22.3",
+  "source": {
+    "b71696eb": {
+      "identical_documents": true,
+      "sha256": "6c0ccfdd3c80a09724c986c2ad32dc357da4679d03e261d27e81fd8fed391e9c",
+      "rows": 61,
+      "flint": false,
+      "shell": false
+    },
+    "3cdf0d85": {
+      "identical_documents": true,
+      "sha256": "a6039aa7b85ca7b02f8e4d86c4a9134ec371cd8a3ee9e25d49f12ffc562bfaf2",
+      "rows": 69,
+      "flint": true,
+      "shell": true
+    },
+    "12b0c57f": {
+      "identical_documents": true,
+      "sha256": "807068b93b7f7ce7ffd1287a772d24faa52f4de246ea5db33b5d09040009b1d1",
+      "rows": 61,
+      "flint": false,
+      "shell": true
+    },
+    "e17a39ce": {
+      "identical_documents": true,
+      "sha256": "357b731b3a9eb1a06cf8f1bc9ad3a4533363a08f6cec3984b90942ef317cf0a8",
+      "rows": 142,
+      "flint": true,
+      "shell": true
+    },
+    "3729575b": {
+      "identical_documents": true,
+      "sha256": "357b731b3a9eb1a06cf8f1bc9ad3a4533363a08f6cec3984b90942ef317cf0a8",
+      "rows": 142,
+      "flint": true,
+      "shell": true
+    }
+  },
+  "generation": {
+    "3cdf0d85": [
+      {
+        "sha256": "8667143db74c8c026b24459992a5312c99d23966cd2f11fd21e3ce9689e8530c",
+        "changed_lines_vs_git": [
+          3
+        ],
+        "identical_documents": true
+      },
+      {
+        "sha256": "34f8b1ddde2f96681f683f91386a5c643d9ffe36bc0df5d9d629046f27d8ef90",
+        "changed_lines_vs_git": [
+          3
+        ],
+        "identical_documents": true
+      }
+    ],
+    "3729575b": [
+      {
+        "sha256": "357b731b3a9eb1a06cf8f1bc9ad3a4533363a08f6cec3984b90942ef317cf0a8",
+        "changed_lines_vs_git": [],
+        "identical_documents": true
+      },
+      {
+        "sha256": "357b731b3a9eb1a06cf8f1bc9ad3a4533363a08f6cec3984b90942ef317cf0a8",
+        "changed_lines_vs_git": [],
+        "identical_documents": true
+      }
+    ]
+  },
+  "windows_run": "52697442911",
+  "payload_sha256": "dd7098db678f4921668890213db28eeb95c1e82736279e0ee0719c8de57f8089",
+  "payload_entries": 73570,
+  "section13_identical": true,
+  "wheel_rows": {
+    "wip_covered": 69,
+    "new_vs_base": 8,
+    "current_windows_match": 142
+  },
+  "flint": {
+    "identical_files": 8620,
+    "top_level": 184,
+    "nested": 12
+  },
+  "stage": {
+    "faces": [
+      "node-pty",
+      "semver",
+      "zod"
+    ],
+    "staged": [
+      "node-addon-api",
+      "node-pty",
+      "semver",
+      "zod"
+    ],
+    "natives": [
+      "node-pty"
+    ],
+    "removed": []
+  },
+  "shell": {
+    "node-addon-api": {
+      "version": "7.1.1",
+      "license": "MIT",
+      "file": "LICENSE.md",
+      "sha256": "89024017b88a9f2b763f79b941a4f2db3b4428edfcacdc0b23866b2da633ad0c"
+    },
+    "node-pty": {
+      "version": "1.1.0",
+      "license": "MIT",
+      "file": "LICENSE",
+      "sha256": "a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f"
+    },
+    "semver": {
+      "version": "7.8.6",
+      "license": "ISC",
+      "file": "LICENSE",
+      "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
+    },
+    "zod": {
+      "version": "4.6.7",
+      "license": "MIT",
+      "file": "LICENSE",
+      "sha256": "3f1189b28e3866e0d979968d466b78f813f76827cfdca1fbb124cc0a5c8841f8"
+    }
+  },
+  "node_pty_windows_identical_files": 265
+}

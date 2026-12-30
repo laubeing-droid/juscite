@@ -1,0 +1,5 @@
+ASAR shell only, pdb 0 native 3 node_modules/node-pty/prebuilds/win32-x64/conpty.node, node_modules/node-pty/prebuilds/win32-x64/conpty_console_list.node, node_modules/node-pty/prebuilds/win32-x64/pty.node
+packed node_modules/node-addon-api/LICENSE.md 7.1.1 MIT 89024017b88a9f2b763f79b941a4f2db3b4428edfcacdc0b23866b2da633ad0c
+unpacked node_modules/node-pty/LICENSE 1.1.0 MIT a3d60eaf32d2fb09c9d82ef39f14bd6e2c0f3ca7de30daa827486c0d6f8b6e9f
+packed node_modules/semver/LICENSE 7.8.6 ISC 4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b
+packed node_modules/zod/LICENSE 4.6.7 MIT 3f1189b28e3866e0d979968d466b78f813f76827cfdca1fbb124cc0a5c8841f8

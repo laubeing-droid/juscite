@@ -1,0 +1,15 @@
+name	source	windows_prefix	files	matched	license_text_sha256
+ical.js	runtime/package-lock.json	resources/app.asar.unpacked/juscite/node_modules/ical.js/	70	70	1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5
+@img/sharp-win32-x64	plugins/dsh-engine/knowledge/upstream/MemOS/package-lock.json	resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/node_modules/@img/sharp-win32-x64/	7	7	dc1f5d2d43c5531dfe0acaf4e950ea5dbe3e61e1850cf0e983bda7efc10d6693
+@deepseek-ai/dsh-tools	runtime/dsh-shims/@deepseek-ai/dsh-tools	resources/app.asar.unpacked/juscite/dsh-shims/@deepseek-ai/dsh-tools/	2	2	-
+@deepseek-ai/dsh-tools	runtime/dsh-shims/@deepseek-ai/dsh-tools	resources/app.asar.unpacked/juscite/plugins/dsh-engine/node_modules/@deepseek-ai/dsh-tools/	2	2	-
+@deepseek-ai/dsh-user-questions	runtime/dsh-shims/@deepseek-ai/dsh-user-questions	resources/app.asar.unpacked/juscite/dsh-shims/@deepseek-ai/dsh-user-questions/	2	2	-
+@deepseek-ai/dsh-user-questions	runtime/dsh-shims/@deepseek-ai/dsh-user-questions	resources/app.asar.unpacked/juscite/plugins/dsh-engine/node_modules/@deepseek-ai/dsh-user-questions/	2	2	-
+@deepseek-ai/schemastery	runtime/dsh-shims/@deepseek-ai/schemastery	resources/app.asar.unpacked/juscite/dsh-shims/@deepseek-ai/schemastery/	2	2	-
+@deepseek-ai/schemastery	runtime/dsh-shims/@deepseek-ai/schemastery	resources/app.asar.unpacked/juscite/plugins/dsh-engine/node_modules/@deepseek-ai/schemastery/	2	2	-
+cffi	packaging/assets-src/office-runtime/python/Lib/site-packages/cffi-2.1.1.dist-info	resources/office-runtime/python/Lib/site-packages/cffi-2.1.1.dist-info/	8	8	5ba24ddc57067f9249add644c3afc41a5d6dc37e23433ef759d95df370b0af63
+cffi	packaging/assets-src/office-runtime/python/Lib/site-packages/cffi	resources/office-runtime/python/Lib/site-packages/cffi/	24	24	-
+docxtpl	packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info	resources/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/	6	6	9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9
+docxtpl	packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl	resources/office-runtime/python/Lib/site-packages/docxtpl/	7	7	-
+pytesseract	packaging/assets-src/office-runtime/python/Lib/site-packages/pytesseract-0.3.13.dist-info	resources/office-runtime/python/Lib/site-packages/pytesseract-0.3.13.dist-info/	6	6	c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+pytesseract	packaging/assets-src/office-runtime/python/Lib/site-packages/pytesseract	resources/office-runtime/python/Lib/site-packages/pytesseract/	4	2	-

@@ -1,0 +1,1 @@
+AssertionError: ('pytesseract', ['__pycache__/__init__.cpython-311.pyc', '__pycache__/pytesseract.cpython-311.pyc'], [])

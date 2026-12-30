@@ -1,0 +1,70 @@
+old_line	main_line	new_vs_base	filename	name	version	license	url
+12	12	False	annotated_types-0.8.0-py3-none-any.whl	annotated-types	0.8.0	MIT	https://github.com/annotated-types/annotated-types
+13	13	False	anyio-4.16.0-py3-none-any.whl	anyio	4.16.0	MIT	https://github.com/agronholm/anyio
+14	14	False	attrs-26.1.0-py3-none-any.whl	attrs	26.1.0	MIT	https://www.attrs.org/
+15	15	False	blinker-1.9.0-py3-none-any.whl	blinker	1.9.0	OSI Approved :: MIT License	https://github.com/pallets-eco/blinker/
+16	16	False	cffi-2.1.1-cp311-cp311-win_amd64.whl	cffi	2.1.1	MIT-0	https://github.com/python-cffi/cffi
+17	17	False	charset_normalizer-3.5.2-py3-none-any.whl	charset-normalizer	3.5.2	MIT	https://github.com/jawah/charset_normalizer/blob/master/CHANGELOG.md
+18	18	False	click-8.5.1-py3-none-any.whl	click	8.5.1	BSD-3-Clause	https://github.com/pallets/click/
+19	19	False	cryptography-50.0.2-cp311-abi3-win_amd64.whl	cryptography	50.0.2	Apache-2.0 OR BSD-3-Clause	https://github.com/pyca/cryptography
+20	20	False	defusedxml-0.7.1-py2.py3-none-any.whl	defusedxml	0.7.1	OSI Approved :: Python Software Foundation License	https://github.com/tiran/defusedxml
+21	21	True	docxtpl-0.20.2-py3-none-any.whl	docxtpl	0.20.2	LGPL-2.1-only	https://github.com/elapouya/python-docx-template
+22	22	False	et_xmlfile-2.0.0-py3-none-any.whl	et_xmlfile	2.0.0	OSI Approved :: MIT License	https://foss.heptapod.net/openpyxl/et_xmlfile
+23	23	False	flask-3.0.0-py3-none-any.whl	Flask	3.0.0	OSI Approved :: BSD License	https://github.com/pallets/flask/
+24	24	False	flatbuffers-25.12.19-py2.py3-none-any.whl	flatbuffers	25.12.19	OSI Approved :: Apache Software License	https://github.com/google/flatbuffers
+25	25	False	gunicorn-27.0.1-py3-none-any.whl	gunicorn	27.0.1	MIT	https://gunicorn.org
+26	26	False	h11-0.16.0-py3-none-any.whl	h11	0.16.0	OSI Approved :: MIT License	https://github.com/python-hyper/h11
+27	27	False	httpcore2-2.16.2-py3-none-any.whl	httpcore2	2.16.2	BSD-3-Clause	https://github.com/pydantic/httpx2
+28	28	False	httpx2-2.16.2-py3-none-any.whl	httpx2	2.16.2	BSD-3-Clause	https://github.com/pydantic/httpx2
+29	29	False	idna-3.20-py3-none-any.whl	idna	3.20	BSD-3-Clause	https://github.com/kjd/idna
+30	103	False	itsdangerous-2.2.0-py3-none-any.whl	itsdangerous	2.2.0	OSI Approved :: BSD License	https://github.com/pallets/itsdangerous/
+31	104	False	jinja2-3.1.6-py3-none-any.whl	Jinja2	3.1.6	OSI Approved :: BSD License	https://github.com/pallets/jinja/
+32	105	False	jiter-0.19.0-cp311-cp311-win_amd64.whl	jiter	0.19.0	MIT	https://github.com/pydantic/jiter/
+33	106	False	jsonschema-4.26.0-py3-none-any.whl	jsonschema	4.26.0	MIT	https://github.com/python-jsonschema/jsonschema
+34	107	False	jsonschema_specifications-2025.9.1-py3-none-any.whl	jsonschema-specifications	2025.9.1	MIT	https://github.com/python-jsonschema/jsonschema-specifications
+35	108	False	legacy_doc-0.2.1-py3-none-any.whl	legacy-doc	0.2.1	MIT	https://github.com/lcorrigan704/legacy-doc
+36	109	False	legal_cn_anonymizer-0.1.0-py3-none-any.whl	legal-cn-anonymizer	0.1.0	OSI Approved :: Apache Software License	https://github.com/fishonbike/vault-engine
+37	110	False	lxml-6.1.3-cp311-cp311-win_amd64.whl	lxml	6.1.3	BSD-3-Clause	https://github.com/lxml/lxml
+38	111	True	lxml-6.2.1-cp311-cp311-win_amd64.whl	lxml	6.2.1	BSD-3-Clause	https://github.com/lxml/lxml
+39	112	False	markupsafe-3.0.4-cp311-cp311-win_amd64.whl	MarkupSafe	3.0.4	BSD-3-Clause	https://github.com/pallets/markupsafe/
+40	113	False	networkx-3.6.1-py3-none-any.whl	networkx	3.6.1	BSD-3-Clause	https://networkx.org/
+41	114	False	numpy-2.4.6-cp311-cp311-win_amd64.whl	numpy	2.4.6	BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0	https://numpy.org
+42	115	False	odfpy-1.4.1-py2.py3-none-any.whl	odfpy	1.4.1	OSI Approved :: Apache Software License / OSI Approved :: GNU General Public License (GPL) / OSI Approved :: GNU Library or Lesser General Public License (LGPL)	https://github.com/eea/odfpy
+43	116	False	onnxruntime-1.32.0-cp311-cp311-win_amd64.whl	onnxruntime	1.32.0	OSI Approved :: MIT License	https://onnxruntime.ai
+44	117	False	openai-3.52.0-py3-none-any.whl	openai	3.52.0	Apache-2.0	https://github.com/openai/openai-python
+45	118	True	opencv_python_headless-5.0.0.93-cp37-abi3-win_amd64.whl	opencv-python-headless	5.0.0.93	OSI Approved :: Apache Software License	https://github.com/opencv/opencv-python
+46	119	False	openpyxl-3.1.5-py2.py3-none-any.whl	openpyxl	3.1.5	OSI Approved :: MIT License	https://foss.heptapod.net/openpyxl/openpyxl
+47	120	False	packaging-26.3-py3-none-any.whl	packaging	26.3	Apache-2.0 OR BSD-2-Clause	https://github.com/pypa/packaging
+48	121	True	packaging-26.4-py3-none-any.whl	packaging	26.4	Apache-2.0 OR BSD-2-Clause	https://github.com/pypa/packaging
+49	122	False	pandas-3.1.1-cp311-cp311-win_amd64.whl	pandas	3.1.1	BSD-3-Clause	https://pandas.pydata.org
+50	123	True	pdfminer_six-20260107-py3-none-any.whl	pdfminer.six	20260107	MIT	https://github.com/pdfminer/pdfminer.six
+51	124	True	pdfplumber-0.11.10-py3-none-any.whl	pdfplumber	0.11.10	OSI Approved :: MIT License	https://github.com/jsvine/pdfplumber
+52	125	True	pikepdf-10.11.0-cp311-cp311-win_amd64.whl	pikepdf	10.11.0	MPL-2.0	https://github.com/pikepdf/pikepdf
+53	126	False	pillow-13.0.0-cp311-cp311-win_amd64.whl	pillow	13.0.0	MIT-CMU	https://python-pillow.org
+54	127	False	protobuf-7.36.2-cp310-abi3-win_amd64.whl	protobuf	7.36.2	3-Clause BSD License	https://developers.google.com/protocol-buffers/
+55	128	False	psutil-7.2.2-cp37-abi3-win_amd64.whl	psutil	7.2.2	BSD-3-Clause	https://github.com/giampaolo/psutil
+56	129	False	pycparser-3.12-py3-none-any.whl	pycparser	3.12	BSD-3-Clause	https://github.com/eliben/pycparser
+57	130	False	pydantic-2.14.3-py3-none-any.whl	pydantic	2.14.3	MIT	https://github.com/pydantic/pydantic
+58	131	False	pydantic_core-2.50.4-cp311-cp311-win_amd64.whl	pydantic_core	2.50.4	MIT	https://github.com/pydantic
+59	132	False	pypdf-6.10.0-py3-none-any.whl	pypdf	6.10.0	BSD-3-Clause	https://github.com/py-pdf/pypdf
+60	133	True	pypdf-6.11.0-py3-none-any.whl	pypdf	6.11.0	BSD-3-Clause	https://github.com/py-pdf/pypdf
+61	134	False	pypdfium2-5.15.2-py3-none-win_amd64.whl	pypdfium2	5.15.2	BSD-3-Clause, Apache-2.0, dependency licenses	https://github.com/pypdfium2-team/pypdfium2
+62	135	False	pytesseract-0.3.13-py3-none-any.whl	pytesseract	0.3.13	OSI Approved :: Apache Software License	https://github.com/madmaze/pytesseract
+63	136	False	python_dateutil-4.0.0-py3-none-any.whl	python-dateutil	4.0.0	BSD-3-Clause	https://github.com/dateutil/dateutil
+64	137	False	python_docx-1.2.0-py3-none-any.whl	python-docx	1.2.0	OSI Approved :: MIT License	https://github.com/python-openxml/python-docx
+65	138	False	python_pptx-1.0.2-py3-none-any.whl	python-pptx	1.0.2	OSI Approved :: MIT License	https://github.com/scanny/python-pptx
+66	139	False	pywin32-312-cp311-cp311-win_amd64.whl	pywin32	312	OSI Approved :: Python Software Foundation License	https://github.com/mhammond/pywin32
+67	140	False	pyyaml-6.0.3-cp311-cp311-win_amd64.whl	PyYAML	6.0.3	OSI Approved :: MIT License	https://github.com/yaml/pyyaml
+68	141	False	rapidfuzz-3.14.6-cp311-cp311-win_amd64.whl	RapidFuzz	3.14.6	MIT	https://github.com/rapidfuzz/RapidFuzz
+69	142	False	referencing-0.37.0-py3-none-any.whl	referencing	0.37.0	MIT	https://github.com/python-jsonschema/referencing
+70	143	False	reportlab-4.5.1-py3-none-any.whl	reportlab	4.5.1	OSI Approved :: BSD License	https://www.reportlab.com/
+71	144	False	rpds_py-2026.9.1-cp311-cp311-win_amd64.whl	rpds-py	2026.9.1	MIT	https://github.com/crate-py/rpds
+72	145	False	sniffio-1.3.1-py3-none-any.whl	sniffio	1.3.1	OSI Approved :: MIT License / OSI Approved :: Apache Software License	https://github.com/python-trio/sniffio
+73	146	False	tabulate-0.10.0-py3-none-any.whl	tabulate	0.10.0	MIT	https://github.com/astanin/python-tabulate
+74	147	False	truststore-0.10.5-py3-none-any.whl	truststore	0.10.5	MIT	https://github.com/sethmlarson/truststore
+75	148	False	typing_extensions-4.16.0-py3-none-any.whl	typing_extensions	4.16.0	PSF-2.0	https://github.com/python/typing_extensions
+76	149	False	typing_inspection-0.4.5-py3-none-any.whl	typing-inspection	0.4.5	MIT	https://github.com/pydantic/typing-inspection
+77	150	False	tzdata-2026.6-py2.py3-none-any.whl	tzdata	2026.6	Apache-2.0	https://github.com/python/tzdata
+78	151	False	werkzeug-3.0.1-py3-none-any.whl	Werkzeug	3.0.1	OSI Approved :: BSD License	https://github.com/pallets/werkzeug/
+79	152	False	xlrd-2.0.2-py2.py3-none-any.whl	xlrd	2.0.2	OSI Approved :: BSD License	http://www.python-excel.org/
+80	153	False	xlsxwriter-3.3.1-py3-none-any.whl	xlsxwriter	3.3.1	BSD-2-Clause	https://github.com/jmcnamara/XlsxWriter
