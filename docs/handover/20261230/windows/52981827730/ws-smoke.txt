@@ -1,0 +1,11 @@
+verified ws 8.23.4 sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==
+versions v26.13.1 ws 8.23.1 @google/genai 3.6.1 openai 7.59.0
+PASS OpenAIRealtimeWS local TLS, roundtrip 18955 bytes, deflate false RSV1 false first TLS plaintext chunk 16384 bytes, close 1000
+PASS OpenAIRealtimeWS local TLS, roundtrip 18955 bytes, deflate true RSV1 true first TLS plaintext chunk 153 bytes, close 1000
+PASS GoogleGenAI.live.connect local TLS, roundtrip 18987 bytes, RSV1 true, first TLS plaintext chunk 186 bytes, close 1000
+PASS transport errors 0
+versions v26.13.1 ws 8.23.4 @google/genai 3.6.1 openai 7.59.0
+PASS OpenAIRealtimeWS local TLS, roundtrip 18955 bytes, deflate false RSV1 false first TLS plaintext chunk 16384 bytes, close 1000
+PASS OpenAIRealtimeWS local TLS, roundtrip 18955 bytes, deflate true RSV1 true first TLS plaintext chunk 153 bytes, close 1000
+PASS GoogleGenAI.live.connect local TLS, roundtrip 18987 bytes, RSV1 true, first TLS plaintext chunk 186 bytes, close 1000
+PASS transport errors 0

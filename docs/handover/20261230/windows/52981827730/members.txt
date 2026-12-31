@@ -1,0 +1,3 @@
+6a2b97a5facaaed8b9c17da1231a32b977aca310b0725f77bed9772ba4ed08a4  resources/app.asar.unpacked/juscite/node_modules/.package-lock.json
+d74ddf38032b1c719cb417698bc519b93261036f540bda86f098b826c733f802  resources/app.asar.unpacked/juscite/plugins/dsh-engine/knowledge/mem/package.json
+fcc0323d9bd7da8ffc05302ae210dbb6a6e52e56501f841f5364d41dba47be2b  resources/app.asar

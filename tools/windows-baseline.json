@@ -1,14 +1,14 @@
 {
   "reference": {
-    "sha": "b29438d34f744ddcf36457d6621e8a02999587da",
-    "run": "52729021482",
+    "sha": "2b9695b46c92e67c55c7f2e318a6c60a8ff952dd",
+    "run": "52981827730",
     "attempt": "1",
     "version": "0.9.0",
     "platform": "win32-x64",
     "stack": "0b65fd69404dae1085998381cac49538b21b8aa8019a78c47b1f059c9bf669e9",
     "job": "reference",
     "count": 72039,
-    "inventory": "3ded44a43839fdf349d0c8560c3ae839232830424d86b6c4657b1ed99ea4f6f3"
+    "inventory": "6a2799341f38c4b2869dd464f293db34b6d8eee39a0026a2f05c647ec257ceaf"
   },
   "inputs": {
     ".gitattributes": "06f3334600360a13dac18629c0195ba50647aa1c",
@@ -16,7 +16,7 @@
     ".github/scripts/bootstrap-package.ps1": "33cb3136db4c6cedb5e30ad74b9980c712a83af3",
     "packaging": "4754a75bd4bddca1db859b98a7ea7d016c279a97",
     "plugins": "a5ed5a6c4f2a183bab4f19b4fc026421bf78e674",
-    "runtime": "76ae82bccabc5c4dbdfaa1295a230a8f629a24b4",
+    "runtime": "ef7640c78756573e565d250ec8654c913112eb13",
     "shell-source": "155e5abf3b0dc37d8441de4b312d1e46b4c7a287",
     "tools/env.ps1": "103b45119af0a8f3cbdcd0fe99b863bb6820d738",
     "tools/stack-lock.json": "e745b879064fef0cf6dd93e8b82b98095f57eea9",
