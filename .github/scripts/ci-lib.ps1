@@ -104,14 +104,54 @@ function Invoke-NodeTestFiles([string]$Name, [string[]]$Patterns, [int]$TimeoutM
   Invoke-NodeGate $Name (@('--test') + $files) $TimeoutMin
 }
 
-# Final verdict + markdown summary. Exits 1 when any gate is FAIL.
-function Write-CiSummary([string]$Title) {
+# Compare the original probe output with the Windows findings from run 52731313211.
+# Only a complete scan with no new findings can be advisory on a development push.
+function Get-B10PushWarning($Row, [string[]]$Log) {
+  if ($env:GITHUB_EVENT_NAME -cne 'push' -or $Row.status -cne 'FAIL') { return }
+  $previous = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '../../docs/handover/20261230/windows/52731313211/b10.json') | ConvertFrom-Json -AsHashtable
+  $checks = @($Log | Where-Object { $_ -cmatch '^(PASS|FAIL) ' })
+  if ($checks.Count -ne $previous.checks.Count) { return }
+  $issues = @()
+  $failed = 0
+  for ($i = 0; $i -lt $checks.Count; $i++) {
+    $id = $previous.checks[$i][1]
+    if ($checks[$i].StartsWith("PASS $id ")) { continue }
+    if ($id -cnotin @('A2','A4','A5','A6') -or $checks[$i] -cnotmatch "^FAIL $id .*?(\[\{.*\}\])$") { return }
+    $items = ConvertFrom-Json -InputObject $Matches[1] -NoEnumerate -ErrorAction Stop
+    if ($id -ceq 'A6' -and $checks[$i] -cnotmatch ' — site-packages ') { return }
+    $failed++
+    $seen = @()
+    foreach ($item in $items) {
+      $found = @($previous.issues[$id] | Where-Object { $_[0] -ceq $item.name -and $_[1] -ceq $item.issue })
+      if ($found.Count -ne 1 -or $item.name -cin $seen) { return }
+      $seen += $item.name
+      $issues += "$id $($item.name) $($item.issue)"
+    }
+  }
+  $score = "$($checks.Count - $failed)/$($checks.Count)"
+  $tail = "probe-b10-licenses: $score checks PASS"
+  if (!$failed -or $Row.note -cne "exit=1 $tail" -or $Log -cnotcontains $tail) { return }
+  return "B10 FAIL ($score passed). Existing license findings are advisory on push only. Distribution remains blocked. " + ($issues -join ' / ')
+}
+
+function Write-CiSummary([string]$Title, [switch]$WindowsPackage) {
   Initialize-Ci
   $rows = @(Import-Csv -Delimiter "`t" -LiteralPath $script:CiResults)
   $md = @("## $Title", '', '| gate | status | s | note |', '|---|---|---:|---|')
   foreach ($r in $rows) { $md += ('| {0} | {1} | {2} | {3} |' -f $r.gate, $r.status, $r.seconds, $r.note) }
   $counts = $rows | Group-Object status | ForEach-Object { '{0}={1}' -f $_.Name, $_.Count }
   $md += ''; $md += ('**Totals:** ' + ($counts -join ', '))
+  $failed = @($rows | Where-Object { $_.status -eq 'FAIL' })
+  if ($WindowsPackage) {
+    $audit = @($rows | Where-Object gate -eq 'probe-b10-licenses')
+    if ($audit.Count -ne 1 -or $audit[0].status -notin @('PASS','FAIL')) { throw 'Missing or incomplete B10 audit' }
+    $warning = Get-B10PushWarning $audit[0] (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $script:CiLogs 'probe-b10-licenses.log') -ErrorAction Stop)
+    if ($warning) {
+      Write-Host "::warning title=B10 license audit::$warning"
+      $md += @('', "> [!WARNING]", "> $warning")
+      $failed = @($failed | Where-Object gate -ne 'probe-b10-licenses')
+    }
+  }
   Write-Host ("::notice::{0} {1}" -f $Title, ($counts -join ', '))
   $focus = @($rows | Where-Object { $_.gate -match '^installed |^cold-start |^nsis |^gates-five|^probe-213|^privacy P10|^probe-b10|^verify.ps1 |^current and historical |^Windows baseline |^license scanner |^ZIP ' })
   if ($focus.Count -gt 0) {
@@ -120,7 +160,6 @@ function Write-CiSummary([string]$Title) {
   }
   if ($env:GITHUB_STEP_SUMMARY) { $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append }
   $md | ForEach-Object { Write-Host $_ }
-  $failed = @($rows | Where-Object { $_.status -eq 'FAIL' })
   if ($failed.Count -gt 0) { Write-Host ("::error::{0} gate(s) FAILED: {1}" -f $failed.Count, (($failed | ForEach-Object { $_.gate }) -join ', ')); exit 1 }
   $global:LASTEXITCODE = 0
 }

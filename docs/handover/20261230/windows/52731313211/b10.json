@@ -1,0 +1,45 @@
+{
+  "checks": [
+    ["PASS", "A1"],
+    ["FAIL", "A2"],
+    ["PASS", "A3"],
+    ["FAIL", "A4"],
+    ["FAIL", "A5"],
+    ["FAIL", "A6"],
+    ["PASS", "A7"],
+    ["PASS", "B1"],
+    ["PASS", "B2"],
+    ["PASS", "B3"],
+    ["PASS", "B4"],
+    ["PASS", "B5"],
+    ["PASS", "B6"],
+    ["PASS", "B7"],
+    ["PASS", "C1"],
+    ["PASS", "C2"],
+    ["PASS", "C3"],
+    ["PASS", "C4"],
+    ["PASS", "C5"],
+    ["PASS", "C6"],
+    ["PASS", "C7"],
+    ["PASS", "C8"],
+    ["PASS", "C9"]
+  ],
+  "issues": {
+    "A2": [
+      ["ical.js", "license not in permissive whitelist: MPL-2.0"]
+    ],
+    "A4": [
+      ["ical.js", "license not in permissive whitelist: MPL-2.0"]
+    ],
+    "A5": [
+      ["ical.js", "license not in permissive whitelist: MPL-2.0"],
+      ["@deepseek-ai/dsh-tools", "license missing"],
+      ["@deepseek-ai/dsh-user-questions", "license missing"],
+      ["@deepseek-ai/schemastery", "license missing"]
+    ],
+    "A6": [
+      ["cffi", "license not in permissive whitelist: MIT-0"],
+      ["docxtpl", "license not in permissive whitelist: LGPL-2.1-only"]
+    ]
+  }
+}

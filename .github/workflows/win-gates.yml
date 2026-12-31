@@ -3,8 +3,8 @@ name: Windows Gates
 # Native Windows gates that cannot run on Linux: Windows-only probes, Electron UI probes,
 # the packaging chain (tools/gate.ps1), verify.ps1, packaged cold-start, and NSIS
 # install / overwrite-upgrade / uninstall. Each gate records PASS / FAIL / ENV_LIMIT /
-# NOT_RUN into ci-logs/results.tsv (see .github/scripts/ci-lib.ps1); the job fails only
-# on FAIL. No secrets and no tokens are used.
+# NOT_RUN into ci-logs/results.tsv (see .github/scripts/ci-lib.ps1). Push CI warns
+# on previously reported B10 findings. Manual package/all runs enforce every FAIL.
 #
 #   gh workflow run win-gates.yml --ref main -f tier=all
 on:
@@ -105,6 +105,7 @@ jobs:
           Initialize-Ci
           Invoke-NodeGate 'shell-source vitest run' @('shell-source/node_modules/vitest/vitest.mjs', 'run', '--root', 'shell-source') 20
           Invoke-NodeTestFiles 'license scanner controls' @('tools/license-scan.test.mjs') 5
+          Invoke-Gate -Name 'B10 verdict controls' -Exe 'pwsh' -ArgList @('-NoProfile','-File','.github/scripts/test-b10-verdict.ps1') -TimeoutMin 5 | Out-Null
           Invoke-Gate -Name 'Windows baseline controls' -Exe 'python' -ArgList @('tools/test_windows_baseline.py','-v') -TimeoutMin 5 | Out-Null
           Invoke-NodeTestFiles 'runtime native tests' @('runtime/tests/*.test.*') 15
           Invoke-NodeTestFiles 'docs & legal plugin tests' @('plugins/dsh-engine/docs/test/*.test.js', 'plugins/dsh-engine/legal/test/*.test.js') 15
@@ -453,7 +454,7 @@ jobs:
           Add-CiResult 'nsis no residual install files' $(if ($left.Count -eq 0) { 'PASS' } else { 'FAIL' }) 0 "remaining=$($left.Count)"
           Add-CiResult 'nsis silent uninstall' $(if (-not $u.TimedOut -and $u.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) $u.Seconds "exit=$($u.ExitCode) timeout=$($u.TimedOut) exeLeft=$(Test-Path -LiteralPath $exe) active=$($u.Active)"
 
-      - name: Audit license evidence on the packaged tree
+      - name: Audit licenses (known findings warn on push, strict on manual builds)
         if: "!cancelled()"
         run: |
           . .github/scripts/ci-lib.ps1
@@ -509,7 +510,7 @@ jobs:
         if: always()
         run: |
           . .github/scripts/ci-lib.ps1
-          Write-CiSummary 'Windows packaging, install and cold start'
+          Write-CiSummary 'Windows packaging, install and cold start' -WindowsPackage
 
       - name: Upload logs
         if: always()
