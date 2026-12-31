@@ -245,7 +245,7 @@ jobs:
         run: |
           Write-Host "::notice::Reference receipt $(Get-Content -Raw reference/receipt.json | ConvertFrom-Json | ConvertTo-Json -Compress)"
           Get-Content -Encoding UTF8 reference/payload.txt | Where-Object {
-            $_ -match '  resources/(app[.]asar|app[.]asar[.]unpacked/juscite/plugins/dsh-engine/knowledge/mem/package[.]json)$'
+            $_ -match '  resources/(app[.]asar|app[.]asar[.]unpacked/juscite/(plugins/dsh-engine/knowledge/mem/package[.]json|node_modules/[.]package-lock[.]json))$'
           } | ForEach-Object { Write-Host "::notice::Reference member $_" }
       - uses: actions/upload-artifact@v4
         with:

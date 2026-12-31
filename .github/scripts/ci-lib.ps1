@@ -76,6 +76,9 @@ function Invoke-Gate {
       $trace = ($lines | Where-Object { $_ -match 'waiting for (locator|getBy)|intercepts pointer|probe-(candidate-business-ui|installed-lawyer|installed-legacy-profile)\.mjs:\d+' -and $_ -notmatch 'token|password|cookie|secret|https?://' } | Select-Object -First 4) -join ' '
       if ($trace) { Write-Host ("::notice::{0} {1}" -f $Name, ($trace.Substring(0,[Math]::Min(700,$trace.Length)) -replace '%','%25')) }
     }
+    if ($Name -eq 'gate.ps1 -Steps all') {
+      $lines | Where-Object { $_ -match '^\[cve-deps\] .+：[@a-zA-Z0-9._/ ,+-]+$' } | ForEach-Object { Write-Host "::notice::$_" }
+    }
     $summary = ($lines | Where-Object { $_ -match 'FAIL|Error:|AssertionError|Exception' } | Select-Object -Last 2) -join ' '
     $summary = ($summary -replace '%','%25' -replace '[\r\n]',' ')
     Write-Host ("::error::{0} {1}" -f $Name, $summary.Substring(0, [Math]::Min(480,$summary.Length)))
